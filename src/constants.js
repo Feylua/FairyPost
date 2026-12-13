@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.1.1";
+export const MOD_VERSION = "1.1.2";
 
 export const PROTO = 1;
 export const CONTENT = "FairyPost";
@@ -22,6 +22,7 @@ export const DEFAULT_TEXT_SIZE = 24;
 export const TEXT_PAD = 6;
 export const BRUSH_COLORS = [
 	{ name: "黑", value: "#000000" },
+	{ name: "白", value: "#ffffff" },
 	{ name: "红", value: "#e53935" },
 	{ name: "橙", value: "#fb8c00" },
 	{ name: "黄", value: "#fdd835" },
@@ -97,6 +98,8 @@ export const TEXT_ROTATE_ID = "fairy-post-text-rotate";
 export const TOOLBAR_ID = "fairy-post-toolbar";
 export const PLACEMENT_BAR_ID = "fairy-post-placement-bar";
 export const IMAGE_INPUT_ID = "fairy-post-image-input";
+export const IMAGE_URL_ID = "fairy-post-image-url";
+export const IMAGE_URL_LOAD_ID = "fairy-post-image-url-load";
 export const SIZE_METER_ID = "fairy-post-size-meter";
 export const SIZE_TRACK_ID = "fairy-post-size-track";
 export const SIZE_FILL_ID = "fairy-post-size-fill";

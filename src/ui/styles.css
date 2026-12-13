@@ -904,6 +904,39 @@
 	background: #3d6df0;
 	border-color: #7a9cff;
 }
+#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {
+	left: auto;
+	right: 0;
+	min-width: 300px;
+}
+#fairy-post-toolbar .fairy-post-image-url {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+#fairy-post-toolbar .fairy-post-image-url[hidden] {
+	display: none !important;
+}
+#fairy-post-toolbar .fairy-post-image-url input {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 28px;
+	padding: 0 7px;
+	border: 1px solid #555;
+	border-radius: 4px;
+	background: #222229;
+	color: #eee;
+	font: 11px/1 Arial, Helvetica, sans-serif;
+	box-sizing: border-box;
+}
+#fairy-post-toolbar .fairy-post-image-url input::placeholder {
+	color: #888;
+}
+#fairy-post-toolbar .fairy-post-image-url button {
+	flex: 0 0 auto;
+	width: auto;
+	padding: 0 10px;
+}
 #fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {
 	display: grid;
 	grid-template-columns: repeat(4, 30px);

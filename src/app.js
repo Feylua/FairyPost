@@ -7,7 +7,7 @@ import {
 	MAX_VOICE_BYTES, MAX_VOICE_B64_CHARS,
 	SINGLE_B64_LIMIT, CHUNK_B64_CHARS, MAX_CHUNKS, MAX_INCOMING_TRANSFERS,
 	TRANSFER_TIMEOUT_MS, TRANSFER_RETENTION_MS, CHUNK_SEND_INTERVAL_MS, BASE64_RE,
-	MAX_IMAGE_FILE_BYTES, MAX_IMAGE_PIXELS, IMAGE_FILE_ACCEPT, STAGE_PAD,
+	MAX_IMAGE_FILE_BYTES, MAX_IMAGE_PIXELS, IMAGE_FILE_ACCEPT, IMAGE_URL_ID, IMAGE_URL_LOAD_ID, STAGE_PAD,
 	HANDLE_RADIUS, CROP_MIN_SIZE, MAX_CROP_DIMENSION,
 	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
 	VOICE_PANEL_ID, VOICE_PREVIEW_ID, VOICE_AUDIO_ID, VOICE_TIME_ID,
@@ -1081,8 +1081,13 @@ import {
 		${BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("")}
 	</div>
 	<div class="fairy-post-menu" data-menu-panel="image" hidden>
-		<button type="button" data-image-source="clipboard">剪贴板</button>
 		<button type="button" data-image-source="file">本地文件</button>
+		<button type="button" data-image-source="clipboard">剪贴板</button>
+		<button type="button" data-image-source="url">外部链接</button>
+		<div class="fairy-post-image-url" data-image-url-box hidden>
+			<input id="${IMAGE_URL_ID}" type="url" inputmode="url" spellcheck="false" placeholder="https://example.com/image.png">
+			<button type="button" id="${IMAGE_URL_LOAD_ID}" data-image-url-load>插入</button>
+		</div>
 	</div>
 </div>
 <div id="${STATUS_ID}" hidden><span></span></div>
@@ -1139,6 +1144,16 @@ import {
 			});
 		}
 
+		const imageUrlInput = panel.querySelector(`#${IMAGE_URL_ID}`);
+		if (imageUrlInput) {
+			imageUrlInput.addEventListener("keydown", (event) => {
+				if (event.key !== "Enter") return;
+				event.preventDefault();
+				event.stopPropagation();
+				void importImageFromUrl();
+			});
+		}
+
 		panel.addEventListener("click", (event) => {
 			if (state.imageLoading) return;
 			const target = event.target instanceof Element ? event.target : null;
@@ -1156,9 +1171,24 @@ import {
 				return;
 			}
 
+			const urlLoad = target.closest("[data-image-url-load]");
+			if (urlLoad && urlLoad.closest(".fairy-post-menu")) {
+				void importImageFromUrl();
+				return;
+			}
+
 			const imageSource = target.closest("[data-image-source]");
 			if (imageSource && imageSource.closest(".fairy-post-menu")) {
 				const source = imageSource.dataset.imageSource;
+				if (source === "url") {
+					const box = imageSource.closest(".fairy-post-menu")?.querySelector("[data-image-url-box]");
+					if (box) {
+						box.hidden = false;
+						box.querySelector("input")?.focus();
+					}
+					return;
+				}
+
 				closeMenus();
 				if (source === "clipboard") {
 					void importClipboardImage();
@@ -1533,7 +1563,7 @@ import {
 		const editable = placement.stage === 1 ? "true" : "false";
 		if (content.contentEditable !== editable) content.contentEditable = editable;
 
-		drag.hidden = placement.stage !== 1;
+		drag.hidden = false;
 		rotate.hidden = placement.stage !== 2;
 	}
 
@@ -1570,7 +1600,7 @@ import {
 
 	function beginTextDrag(event) {
 		const placement = state.textPlacement;
-		if (!placement || placement.stage !== 1) return;
+		if (!placement) return;
 		if (event.pointerType === "mouse" && event.button !== 0) return;
 
 		event.preventDefault();
@@ -1827,12 +1857,12 @@ import {
 		const cancel = bar.querySelector('[data-place-action="cancel"]');
 		const confirm = bar.querySelector('[data-place-action="confirm"]');
 
-		if (step) step.textContent = placement.stage === 1 ? "1/2 输入与移动" : "2/2 拖动旋转";
+		if (step) step.textContent = placement.stage === 1 ? "1/2 输入与移动" : "2/2 移动与旋转";
 		if (back) back.hidden = true;
 		if (cancel) cancel.title = "取消文字";
 		if (confirm) {
 			confirm.textContent = placement.stage === 1 ? "下一步" : "确定文字";
-			confirm.title = placement.stage === 1 ? "确认文字并进入旋转" : "将文字栅格化";
+			confirm.title = placement.stage === 1 ? "确认文字并进入移动与旋转" : "将文字栅格化";
 		}
 	}
 
@@ -2063,6 +2093,107 @@ import {
 			} else {
 				localToast("剪贴板读取失败");
 			}
+		}
+	}
+
+	function guessImageMime(pathname) {
+		const ext = String(pathname || "").split(".").pop()?.toLowerCase() || "";
+		const types = {
+			png: "image/png",
+			jpg: "image/jpeg",
+			jpeg: "image/jpeg",
+			webp: "image/webp",
+			gif: "image/gif",
+			bmp: "image/bmp",
+		};
+		return types[ext] || "";
+	}
+
+	async function importImageFromUrl() {
+		if (state.placement || state.textPlacement || state.imageLoading || state.sending) return;
+
+		const input = state.panel?.querySelector(`#${IMAGE_URL_ID}`);
+		const raw = String(input?.value || "").trim();
+		if (!raw) {
+			localToast("请填写图片链接");
+			input?.focus();
+			return;
+		}
+
+		let url;
+		try {
+			url = new URL(raw);
+		} catch {
+			localToast("图片链接格式不正确");
+			input?.focus();
+			return;
+		}
+		if (url.protocol !== "https:" && url.protocol !== "http:") {
+			localToast("只支持 HTTP/HTTPS 图片链接");
+			input?.focus();
+			return;
+		}
+
+		closeMenus();
+		clearStatus();
+		state.imageLoading = true;
+		if (state.canvas) state.canvas.style.pointerEvents = "none";
+
+		try {
+			const response = await fetch(url.href, {
+				mode: "cors",
+				credentials: "omit",
+				referrerPolicy: "no-referrer",
+			});
+			if (!response.ok) {
+				throw new Error(`HTTP ${response.status}`);
+			}
+
+			const contentLength = Number(response.headers.get("content-length"));
+			if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_FILE_BYTES) {
+				localToast("图片文件太大");
+				return;
+			}
+
+			const blob = await response.blob();
+			if (!blob.size) {
+				localToast("图片内容为空");
+				return;
+			}
+			if (blob.size > MAX_IMAGE_FILE_BYTES) {
+				localToast("图片文件太大");
+				return;
+			}
+
+			const declaredType = String(blob.type || "").toLowerCase();
+			const mime = declaredType.startsWith("image/")
+				? declaredType
+				: guessImageMime(url.pathname);
+			if (mime === "image/svg+xml" || url.pathname.toLowerCase().endsWith(".svg")) {
+				localToast("暂不支持 SVG 图片");
+				return;
+			}
+			if (!mime.startsWith("image/")) {
+				localToast("链接不是图片");
+				return;
+			}
+
+			let name = "external-image";
+			try {
+				name = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() || name) || name;
+			} catch {
+				/* ignore */
+			}
+
+			state.imageLoading = false;
+			if (state.canvas) state.canvas.style.pointerEvents = "";
+			await startImagePlacement(new File([blob], name, { type: mime }));
+		} catch (error) {
+			console.warn("[FairyPost] external image failed", error);
+			localToast("外部图片加载失败，请确认链接可跨域访问");
+		} finally {
+			state.imageLoading = false;
+			if (state.canvas) state.canvas.style.pointerEvents = "";
 		}
 	}
 
