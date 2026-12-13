@@ -1,0 +1,4225 @@
+// ==UserScript==
+// @name         FairyPost
+// @namespace    fairy-post
+// @version      1.1.1
+// @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
+// @author       Feylua
+// @match        https://bondageprojects.com/*
+// @match        https://*.bondageprojects.com/*
+// @match        https://bondageprojects.elementfx.com/*
+// @match        https://*.bondageprojects.elementfx.com/*
+// @match        https://bondage-europe.com/*
+// @match        https://*.bondage-europe.com/*
+// @match        https://bondage-asia.com/*
+// @match        https://*.bondage-asia.com/*
+// @run-at       document-idle
+// @grant        none
+// @license      MIT
+// ==/UserScript==
+
+
+(() => {
+  // src/constants.js
+  var MOD_NAME = "FairyPost";
+  var MOD_FULL_NAME = "Fairy Post";
+  var MOD_VERSION = "1.1.1";
+  var PROTO = 1;
+  var CONTENT = "FairyPost";
+  var REQUEST_CONTENT = "FairyPostRequest";
+  var ACTION_PLACEHOLDER = "Beep";
+  var MAX_BOARD_W = 600;
+  var MAX_BOARD_H = 360;
+  var MIN_BOARD_W = 64;
+  var MIN_BOARD_H = 64;
+  var DEFAULT_BOARD_W = MAX_BOARD_W;
+  var DEFAULT_BOARD_H = MAX_BOARD_H;
+  var DEFAULT_BRUSH_WIDTH = 3;
+  var DEFAULT_BRUSH_COLOR = "#000000";
+  var BRUSH_SIZES = [1, 2, 3, 4, 5];
+  var TEXT_SIZES = [8, 16, 24, 36, 48];
+  var DEFAULT_TEXT_SIZE = 24;
+  var TEXT_PAD = 6;
+  var BRUSH_COLORS = [
+    { name: "\u9ED1", value: "#000000" },
+    { name: "\u7EA2", value: "#e53935" },
+    { name: "\u6A59", value: "#fb8c00" },
+    { name: "\u9EC4", value: "#fdd835" },
+    { name: "\u7EFF", value: "#43a047" },
+    { name: "\u9752", value: "#00acc1" },
+    { name: "\u84DD", value: "#1e88e5" },
+    { name: "\u7D2B", value: "#8e24aa" }
+  ];
+  var TOOL_DEFS = [
+    { id: "brush", name: "\u753B\u7B14" },
+    { id: "line", name: "\u76F4\u7EBF" },
+    { id: "circle", name: "\u5706\u5F62" },
+    { id: "rect", name: "\u77E9\u5F62" },
+    { id: "bucket", name: "\u6CB9\u6F06\u6876" },
+    { id: "text", name: "\u6587\u5B57" }
+  ];
+  var MAX_B64_CHARS = 960 * 1024;
+  var MAX_PNG_BYTES = Math.floor(MAX_B64_CHARS * 3 / 4);
+  var MAX_FILE_BYTES = 1024 * 1024;
+  var MAX_FILE_B64_CHARS = Math.ceil(MAX_FILE_BYTES / 3) * 4;
+  var MAX_VOICE_BYTES = 1024 * 1024;
+  var MAX_VOICE_B64_CHARS = Math.ceil(MAX_VOICE_BYTES / 3) * 4;
+  var SINGLE_B64_LIMIT = 150 * 1024;
+  var CHUNK_B64_CHARS = 120 * 1024;
+  var MAX_CHUNKS = Math.ceil(MAX_FILE_B64_CHARS / CHUNK_B64_CHARS);
+  var MAX_INCOMING_TRANSFERS = 16;
+  var TRANSFER_TIMEOUT_MS = 1e4;
+  var TRANSFER_RETENTION_MS = 5 * 60 * 1e3;
+  var CHUNK_SEND_INTERVAL_MS = 120;
+  var BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+  var MAX_IMAGE_FILE_BYTES = 20 * 1024 * 1024;
+  var MAX_IMAGE_PIXELS = 3e7;
+  var IMAGE_FILE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/bmp";
+  var STAGE_PAD = 8;
+  var HANDLE_RADIUS = 16;
+  var CROP_MIN_SIZE = 20;
+  var MAX_CROP_DIMENSION = 4096;
+  var TOGGLE_LAUNCHER_ID = "fairy-post-toggle-launcher";
+  var LAUNCHER_ID = "fairy-post-launcher";
+  var FILE_LAUNCHER_ID = "fairy-post-file-launcher";
+  var VOICE_LAUNCHER_ID = "fairy-post-voice-launcher";
+  var CACHE_LAUNCHER_ID = "fairy-post-cache-launcher";
+  var CACHE_MODAL_ID = "fairy-post-cache-modal";
+  var VOICE_PANEL_ID = "fairy-post-voice-panel";
+  var VOICE_AUDIO_ID = "fairy-post-voice-audio";
+  var VOICE_TIME_ID = "fairy-post-voice-time";
+  var VOICE_RECORD_ID = "fairy-post-voice-record";
+  var VOICE_CLEAR_ID = "fairy-post-voice-clear";
+  var VOICE_SEND_ID = "fairy-post-voice-send";
+  var VOICE_STATUS_ID = "fairy-post-voice-status";
+  var PANEL_ID = "fairy-post-panel";
+  var FILE_PANEL_ID = "fairy-post-file-panel";
+  var FILE_INPUT_ID = "fairy-post-file-input";
+  var FILE_NAME_ID = "fairy-post-file-name";
+  var FILE_META_ID = "fairy-post-file-meta";
+  var FILE_STATUS_ID = "fairy-post-file-status";
+  var FILE_SEND_ID = "fairy-post-file-send";
+  var FILE_CLEAR_ID = "fairy-post-file-clear";
+  var FILE_SELECT_ID = "fairy-post-file-select";
+  var STYLE_ID = "fairy-post-style";
+  var BOARD_ID = "fairy-post-board";
+  var CANVAS_ID = "fairy-post-canvas";
+  var STAGE_ID = "fairy-post-stage";
+  var RESIZE_HANDLE_ID = "fairy-post-resize-handle";
+  var TEXT_OVERLAY_ID = "fairy-post-text-overlay";
+  var TEXT_CONTENT_ID = "fairy-post-text-content";
+  var TEXT_DRAG_ID = "fairy-post-text-drag";
+  var TEXT_ROTATE_ID = "fairy-post-text-rotate";
+  var TOOLBAR_ID = "fairy-post-toolbar";
+  var PLACEMENT_BAR_ID = "fairy-post-placement-bar";
+  var IMAGE_INPUT_ID = "fairy-post-image-input";
+  var SIZE_METER_ID = "fairy-post-size-meter";
+  var SIZE_TRACK_ID = "fairy-post-size-track";
+  var SIZE_FILL_ID = "fairy-post-size-fill";
+  var SIZE_TEXT_ID = "fairy-post-size-text";
+  var STATUS_ID = "fairy-post-status";
+  var SEND_ID = "fairy-post-send";
+
+  // src/core/state.js
+  var state = {
+    active: true,
+    mod: null,
+    api: null,
+    toggleLauncher: null,
+    buttonsCollapsed: true,
+    launcher: null,
+    fileLauncher: null,
+    voiceLauncher: null,
+    cacheLauncher: null,
+    cacheModal: null,
+    mediaCards: /* @__PURE__ */ new Set(),
+    panel: null,
+    filePanel: null,
+    voicePanel: null,
+    voiceClip: null,
+    voiceRecording: null,
+    voiceTimer: null,
+    fileInput: null,
+    fileSelection: null,
+    fileLoading: false,
+    fileLoadId: 0,
+    style: null,
+    canvas: null,
+    ctx: null,
+    stage: null,
+    stageCtx: null,
+    boardW: DEFAULT_BOARD_W,
+    boardH: DEFAULT_BOARD_H,
+    resizing: null,
+    imageInput: null,
+    imageLoading: false,
+    imageLoadId: 0,
+    placement: null,
+    textPlacement: null,
+    sendBtn: null,
+    drawing: false,
+    dirty: false,
+    sending: false,
+    size: DEFAULT_BRUSH_WIDTH,
+    textSize: DEFAULT_TEXT_SIZE,
+    color: DEFAULT_BRUSH_COLOR,
+    tool: "brush",
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    snapshot: null,
+    dirtyAtStart: false,
+    activeMenu: null,
+    sizeMeterTimer: null,
+    incomingTransfers: /* @__PURE__ */ new Map(),
+    outgoingTransfers: /* @__PURE__ */ new Map(),
+    completedTransfers: /* @__PURE__ */ new Set(),
+    presence: /* @__PURE__ */ new Map(),
+    iconRects: [],
+    lastIconAt: /* @__PURE__ */ new Map(),
+    drawnPeers: /* @__PURE__ */ new Set(),
+    peerTooltip: null,
+    presenceLastHelloAt: 0,
+    peerStatusHookInstalled: false,
+    peerStatusDraws: 0,
+    peerDrawStats: { status: 0, errors: 0 },
+    lastTick: 0,
+    docPointerHandler: null,
+    keyHandler: null,
+    resizeHandler: null
+  };
+
+  // src/core/utils.js
+  var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+  function getNickname(C) {
+    try {
+      if (typeof CharacterNickname === "function") return CharacterNickname(C);
+    } catch {
+    }
+    return C?.Nickname || C?.Name || "\u73A9\u5BB6";
+  }
+  function getChatTime() {
+    try {
+      if (typeof ChatRoomCurrentTime === "function") return ChatRoomCurrentTime();
+    } catch {
+    }
+    return (/* @__PURE__ */ new Date()).toTimeString().slice(0, 5);
+  }
+  function appendChatCard(card) {
+    const log = document.getElementById("TextAreaChatLog");
+    if (!log) return;
+    if (typeof ChatRoomAppendChat === "function") {
+      ChatRoomAppendChat(card);
+    } else {
+      log.appendChild(card);
+    }
+  }
+  function formatFileSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
+    return `${(bytes / 1024 / 1024).toFixed(2)}MB`;
+  }
+  function getFileExtension(name) {
+    const match = /\.([^.\\/]+)$/.exec(String(name || ""));
+    return match ? `.${match[1]}` : "\u65E0\u6269\u5C55\u540D";
+  }
+  function sanitizeDownloadName(name) {
+    return String(name || "file").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 180) || "file";
+  }
+  function base64ToBytes(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const parts = [];
+    const block = 32768;
+    for (let i = 0; i < bytes.length; i += block) {
+      parts.push(String.fromCharCode(...bytes.subarray(i, i + block)));
+    }
+    return btoa(parts.join(""));
+  }
+  function getPngSize(bytes) {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 33) return null;
+    const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+    for (let i = 0; i < signature.length; i++) {
+      if (bytes[i] !== signature[i]) return null;
+    }
+    if (String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]) !== "IHDR") {
+      return null;
+    }
+    const width = (bytes[16] << 24 | bytes[17] << 16 | bytes[18] << 8 | bytes[19]) >>> 0;
+    const height = (bytes[20] << 24 | bytes[21] << 16 | bytes[22] << 8 | bytes[23]) >>> 0;
+    return { width, height };
+  }
+
+  // src/protocol.js
+  function makeTransferId() {
+    return (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`).replace(/-/g, "").slice(0, 24);
+  }
+  function splitBase64(base64) {
+    const chunks = [];
+    if (base64.length < SINGLE_B64_LIMIT) {
+      chunks.push(base64);
+    } else {
+      for (let i = 0; i < base64.length; i += CHUNK_B64_CHARS) {
+        chunks.push(base64.slice(i, i + CHUNK_B64_CHARS));
+      }
+    }
+    return chunks;
+  }
+  function buildChunkPayload(record, index) {
+    const payload = {
+      Tag: CONTENT,
+      V: PROTO,
+      ID: record.id,
+      I: index,
+      N: record.count,
+      Total: record.total,
+      Mark: `${index + 1}/${record.count}`,
+      D: record.chunks[index]
+    };
+    if (record.kind === "file") {
+      payload.Kind = "file";
+      payload.M = record.mime;
+      payload.Name = record.name;
+      payload.Size = record.size;
+    } else if (record.kind === "voice") {
+      payload.Kind = "voice";
+      payload.M = record.mime;
+      payload.Size = record.size;
+      payload.Dur = record.duration;
+    } else {
+      payload.Kind = "doodle";
+      payload.W = record.width;
+      payload.H = record.height;
+      payload.M = "image/png";
+    }
+    return payload;
+  }
+  async function sendChunkedTransfer(record, actionText) {
+    ServerSend("ChatRoomChat", {
+      Type: "Action",
+      Content: ACTION_PLACEHOLDER,
+      Dictionary: [{ Tag: ACTION_PLACEHOLDER, Text: actionText }]
+    });
+    for (let i = 0; i < record.chunks.length; i++) {
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: CONTENT,
+        Dictionary: [buildChunkPayload(record, i)]
+      });
+      if (i + 1 < record.chunks.length) {
+        await sleep(CHUNK_SEND_INTERVAL_MS);
+      }
+    }
+  }
+  function isTransferId(value) {
+    return typeof value === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(value);
+  }
+  function expectedChunkLength(total, index, count) {
+    if (count === 1) return total;
+    if (index < count - 1) return CHUNK_B64_CHARS;
+    return total - CHUNK_B64_CHARS * (count - 1);
+  }
+  function isValidBoardSize(width, height) {
+    return Number.isInteger(width) && Number.isInteger(height) && width >= MIN_BOARD_W && width <= MAX_BOARD_W && height >= MIN_BOARD_H && height <= MAX_BOARD_H;
+  }
+  function parseIncomingChunk(entry) {
+    if (!entry) return null;
+    const kind = entry.Kind == null ? "doodle" : entry.Kind;
+    if (kind !== "doodle" && kind !== "file" && kind !== "voice") return null;
+    if (entry.V !== PROTO || !isTransferId(entry.ID)) return null;
+    const index = entry.I;
+    const count = entry.N;
+    const total = entry.Total;
+    const maxTotal = kind === "doodle" ? MAX_B64_CHARS : kind === "voice" ? MAX_VOICE_B64_CHARS : MAX_FILE_B64_CHARS;
+    const maxChunks = kind === "doodle" ? Math.ceil(MAX_B64_CHARS / CHUNK_B64_CHARS) : MAX_CHUNKS;
+    if (!Number.isInteger(index) || index < 0) return null;
+    if (!Number.isInteger(count) || count < 1 || count > maxChunks) return null;
+    if (index >= count) return null;
+    if (!Number.isInteger(total) || total < 1 || total > maxTotal) return null;
+    if (entry.Mark !== `${index + 1}/${count}`) return null;
+    if (typeof entry.D !== "string") return null;
+    if (entry.D.length % 4 !== 0 || !BASE64_RE.test(entry.D)) return null;
+    let width = 0;
+    let height = 0;
+    let mime = "";
+    let name = "";
+    let size = 0;
+    let duration = 0;
+    if (kind === "file") {
+      if (typeof entry.M !== "string" || entry.M.length < 1 || entry.M.length > 120) return null;
+      if (typeof entry.Name !== "string") return null;
+      if (entry.Name.length < 1 || entry.Name.length > 255) return null;
+      if (!Number.isInteger(entry.Size) || entry.Size < 1 || entry.Size > MAX_FILE_BYTES) return null;
+      mime = entry.M;
+      name = entry.Name;
+      size = entry.Size;
+    } else if (kind === "voice") {
+      if (typeof entry.M !== "string" || !entry.M.startsWith("audio/") || entry.M.length > 120) return null;
+      if (!Number.isInteger(entry.Size) || entry.Size < 1 || entry.Size > MAX_VOICE_BYTES) return null;
+      if (typeof entry.Dur !== "number" || !Number.isFinite(entry.Dur) || entry.Dur < 0.01 || entry.Dur > 3600) return null;
+      mime = entry.M;
+      size = entry.Size;
+      duration = entry.Dur;
+    } else {
+      if (!isValidBoardSize(entry.W, entry.H)) return null;
+      if (entry.M !== "image/png") return null;
+      width = entry.W;
+      height = entry.H;
+      mime = "image/png";
+    }
+    const expected = expectedChunkLength(total, index, count);
+    if (expected <= 0 || entry.D.length !== expected) return null;
+    return {
+      id: entry.ID,
+      kind,
+      index,
+      count,
+      total,
+      width,
+      height,
+      mime,
+      name,
+      size,
+      duration,
+      chunk: entry.D
+    };
+  }
+  function isLegacySingleEntry(entry) {
+    return !!entry && entry.V === PROTO && isValidBoardSize(entry.W, entry.H) && entry.M === "image/png" && typeof entry.D === "string" && entry.ID == null && entry.I == null && entry.N == null && entry.Total == null && entry.Mark == null;
+  }
+
+  // src/ui/styles.css
+  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}';
+
+  // src/ui/media.js
+  function registerMediaEntry(entry) {
+    entry.createdAt = Date.now();
+    entry.cleared = false;
+    state.mediaCards.add(entry);
+    return entry;
+  }
+  function clearMediaEntry(entry) {
+    if (!entry || entry.cleared) return;
+    entry.cleared = true;
+    state.mediaCards.delete(entry);
+    if (entry.transferId) {
+      state.outgoingTransfers.delete(entry.transferId);
+    }
+    try {
+      entry.clear();
+    } catch (error) {
+      console.warn("[FairyPost] clear media failed", error);
+    }
+  }
+  function clearOldMedia(maxAgeMs) {
+    const now = Date.now();
+    for (const entry of [...state.mediaCards]) {
+      if (!entry.card?.isConnected) {
+        clearMediaEntry(entry);
+      } else if (now - entry.createdAt > maxAgeMs) {
+        clearMediaEntry(entry);
+      }
+    }
+  }
+  function renderDoodleImage(base64, sender, width, height, transferId = null) {
+    const log = document.getElementById("TextAreaChatLog");
+    if (!log) return;
+    const imageWidth = isValidBoardSize(width, height) ? width : state.boardW;
+    const imageHeight = isValidBoardSize(width, height) ? height : state.boardH;
+    const card = document.createElement("div");
+    card.className = "ChatMessage ChatMessageAction";
+    card.dataset.time = getChatTime();
+    card.dataset.sender = String(sender.MemberNumber);
+    card.dataset.fairyPost = "image";
+    card.style.maxWidth = "100%";
+    card.style.padding = "4px 0";
+    card.style.setProperty("--label-color", sender.LabelColor || "#888888");
+    const image = new Image();
+    image.width = imageWidth;
+    image.height = imageHeight;
+    image.alt = `${getNickname(sender)}\u7684\u6D82\u9E26`;
+    image.decoding = "async";
+    image.loading = "eager";
+    image.style.cssText = `display:block;width:100%;max-width:${imageWidth}px;height:auto;background:#fff;border-radius:2px;`;
+    image.src = `data:image/png;base64,${base64}`;
+    const onImageError = () => card.remove();
+    const onImageLoad = () => {
+      try {
+        if (typeof ElementIsScrolledToEnd === "function" && ElementIsScrolledToEnd("TextAreaChatLog") && typeof ElementScrollToEnd === "function") {
+          ElementScrollToEnd("TextAreaChatLog");
+        }
+      } catch {
+      }
+    };
+    image.addEventListener("error", onImageError, { once: true });
+    image.addEventListener("load", onImageLoad, { once: true });
+    const actions = document.createElement("div");
+    actions.className = "fairy-post-media-actions";
+    const clearButton = document.createElement("button");
+    clearButton.type = "button";
+    clearButton.className = "fairy-post-media-clear";
+    clearButton.textContent = "\u6E05\u9664";
+    actions.append(clearButton);
+    card.append(image, actions);
+    try {
+      appendChatCard(card);
+    } catch (error) {
+      console.warn("[FairyPost] append chat card failed", error);
+      log.appendChild(card);
+    }
+    const entry = registerMediaEntry({
+      type: "image",
+      card,
+      transferId,
+      clear: () => {
+        image.removeEventListener("error", onImageError);
+        image.removeEventListener("load", onImageLoad);
+        image.removeAttribute("src");
+        image.remove();
+        actions.remove();
+        const placeholder = document.createElement("div");
+        placeholder.className = "fairy-post-cleared";
+        placeholder.textContent = "\u8BE5\u56FE\u7247\u5DF2\u88AB\u6E05\u9664";
+        card.append(placeholder);
+      }
+    });
+    clearButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearMediaEntry(entry);
+    });
+  }
+  function renderFileCard(base64, transfer) {
+    const log = document.getElementById("TextAreaChatLog");
+    if (!log) return;
+    let bytes;
+    try {
+      bytes = base64ToBytes(base64);
+    } catch (error) {
+      console.warn("[FairyPost] file decode failed", error);
+      return;
+    }
+    const blob = new Blob([bytes], { type: transfer.mime || "application/octet-stream" });
+    const card = document.createElement("div");
+    card.className = "ChatMessage ChatMessageAction";
+    card.dataset.time = getChatTime();
+    card.dataset.sender = String(transfer.senderMemberNumber);
+    card.dataset.fairyPost = "file";
+    card.style.maxWidth = "100%";
+    card.style.padding = "4px 0";
+    card.style.setProperty("--label-color", transfer.sender?.LabelColor || "#888888");
+    const row = document.createElement("div");
+    row.className = "fairy-post-file-row";
+    const icon = document.createElement("div");
+    icon.className = "fairy-post-file-icon";
+    icon.textContent = "\u{1F4C4}";
+    const info = document.createElement("div");
+    info.className = "fairy-post-file-info";
+    const name = document.createElement("div");
+    name.className = "fairy-post-file-card-name";
+    name.textContent = transfer.name || "\u672A\u547D\u540D\u6587\u4EF6";
+    const meta = document.createElement("div");
+    meta.className = "fairy-post-file-card-meta";
+    meta.textContent = `\u6269\u5C55\u540D ${getFileExtension(transfer.name)} \xB7 ${formatFileSize(bytes.length)}`;
+    const download = document.createElement("button");
+    download.type = "button";
+    download.className = "fairy-post-file-download";
+    download.textContent = "\u4E0B\u8F7D";
+    download.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = sanitizeDownloadName(transfer.name);
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5e3);
+      } catch (error) {
+        console.warn("[FairyPost] download failed", error);
+      }
+    });
+    const clearButton = document.createElement("button");
+    clearButton.type = "button";
+    clearButton.className = "fairy-post-media-clear fairy-post-file-clear";
+    clearButton.textContent = "\u6E05\u9664";
+    info.append(name, meta);
+    row.append(icon, info, download, clearButton);
+    card.append(row);
+    try {
+      appendChatCard(card);
+    } catch (error) {
+      console.warn("[FairyPost] append file card failed", error);
+      log.appendChild(card);
+    }
+    const entry = registerMediaEntry({
+      type: "file",
+      card,
+      transferId: transfer.id,
+      clear: () => {
+        row.remove();
+        const placeholder = document.createElement("div");
+        placeholder.className = "fairy-post-cleared";
+        placeholder.textContent = "\u8BE5\u6587\u4EF6\u5DF2\u88AB\u6E05\u9664";
+        card.append(placeholder);
+      }
+    });
+    clearButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearMediaEntry(entry);
+    });
+  }
+
+  // src/ui/voice.js
+  function formatVoiceDuration(seconds) {
+    const value = Number(seconds);
+    return Number.isFinite(value) && value > 0 ? `${value.toFixed(2)}\u79D2` : "\u672A\u77E5\u65F6\u957F";
+  }
+  function renderVoiceCard(base64, transfer) {
+    const log = document.getElementById("TextAreaChatLog");
+    if (!log) return;
+    let bytes;
+    try {
+      bytes = base64ToBytes(base64);
+    } catch (error) {
+      console.warn("[FairyPost] voice decode failed", error);
+      return;
+    }
+    const blob = new Blob([bytes], { type: transfer.mime || "audio/webm" });
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.controls = true;
+    audio.preload = "metadata";
+    audio.className = "fairy-post-voice-card-audio";
+    const card = document.createElement("div");
+    card.className = "ChatMessage ChatMessageAction";
+    card.dataset.time = getChatTime();
+    card.dataset.sender = String(transfer.senderMemberNumber);
+    card.dataset.fairyPost = "voice";
+    card.style.maxWidth = "100%";
+    card.style.padding = "4px 0";
+    card.style.setProperty("--label-color", transfer.sender?.LabelColor || "#888888");
+    const row = document.createElement("div");
+    row.className = "fairy-post-voice-row";
+    const icon = document.createElement("div");
+    icon.className = "fairy-post-voice-icon";
+    icon.textContent = "\u{1F3A4}";
+    const info = document.createElement("div");
+    info.className = "fairy-post-voice-info";
+    const title = document.createElement("div");
+    title.className = "fairy-post-voice-title";
+    title.textContent = "\u8BED\u97F3";
+    const meta = document.createElement("div");
+    meta.className = "fairy-post-voice-meta";
+    meta.textContent = `\u65F6\u957F ${formatVoiceDuration(transfer.duration)}`;
+    const clearButton = document.createElement("button");
+    clearButton.type = "button";
+    clearButton.className = "fairy-post-media-clear";
+    clearButton.textContent = "\u6E05\u9664";
+    info.append(title, meta);
+    row.append(icon, info, clearButton);
+    card.append(row, audio);
+    try {
+      appendChatCard(card);
+    } catch (error) {
+      console.warn("[FairyPost] append voice card failed", error);
+      log.appendChild(card);
+    }
+    const entry = registerMediaEntry({
+      type: "voice",
+      card,
+      transferId: transfer.id,
+      clear: () => {
+        try {
+          audio.pause();
+          audio.removeAttribute("src");
+          audio.load();
+        } catch {
+        }
+        URL.revokeObjectURL(url);
+        row.remove();
+        audio.remove();
+        const placeholder = document.createElement("div");
+        placeholder.className = "fairy-post-cleared";
+        placeholder.textContent = "\u8BE5\u8BED\u97F3\u5DF2\u88AB\u6E05\u9664";
+        card.append(placeholder);
+      }
+    });
+    clearButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearMediaEntry(entry);
+    });
+  }
+
+  // src/peer/icon.js
+  function makeFolderIcon() {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "";
+      ctx.clearRect(0, 0, 64, 64);
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(6, 18);
+      ctx.lineTo(22, 18);
+      ctx.lineTo(28, 24);
+      ctx.lineTo(58, 24);
+      ctx.lineTo(58, 52);
+      ctx.lineTo(6, 52);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(28, 28, 36, 0.94)";
+      ctx.fill();
+      ctx.strokeStyle = "#e6ecff";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(6, 29);
+      ctx.lineTo(58, 29);
+      ctx.strokeStyle = "rgba(230, 236, 255, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(32, 34);
+      ctx.lineTo(32, 46);
+      ctx.moveTo(26, 40);
+      ctx.lineTo(38, 40);
+      ctx.strokeStyle = "#5b9dff";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      return canvas.toDataURL("image/png");
+    } catch {
+      return "";
+    }
+  }
+  var FOLDER_ICON = typeof document !== "undefined" ? makeFolderIcon() : "";
+
+  // src/peer/presence.js
+  var PRESENCE_CONTENT = "FairyPostPresence";
+  var FOLDER_X = 260;
+  var FOLDER_Y = 5;
+  var FOLDER_SIZE = 35;
+  var HELLO_INTERVAL_MS = 3e4;
+  function selfMemberNumber() {
+    return Number(window.Player?.MemberNumber) || 0;
+  }
+  function isInRoom() {
+    return Boolean(window.ChatRoomData);
+  }
+  function isChatRoom() {
+    return Boolean(window.ChatRoomData) && Boolean(document.getElementById("TextAreaChatLog"));
+  }
+  function iconsVisible() {
+    const value = typeof window.ChatRoomHideIconState !== "undefined" ? window.ChatRoomHideIconState : 0;
+    return typeof value !== "number" || value === 0;
+  }
+  function cleanVersion(value) {
+    if (typeof value !== "string") return "";
+    return value.trim().slice(0, 20);
+  }
+  function markPeer(memberNumber, version) {
+    const member = Number(memberNumber) || 0;
+    if (!member || member === selfMemberNumber()) return;
+    const previous = state.presence.get(member);
+    state.presence.set(member, {
+      version: cleanVersion(version) || previous?.version || "",
+      at: Date.now()
+    });
+  }
+  function sendPresence(kind, target = 0) {
+    if (!isInRoom() || typeof window.ServerSend !== "function") return;
+    const entry = {
+      Tag: PRESENCE_CONTENT,
+      K: kind,
+      V: MOD_VERSION
+    };
+    const message = {
+      Type: "Hidden",
+      Content: PRESENCE_CONTENT,
+      Dictionary: [entry]
+    };
+    if (target) {
+      entry.To = target;
+      message.Target = target;
+    }
+    try {
+      window.ServerSend("ChatRoomChat", message);
+    } catch (error) {
+      console.warn("[FairyPost] presence send failed", error);
+    }
+  }
+  function announcePresence() {
+    if (!isInRoom()) return;
+    state.presenceLastHelloAt = Date.now();
+    sendPresence("hello");
+  }
+  function handlePresence(data, sender) {
+    if (!data || data.Content !== PRESENCE_CONTENT) return false;
+    const member = Number(sender?.MemberNumber) || 0;
+    if (!member || member === selfMemberNumber()) return true;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === PRESENCE_CONTENT) : null;
+    if (!entry) return true;
+    markPeer(member, entry.V);
+    if (entry.K === "hello") {
+      sendPresence("reply", member);
+    } else if (entry.K === "reply") {
+      if (Number(entry.To) === selfMemberNumber()) markPeer(member, entry.V);
+    }
+    return true;
+  }
+  function ensureTooltip() {
+    let element = document.getElementById("fairy-post-peer-tooltip");
+    if (!element) {
+      element = document.createElement("div");
+      element.id = "fairy-post-peer-tooltip";
+      element.className = "fairy-post-peer-tooltip";
+      element.hidden = true;
+      document.body.appendChild(element);
+    }
+    state.peerTooltip = element;
+    return element;
+  }
+  function hidePeerTooltip() {
+    const element = state.peerTooltip || document.getElementById("fairy-post-peer-tooltip");
+    if (element) element.hidden = true;
+  }
+  function updatePeerTooltip() {
+    const element = ensureTooltip();
+    const canvas = (typeof window.MainCanvas !== "undefined" ? window.MainCanvas : null)?.canvas ?? document.getElementById("MainCanvas");
+    if (!state.iconRects.length || !isChatRoom() || !canvas) {
+      element.hidden = true;
+      return;
+    }
+    const mouseX = Number(window.MouseX);
+    const mouseY = Number(window.MouseY);
+    if (!Number.isFinite(mouseX) || !Number.isFinite(mouseY)) {
+      element.hidden = true;
+      return;
+    }
+    const hit = state.iconRects.find((rect) => mouseX >= rect.x && mouseX <= rect.x + rect.size && mouseY >= rect.y && mouseY <= rect.y + rect.size);
+    if (!hit) {
+      element.hidden = true;
+      return;
+    }
+    element.textContent = hit.version ? `FairyPost v${hit.version}` : "FairyPost";
+    element.hidden = false;
+    const bounds = canvas.getBoundingClientRect();
+    const scaleX = bounds.width / (canvas.width || 2e3);
+    const scaleY = bounds.height / (canvas.height || 1e3);
+    const pageX = bounds.left + mouseX * scaleX;
+    const pageY = bounds.top + mouseY * scaleY;
+    const left = Math.min(pageX + 12, window.innerWidth - element.offsetWidth - 8);
+    const top = Math.min(pageY + 16, window.innerHeight - element.offsetHeight - 8);
+    element.style.left = `${Math.max(4, left)}px`;
+    element.style.top = `${Math.max(4, top)}px`;
+  }
+  function drawPeerFolder(C, charX, charY, zoom) {
+    const stats = state.peerDrawStats;
+    try {
+      const member = Number(C?.MemberNumber) || 0;
+      if (!member) return;
+      const isSelf = member === selfMemberNumber();
+      if (!isSelf && !state.presence.has(member)) return;
+      if (!iconsVisible()) return;
+      const x0 = Number(charX);
+      const y0 = Number(charY);
+      const z = Number(zoom);
+      if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z)) return;
+      const version = isSelf ? MOD_VERSION : state.presence.get(member)?.version || "";
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const last = state.lastIconAt.get(member) || 0;
+      if (now - last < 4) return;
+      state.lastIconAt.set(member, now);
+      const size = FOLDER_SIZE * z;
+      const x = x0 + (FOLDER_X - FOLDER_SIZE) * z;
+      const y = y0 + FOLDER_Y * z;
+      state.iconRects.push({ x, y, size, version });
+      state.drawnPeers.add(member);
+      if (FOLDER_ICON && typeof window.DrawImageResize === "function") {
+        window.DrawImageResize(FOLDER_ICON, x, y, size, size);
+      }
+    } catch (error) {
+      stats.errors++;
+      console.warn("[FairyPost] peer icon draw failed", error);
+    }
+  }
+  function onStatusIcons(args, next) {
+    state.peerDrawStats.status++;
+    state.peerStatusDraws++;
+    try {
+      drawPeerFolder(args[0], args[1], args[2], args[3]);
+    } catch {
+    }
+    return next(args);
+  }
+  function onDrawCharacter(args, next) {
+    const result = next(args);
+    try {
+      if (window.CurrentScreen !== "ChatRoom") return result;
+      if (typeof window.ChatRoomCharacterViewIsActive === "function" && !window.ChatRoomCharacterViewIsActive()) return result;
+      if (state.peerStatusDraws > 0) return result;
+      const C = args[0];
+      const list = window.ChatRoomCharacterDrawlist;
+      if (!Array.isArray(list) || !list.includes(C)) return result;
+      if (iconsVisible()) drawPeerFolder(C, args[1], args[2], args[3]);
+    } catch {
+    }
+    return result;
+  }
+  function prunePresence() {
+    const cutoff = Date.now() - HELLO_INTERVAL_MS * 3;
+    for (const [member, peer] of state.presence) {
+      if (peer.at < cutoff) {
+        state.presence.delete(member);
+        state.drawnPeers.delete(member);
+        state.lastIconAt.delete(member);
+      }
+    }
+  }
+  function resetPresence() {
+    state.presence.clear();
+    state.iconRects.length = 0;
+    state.drawnPeers.clear();
+    state.lastIconAt.clear();
+    state.peerStatusDraws = 0;
+    state.presenceLastHelloAt = 0;
+    hidePeerTooltip();
+  }
+  function cleanupPeerPresence() {
+    resetPresence();
+    state.peerTooltip?.remove();
+    state.peerTooltip = null;
+  }
+  function installPeerHooks(api) {
+    const hook = (name, priority, handler) => {
+      try {
+        api.hookFunction(name, priority, handler);
+        return true;
+      } catch (error) {
+        console.warn(`[FairyPost] peer hook ${name} failed`, error);
+        return false;
+      }
+    };
+    const statusInstalled = hook("ChatRoomDrawCharacterStatusIcons", 10, onStatusIcons);
+    if (!statusInstalled) {
+      hook("ChatRoomCharacterViewDrawOverlay", 10, (args, next) => {
+        const result = next(args);
+        try {
+          drawPeerFolder(args[0], args[1], args[2], args[3]);
+        } catch {
+        }
+        return result;
+      });
+    }
+    hook("DrawCharacter", 10, onDrawCharacter);
+    hook("ChatRoomCharacterViewDraw", 10, (args, next) => {
+      state.iconRects.length = 0;
+      const result = next(args);
+      try {
+        updatePeerTooltip();
+      } catch {
+      }
+      return result;
+    });
+    hook("ChatRoomRun", 10, (args, next) => {
+      const result = next(args);
+      try {
+        if (typeof window.ChatRoomMapViewIsActive === "function" && window.ChatRoomMapViewIsActive()) {
+          hidePeerTooltip();
+        }
+        prunePresence();
+        if (isInRoom() && Date.now() - state.presenceLastHelloAt > HELLO_INTERVAL_MS) {
+          announcePresence();
+        }
+      } catch {
+      }
+      return result;
+    });
+    hook("ChatRoomSync", 5, (args, next) => {
+      resetPresence();
+      const result = next(args);
+      Promise.resolve(result).then(() => {
+        resetPresence();
+        announcePresence();
+      }).catch(() => {
+      });
+      return result;
+    });
+    hook("ChatRoomSyncMemberJoin", 10, (args, next) => {
+      const result = next(args);
+      try {
+        const C = args?.[0];
+        const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
+        if (member && member !== selfMemberNumber()) sendPresence("hello", member);
+      } catch {
+      }
+      return result;
+    });
+    hook("ChatRoomSyncMemberLeave", 10, (args, next) => {
+      try {
+        const member = Number(args?.[0]?.SourceMemberNumber) || 0;
+        if (member) {
+          state.presence.delete(member);
+          state.drawnPeers.delete(member);
+          state.lastIconAt.delete(member);
+        }
+      } catch {
+      }
+      return next(args);
+    });
+    hook("ChatRoomLeave", 5, (args, next) => {
+      resetPresence();
+      return next(args);
+    });
+    hook("ChatRoomUnload", 10, (args, next) => {
+      resetPresence();
+      return next(args);
+    });
+    setTimeout(() => {
+      if (isInRoom()) announcePresence();
+    }, 1200);
+  }
+
+  // src/app.js
+  function localToast(text) {
+    if (state.panel && !state.panel.hidden && showStatus(text)) return;
+    try {
+      if (typeof ChatRoomSendLocal === "function") ChatRoomSendLocal(String(text));
+    } catch {
+    }
+  }
+  function injectStyle() {
+    let style = document.getElementById(STYLE_ID);
+    if (!style) {
+      style = document.createElement("style");
+      style.id = STYLE_ID;
+      document.head.appendChild(style);
+    }
+    style.textContent = styles_default;
+    state.style = style;
+  }
+  function ensureLauncher() {
+    if (!state.active) return;
+    const chatDiv = document.getElementById("chat-room-div");
+    const chatLog = document.getElementById("TextAreaChatLog");
+    const input = document.getElementById("InputChat");
+    if (!window.ChatRoomData || !chatDiv || !chatLog || !input) {
+      closeVoicePanel();
+      removeLauncher();
+      return;
+    }
+    const inputRect = input.getBoundingClientRect();
+    if (inputRect.width <= 0 || inputRect.height <= 0) {
+      closePanel();
+      closeFilePanel();
+      closeVoicePanel();
+      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+        if (button) {
+          button.style.display = "none";
+          button.style.visibility = "hidden";
+        }
+      }
+      return;
+    }
+    let toggleLauncher = document.getElementById(TOGGLE_LAUNCHER_ID);
+    if (!toggleLauncher) {
+      toggleLauncher = createToggleLauncher();
+      document.body.appendChild(toggleLauncher);
+    }
+    state.toggleLauncher = toggleLauncher;
+    let launcher = document.getElementById(LAUNCHER_ID);
+    if (!launcher) {
+      launcher = createLauncher();
+      document.body.appendChild(launcher);
+    }
+    state.launcher = launcher;
+    let fileLauncher = document.getElementById(FILE_LAUNCHER_ID);
+    if (!fileLauncher) {
+      fileLauncher = createFileLauncher();
+      document.body.appendChild(fileLauncher);
+    }
+    state.fileLauncher = fileLauncher;
+    let voiceLauncher = document.getElementById(VOICE_LAUNCHER_ID);
+    if (!voiceLauncher) {
+      voiceLauncher = createVoiceLauncher();
+      document.body.appendChild(voiceLauncher);
+    }
+    state.voiceLauncher = voiceLauncher;
+    let cacheLauncher = document.getElementById(CACHE_LAUNCHER_ID);
+    if (!cacheLauncher) {
+      cacheLauncher = createCacheLauncher();
+      document.body.appendChild(cacheLauncher);
+    }
+    state.cacheLauncher = cacheLauncher;
+    const left = inputRect.left + 4;
+    const top = inputRect.top - 34 - 6;
+    toggleLauncher.style.left = `${Math.max(0, left - 34 - 4)}px`;
+    toggleLauncher.style.top = `${Math.max(0, top)}px`;
+    launcher.style.left = `${Math.max(0, left)}px`;
+    launcher.style.top = `${Math.max(0, top)}px`;
+    fileLauncher.style.left = `${Math.max(0, left + 34 + 4)}px`;
+    fileLauncher.style.top = `${Math.max(0, top)}px`;
+    voiceLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4)}px`;
+    voiceLauncher.style.top = `${Math.max(0, top)}px`;
+    cacheLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4)}px`;
+    cacheLauncher.style.top = `${Math.max(0, top)}px`;
+    applyLauncherVisibility();
+  }
+  function applyLauncherVisibility() {
+    const show = !state.buttonsCollapsed;
+    for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+      if (!button) continue;
+      button.style.display = show ? "flex" : "none";
+      button.style.visibility = show ? "visible" : "hidden";
+    }
+    if (state.toggleLauncher) {
+      state.toggleLauncher.style.display = "flex";
+      state.toggleLauncher.style.visibility = "visible";
+      state.toggleLauncher.classList.toggle("collapsed", state.buttonsCollapsed);
+      state.toggleLauncher.setAttribute("aria-expanded", show ? "true" : "false");
+      state.toggleLauncher.title = show ? "\u6536\u8D77\u6309\u94AE\u548C\u9762\u677F" : "\u5C55\u5F00\u6309\u94AE\u548C\u9762\u677F";
+    }
+  }
+  function toggleLauncherBar() {
+    state.buttonsCollapsed = !state.buttonsCollapsed;
+    if (state.buttonsCollapsed) {
+      closePanel();
+      closeFilePanel();
+      closeVoicePanel();
+      closeCacheModal();
+      closeMenus();
+    }
+    applyLauncherVisibility();
+  }
+  function removeLauncher() {
+    state.toggleLauncher?.remove();
+    state.launcher?.remove();
+    state.fileLauncher?.remove();
+    state.voiceLauncher?.remove();
+    state.cacheLauncher?.remove();
+    state.toggleLauncher = null;
+    state.launcher = null;
+    state.fileLauncher = null;
+    state.voiceLauncher = null;
+    state.cacheLauncher = null;
+  }
+  function createToggleLauncher() {
+    injectStyle();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = TOGGLE_LAUNCHER_ID;
+    button.title = "\u6536\u8D77\u6309\u94AE\u548C\u9762\u677F";
+    button.setAttribute("aria-label", "\u6536\u8D77\u6216\u5C55\u5F00 FairyPost \u6309\u94AE");
+    button.setAttribute("aria-expanded", "true");
+    button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M16.5 5.5 8 12l8.5 6.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+	<path d="M5.5 5.5v13" fill="none" stroke="#5b9dff" stroke-width="1.7" stroke-linecap="round"/>
+</svg>`;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleLauncherBar();
+    });
+    return button;
+  }
+  function createLauncher() {
+    injectStyle();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = LAUNCHER_ID;
+    button.title = "FairyPost \u6D82\u9E26\u677F";
+    button.setAttribute("aria-label", "FairyPost \u6D82\u9E26\u677F");
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M12 2.8a9.2 9.2 0 1 0 0 18.4c1.1 0 2-.9 2-2 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h1.6a5.4 5.4 0 0 0 5.4-5.4C22 5.5 17.5 2.8 12 2.8Z"
+		fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+	<circle cx="7.4" cy="10.2" r="1.4" fill="#ff5d5d"/>
+	<circle cx="10.2" cy="6.8" r="1.4" fill="#ffd166"/>
+	<circle cx="14.4" cy="7.2" r="1.4" fill="#4cd964"/>
+	<circle cx="17.2" cy="10.8" r="1.4" fill="#5b9dff"/>
+</svg>`;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      togglePanel();
+    });
+    return button;
+  }
+  function createFileLauncher() {
+    injectStyle();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = FILE_LAUNCHER_ID;
+    button.title = "FairyPost \u6587\u4EF6\u4F20\u8F93";
+    button.setAttribute("aria-label", "FairyPost \u6587\u4EF6\u4F20\u8F93");
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M3.2 6.4h6.2l1.7 2h9.7v9.2a1.8 1.8 0 0 1-1.8 1.8H3.2a1.8 1.8 0 0 1-1.8-1.8V8.2a1.8 1.8 0 0 1 1.8-1.8Z"
+		fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+	<path d="M1.8 9.4h18.2" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.75"/>
+	<path d="M13.5 12.1v4.2M11.4 14.2h4.2" fill="none" stroke="#5b9dff" stroke-width="1.8" stroke-linecap="round"/>
+</svg>`;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleFilePanel();
+    });
+    return button;
+  }
+  function createVoiceLauncher() {
+    injectStyle();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = VOICE_LAUNCHER_ID;
+    button.title = "FairyPost \u8BED\u97F3";
+    button.setAttribute("aria-label", "FairyPost \u8BED\u97F3");
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<rect x="9" y="3" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+	<path d="M6.5 11a5.5 5.5 0 0 0 11 0M12 16.5v3M8.5 20h7"
+		fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+	<path d="M12 5.5v4" fill="none" stroke="#5b9dff" stroke-width="1.5" stroke-linecap="round"/>
+</svg>`;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleVoicePanel();
+    });
+    return button;
+  }
+  function createCacheLauncher() {
+    injectStyle();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = CACHE_LAUNCHER_ID;
+    button.title = "\u6E05\u9664\u7F13\u5B58";
+    button.setAttribute("aria-label", "\u6E05\u9664\u7F13\u5B58");
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M4 7.2h16M9.2 7.2V4.8h5.6v2.4M6.6 7.2l1 12.1h8.8l1-12.1"
+		fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+	<path d="M10 10.4v5.6M14 10.4v5.6" fill="none" stroke="#ff9b6b" stroke-width="1.5" stroke-linecap="round"/>
+</svg>`;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openCacheModal();
+    });
+    return button;
+  }
+  function togglePanel() {
+    if (state.panel && !state.panel.hidden) {
+      closePanel();
+    } else {
+      openPanel();
+    }
+  }
+  function openPanel() {
+    closeFilePanel();
+    closeVoicePanel();
+    if (!state.panel) createPanel();
+    if (!state.panel) return;
+    closeMenus();
+    clearStatus();
+    state.panel.hidden = false;
+    state.panel.style.visibility = "hidden";
+    state.launcher?.setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => {
+      positionPanel();
+      updateSizeMeter();
+      state.panel.style.visibility = "";
+    });
+  }
+  function closePanel() {
+    if (!state.panel) return;
+    state.resizing = null;
+    state.panel.classList.remove("fairy-post-resizing");
+    if (state.textPlacement) cancelTextPlacement();
+    if (state.placement) cancelImagePlacement();
+    if (state.imageLoading) {
+      state.imageLoadId += 1;
+      state.imageLoading = false;
+      if (state.canvas) state.canvas.style.pointerEvents = "";
+    }
+    closeMenus();
+    if (state.snapshot && state.ctx) {
+      state.ctx.putImageData(state.snapshot, 0, 0);
+      setDirty(state.dirtyAtStart);
+    }
+    state.drawing = false;
+    state.snapshot = null;
+    state.panel.hidden = true;
+    state.launcher?.setAttribute("aria-expanded", "false");
+  }
+  function positionPanel() {
+    if (!state.panel || state.panel.hidden || !state.launcher) return;
+    const rect = state.launcher.getBoundingClientRect();
+    const width = state.panel.offsetWidth || 600;
+    const height = state.panel.offsetHeight || 412;
+    let left = rect.left;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    let bottom = window.innerHeight - rect.top + 8;
+    const maxBottom = window.innerHeight - height - 8;
+    if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
+    bottom = Math.max(8, bottom);
+    state.panel.dataset.placement = "above";
+    state.panel.style.left = `${Math.round(left)}px`;
+    state.panel.style.top = "auto";
+    state.panel.style.bottom = `${Math.round(bottom)}px`;
+  }
+  function createFilePanel() {
+    if (state.filePanel) return;
+    injectStyle();
+    const panel = document.createElement("div");
+    panel.id = FILE_PANEL_ID;
+    panel.hidden = true;
+    panel.innerHTML = `
+<div class="fairy-post-file-header">
+	<span>\u6587\u4EF6\u4F20\u8F93</span>
+	<button type="button" class="fairy-post-file-close" data-file-action="close" title="\u5173\u95ED\u6587\u4EF6\u4F20\u8F93">\xD7</button>
+</div>
+<div class="fairy-post-file-preview">
+	<div id="${FILE_NAME_ID}" class="fairy-post-file-name">\u672A\u9009\u62E9\u6587\u4EF6</div>
+	<div id="${FILE_META_ID}" class="fairy-post-file-meta">\u6587\u4EF6\u540D \xB7 \u6269\u5C55\u540D \xB7 \u5927\u5C0F</div>
+</div>
+<div class="fairy-post-file-actions">
+	<button type="button" id="${FILE_SELECT_ID}" data-file-action="select">\u9009\u62E9\u672C\u5730\u6587\u4EF6</button>
+	<button type="button" id="${FILE_SEND_ID}" data-file-action="send" disabled>\u53D1\u9001</button>
+	<button type="button" id="${FILE_CLEAR_ID}" data-file-action="clear">\u6E05\u9664</button>
+</div>
+<div id="${FILE_STATUS_ID}" class="fairy-post-file-status" hidden></div>
+<input id="${FILE_INPUT_ID}" type="file" tabindex="-1">`;
+    document.body.appendChild(panel);
+    state.filePanel = panel;
+    state.fileInput = panel.querySelector(`#${FILE_INPUT_ID}`);
+    state.fileInput?.addEventListener("change", () => {
+      const file = state.fileInput?.files?.[0];
+      if (state.fileInput) state.fileInput.value = "";
+      if (file) selectFile(file);
+    });
+    panel.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const button = target?.closest("[data-file-action]");
+      if (!button) return;
+      const action = button.dataset.fileAction;
+      if (action === "close") {
+        closeFilePanel();
+      } else if (action === "select") {
+        openFilePicker();
+      } else if (action === "send") {
+        void sendFile();
+      } else if (action === "clear") {
+        clearFileSelection();
+      }
+    });
+    updateFilePanelState();
+  }
+  function updateFilePanelState() {
+    if (!state.filePanel) return;
+    const name = state.filePanel.querySelector(`#${FILE_NAME_ID}`);
+    const meta = state.filePanel.querySelector(`#${FILE_META_ID}`);
+    const send = state.filePanel.querySelector(`#${FILE_SEND_ID}`);
+    const clear = state.filePanel.querySelector(`#${FILE_CLEAR_ID}`);
+    const select = state.filePanel.querySelector(`#${FILE_SELECT_ID}`);
+    const selection = state.fileSelection;
+    const busy = state.sending || state.fileLoading;
+    if (name) name.textContent = selection?.name || "\u672A\u9009\u62E9\u6587\u4EF6";
+    if (meta) {
+      meta.textContent = selection ? `\u6269\u5C55\u540D ${selection.extension} \xB7 ${formatFileSize(selection.size)}` : "\u6587\u4EF6\u540D \xB7 \u6269\u5C55\u540D \xB7 \u5927\u5C0F";
+    }
+    if (send) {
+      send.disabled = !selection || busy;
+      send.textContent = busy ? "\u53D1\u9001\u4E2D..." : "\u53D1\u9001";
+    }
+    if (clear) clear.disabled = busy;
+    if (select) select.disabled = busy;
+  }
+  function setFileStatus(text) {
+    if (!state.filePanel) return;
+    const status = state.filePanel.querySelector(`#${FILE_STATUS_ID}`);
+    if (!status) return;
+    status.textContent = String(text || "");
+    status.hidden = !text;
+    if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
+  }
+  function selectFile(file) {
+    if (!file) return;
+    if (file.size <= 0 || file.size > MAX_FILE_BYTES) {
+      clearFileSelection();
+      setFileStatus("\u6587\u4EF6\u5927\u5C0F\u5FC5\u987B\u5728 1 \u5B57\u8282\u5230 1MB \u4E4B\u95F4");
+      return;
+    }
+    const name = file.name || "\u672A\u547D\u540D\u6587\u4EF6";
+    if (name.length > 255) {
+      clearFileSelection();
+      setFileStatus("\u6587\u4EF6\u540D\u592A\u957F\uFF0C\u6700\u591A 255 \u4E2A\u5B57\u7B26");
+      return;
+    }
+    state.fileSelection = {
+      file,
+      name,
+      mime: (file.type || "application/octet-stream").slice(0, 120),
+      size: file.size,
+      extension: getFileExtension(name)
+    };
+    setFileStatus("");
+    updateFilePanelState();
+  }
+  function clearFileSelection() {
+    state.fileSelection = null;
+    if (state.fileInput) state.fileInput.value = "";
+    setFileStatus("");
+    updateFilePanelState();
+  }
+  function openFilePicker() {
+    if (state.sending || state.fileLoading || !state.fileInput) return;
+    state.fileInput.value = "";
+    state.fileInput.click();
+  }
+  function positionFilePanel() {
+    if (!state.filePanel || state.filePanel.hidden || !state.fileLauncher) return;
+    const rect = state.fileLauncher.getBoundingClientRect();
+    const width = state.filePanel.offsetWidth || 460;
+    const height = state.filePanel.offsetHeight || 180;
+    let left = rect.left;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    let bottom = window.innerHeight - rect.top + 8;
+    const maxBottom = window.innerHeight - height - 8;
+    if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
+    bottom = Math.max(8, bottom);
+    state.filePanel.style.left = `${Math.round(left)}px`;
+    state.filePanel.style.top = "auto";
+    state.filePanel.style.bottom = `${Math.round(bottom)}px`;
+  }
+  function openFilePanel() {
+    closePanel();
+    closeVoicePanel();
+    if (!state.filePanel) createFilePanel();
+    if (!state.filePanel) return;
+    closeMenus();
+    state.filePanel.hidden = false;
+    state.filePanel.style.visibility = "hidden";
+    state.fileLauncher?.setAttribute("aria-expanded", "true");
+    updateFilePanelState();
+    requestAnimationFrame(() => {
+      if (!state.filePanel || state.filePanel.hidden) return;
+      positionFilePanel();
+      state.filePanel.style.visibility = "";
+    });
+  }
+  function closeFilePanel() {
+    if (!state.filePanel) return;
+    state.filePanel.hidden = true;
+    state.filePanel.style.visibility = "";
+    state.fileLauncher?.setAttribute("aria-expanded", "false");
+  }
+  function toggleFilePanel() {
+    if (state.filePanel && !state.filePanel.hidden) {
+      closeFilePanel();
+    } else {
+      openFilePanel();
+    }
+  }
+  function createVoicePanel() {
+    if (state.voicePanel) return;
+    injectStyle();
+    const panel = document.createElement("div");
+    panel.id = VOICE_PANEL_ID;
+    panel.hidden = true;
+    panel.innerHTML = `
+<div class="fairy-post-voice-header">
+	<span>\u8BED\u97F3</span>
+	<button type="button" class="fairy-post-voice-close" data-voice-action="close" title="\u5173\u95ED\u8BED\u97F3\u9762\u677F">\xD7</button>
+</div>
+<div class="fairy-post-voice-preview">
+	<div id="${VOICE_TIME_ID}">\u672A\u5F55\u5236\u8BED\u97F3</div>
+	<audio id="${VOICE_AUDIO_ID}" controls preload="metadata" hidden></audio>
+</div>
+<div class="fairy-post-voice-actions">
+	<button type="button" id="${VOICE_RECORD_ID}" data-voice-action="record">\u5F00\u59CB\u5F55\u97F3</button>
+	<button type="button" id="${VOICE_CLEAR_ID}" data-voice-action="clear">\u6E05\u9664</button>
+	<button type="button" id="${VOICE_SEND_ID}" data-voice-action="send" disabled>\u53D1\u9001</button>
+</div>
+<div id="${VOICE_STATUS_ID}" class="fairy-post-voice-status" hidden></div>`;
+    document.body.appendChild(panel);
+    state.voicePanel = panel;
+    panel.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const button = target?.closest("[data-voice-action]");
+      if (!button) return;
+      const action = button.dataset.voiceAction;
+      if (action === "close") {
+        closeVoicePanel();
+      } else if (action === "record") {
+        if (state.voiceRecording) stopVoiceRecording(false);
+        else void startVoiceRecording();
+      } else if (action === "clear") {
+        clearVoiceClip();
+      } else if (action === "send") {
+        void sendVoice();
+      }
+    });
+    updateVoicePanelState();
+  }
+  function setVoiceStatus(text) {
+    if (!state.voicePanel) return;
+    const status = state.voicePanel.querySelector(`#${VOICE_STATUS_ID}`);
+    if (!status) return;
+    status.textContent = String(text || "");
+    status.hidden = !text;
+    if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
+  }
+  function updateVoicePanelState() {
+    if (!state.voicePanel) return;
+    const time = state.voicePanel.querySelector(`#${VOICE_TIME_ID}`);
+    const audio = state.voicePanel.querySelector(`#${VOICE_AUDIO_ID}`);
+    const record = state.voicePanel.querySelector(`#${VOICE_RECORD_ID}`);
+    const clear = state.voicePanel.querySelector(`#${VOICE_CLEAR_ID}`);
+    const send = state.voicePanel.querySelector(`#${VOICE_SEND_ID}`);
+    const recording = state.voiceRecording;
+    const clip = state.voiceClip;
+    if (time) {
+      if (recording) {
+        const elapsed = (performance.now() - recording.startedAt) / 1e3;
+        time.textContent = `\u5F55\u97F3\u4E2D\uFF08${elapsed.toFixed(2)}\u79D2\uFF09`;
+      } else if (clip) {
+        time.textContent = `\u97F3\u9891\u65F6\u95F4\uFF08${clip.duration.toFixed(2)}\u79D2\uFF09`;
+      } else {
+        time.textContent = "\u672A\u5F55\u5236\u8BED\u97F3";
+      }
+    }
+    if (audio) {
+      if (clip) {
+        if (audio.dataset.url !== clip.url) {
+          audio.src = clip.url;
+          audio.dataset.url = clip.url;
+        }
+        audio.hidden = false;
+      } else {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.removeAttribute("data-url");
+        audio.load();
+        audio.hidden = true;
+      }
+    }
+    if (record) {
+      record.textContent = recording ? "\u505C\u6B62\u5F55\u97F3" : "\u5F00\u59CB\u5F55\u97F3";
+      record.classList.toggle("recording", Boolean(recording));
+      record.disabled = state.sending;
+    }
+    if (clear) clear.disabled = state.sending || !recording && !clip;
+    if (send) send.disabled = state.sending || Boolean(recording) || !clip;
+  }
+  function positionVoicePanel() {
+    if (!state.voicePanel || state.voicePanel.hidden || !state.voiceLauncher) return;
+    const rect = state.voiceLauncher.getBoundingClientRect();
+    const width = state.voicePanel.offsetWidth || 420;
+    const height = state.voicePanel.offsetHeight || 190;
+    let left = rect.left;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    let bottom = window.innerHeight - rect.top + 8;
+    const maxBottom = window.innerHeight - height - 8;
+    if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
+    bottom = Math.max(8, bottom);
+    state.voicePanel.style.left = `${Math.round(left)}px`;
+    state.voicePanel.style.top = "auto";
+    state.voicePanel.style.bottom = `${Math.round(bottom)}px`;
+  }
+  function openVoicePanel() {
+    closePanel();
+    closeFilePanel();
+    if (!state.voicePanel) createVoicePanel();
+    if (!state.voicePanel) return;
+    closeMenus();
+    state.voicePanel.hidden = false;
+    state.voicePanel.style.visibility = "hidden";
+    state.voiceLauncher?.setAttribute("aria-expanded", "true");
+    updateVoicePanelState();
+    requestAnimationFrame(() => {
+      if (!state.voicePanel || state.voicePanel.hidden) return;
+      positionVoicePanel();
+      state.voicePanel.style.visibility = "";
+    });
+  }
+  function closeVoicePanel() {
+    if (!state.voicePanel) return;
+    if (state.voiceRecording) stopVoiceRecording(false);
+    state.voicePanel.hidden = true;
+    state.voicePanel.style.visibility = "";
+    state.voiceLauncher?.setAttribute("aria-expanded", "false");
+  }
+  function toggleVoicePanel() {
+    if (state.voicePanel && !state.voicePanel.hidden) {
+      closeVoicePanel();
+    } else {
+      openVoicePanel();
+    }
+  }
+  function clearVoiceClip() {
+    if (state.voiceRecording) stopVoiceRecording(true);
+    if (state.voiceClip?.url) URL.revokeObjectURL(state.voiceClip.url);
+    state.voiceClip = null;
+    setVoiceStatus("");
+    updateVoicePanelState();
+  }
+  function pickVoiceMime() {
+    if (typeof MediaRecorder === "undefined") return "";
+    const candidates = [
+      "audio/webm;codecs=opus",
+      "audio/ogg;codecs=opus",
+      "audio/webm",
+      "audio/mp4"
+    ];
+    return candidates.find((type) => {
+      try {
+        return MediaRecorder.isTypeSupported(type);
+      } catch {
+        return false;
+      }
+    }) || "";
+  }
+  async function startVoiceRecording() {
+    if (state.voiceRecording || state.sending) return;
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
+      setVoiceStatus("\u5F53\u524D\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u5F55\u97F3");
+      return;
+    }
+    clearVoiceClip();
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (error) {
+      console.warn("[FairyPost] microphone failed", error);
+      setVoiceStatus("\u65E0\u6CD5\u8BBF\u95EE\u9EA6\u514B\u98CE\uFF0C\u8BF7\u5141\u8BB8\u5F55\u97F3\u6743\u9650");
+      return;
+    }
+    let recorder;
+    try {
+      const mime = pickVoiceMime();
+      recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch (error) {
+      console.warn("[FairyPost] recorder failed", error);
+      stream.getTracks().forEach((track) => track.stop());
+      setVoiceStatus("\u65E0\u6CD5\u542F\u52A8\u5F55\u97F3");
+      return;
+    }
+    const recording = {
+      recorder,
+      stream,
+      chunks: [],
+      startedAt: performance.now(),
+      mime: recorder.mimeType || "audio/webm",
+      cancelled: false
+    };
+    state.voiceRecording = recording;
+    recorder.addEventListener("dataavailable", (event) => {
+      if (event.data && event.data.size > 0) recording.chunks.push(event.data);
+    });
+    recorder.addEventListener("stop", () => finishVoiceRecording(recording), { once: true });
+    recorder.addEventListener("error", () => {
+      setVoiceStatus("\u5F55\u97F3\u5931\u8D25");
+      stopVoiceRecording(true);
+    }, { once: true });
+    try {
+      recorder.start(250);
+    } catch (error) {
+      console.warn("[FairyPost] recorder start failed", error);
+      stream.getTracks().forEach((track) => track.stop());
+      state.voiceRecording = null;
+      setVoiceStatus("\u65E0\u6CD5\u542F\u52A8\u5F55\u97F3");
+      updateVoicePanelState();
+      return;
+    }
+    state.voiceTimer = setInterval(() => updateVoicePanelState(), 100);
+    setVoiceStatus("");
+    updateVoicePanelState();
+  }
+  function stopVoiceRecording(cancel) {
+    const recording = state.voiceRecording;
+    if (!recording) return;
+    recording.cancelled = Boolean(cancel);
+    try {
+      if (recording.recorder.state !== "inactive") recording.recorder.stop();
+      else finishVoiceRecording(recording);
+    } catch {
+      finishVoiceRecording(recording);
+    }
+  }
+  function finishVoiceRecording(recording) {
+    if (!recording || state.voiceRecording !== recording) return;
+    state.voiceRecording = null;
+    if (state.voiceTimer) {
+      clearInterval(state.voiceTimer);
+      state.voiceTimer = null;
+    }
+    try {
+      recording.stream.getTracks().forEach((track) => track.stop());
+    } catch {
+    }
+    if (recording.cancelled) {
+      updateVoicePanelState();
+      return;
+    }
+    const duration = (performance.now() - recording.startedAt) / 1e3;
+    const blob = new Blob(recording.chunks, { type: recording.mime || "audio/webm" });
+    if (!blob.size) {
+      setVoiceStatus("\u6CA1\u6709\u5F55\u5230\u97F3\u9891");
+      updateVoicePanelState();
+      return;
+    }
+    if (blob.size > MAX_VOICE_BYTES) {
+      setVoiceStatus("\u8BED\u97F3\u592A\u5927\uFF0C\u8BF7\u5F55\u5236\u66F4\u77ED\u7684\u8BED\u97F3");
+      updateVoicePanelState();
+      return;
+    }
+    if (state.voiceClip?.url) URL.revokeObjectURL(state.voiceClip.url);
+    state.voiceClip = {
+      blob,
+      url: URL.createObjectURL(blob),
+      duration: Math.max(0.01, duration),
+      mime: blob.type || recording.mime || "audio/webm",
+      size: blob.size
+    };
+    setVoiceStatus("");
+    updateVoicePanelState();
+  }
+  async function sendVoice() {
+    const clip = state.voiceClip;
+    if (!clip || state.voiceRecording || state.sending) return;
+    if (!window.ChatRoomData || typeof ServerSend !== "function") {
+      setVoiceStatus("\u5F53\u524D\u4E0D\u5728\u804A\u5929\u5BA4");
+      return;
+    }
+    if (clip.size > MAX_VOICE_BYTES) {
+      setVoiceStatus("\u8BED\u97F3\u592A\u5927\uFF0C\u65E0\u6CD5\u53D1\u9001");
+      return;
+    }
+    state.sending = true;
+    updateVoicePanelState();
+    setVoiceStatus("\u6B63\u5728\u53D1\u9001...");
+    try {
+      const buffer = await clip.blob.arrayBuffer();
+      if (!buffer || buffer.byteLength <= 0 || buffer.byteLength > MAX_VOICE_BYTES) {
+        setVoiceStatus("\u8BED\u97F3\u5927\u5C0F\u65E0\u6548");
+        return;
+      }
+      const base64 = arrayBufferToBase64(buffer);
+      if (base64.length > MAX_VOICE_B64_CHARS) {
+        setVoiceStatus("\u8BED\u97F3\u592A\u5927\uFF0C\u65E0\u6CD5\u53D1\u9001");
+        return;
+      }
+      const chunks = splitBase64(base64);
+      if (chunks.length > MAX_CHUNKS) {
+        setVoiceStatus("\u8BED\u97F3\u592A\u5927\uFF0C\u65E0\u6CD5\u53D1\u9001");
+        return;
+      }
+      const record = {
+        id: makeTransferId(),
+        kind: "voice",
+        chunks,
+        total: base64.length,
+        count: chunks.length,
+        mime: clip.mime,
+        size: buffer.byteLength,
+        duration: clip.duration,
+        createdAt: Date.now(),
+        lastResendAt: 0
+      };
+      rememberOutgoing(record);
+      const nickname = getNickname(Player);
+      await sendChunkedTransfer(record, `${nickname}\u53D1\u9001\u4E86\u4E00\u6761\u8BED\u97F3`);
+      clearVoiceClip();
+      closeVoicePanel();
+    } catch (error) {
+      console.error("[FairyPost] voice send failed", error);
+      setVoiceStatus("\u8BED\u97F3\u53D1\u9001\u5931\u8D25");
+    } finally {
+      state.sending = false;
+      updateVoicePanelState();
+      updateFilePanelState();
+    }
+  }
+  function cleanupVoicePanel() {
+    if (state.voiceTimer) {
+      clearInterval(state.voiceTimer);
+      state.voiceTimer = null;
+    }
+    const recording = state.voiceRecording;
+    if (recording) {
+      recording.cancelled = true;
+      try {
+        if (recording.recorder.state !== "inactive") recording.recorder.stop();
+      } catch {
+      }
+      try {
+        recording.stream.getTracks().forEach((track) => track.stop());
+      } catch {
+      }
+      state.voiceRecording = null;
+    }
+    if (state.voiceClip?.url) URL.revokeObjectURL(state.voiceClip.url);
+    state.voiceClip = null;
+    state.voicePanel?.remove();
+    state.voicePanel = null;
+  }
+  function createCacheModal() {
+    if (state.cacheModal) return;
+    const modal = document.createElement("div");
+    modal.id = CACHE_MODAL_ID;
+    modal.hidden = true;
+    modal.innerHTML = `
+<div class="fairy-post-cache-box">
+	<div class="fairy-post-cache-title">\u6E05\u9664\u7F13\u5B58</div>
+	<div class="fairy-post-cache-message">\u662F\u5426\u6E05\u9664\u6240\u6709\u8D85\u8FC72\u5206\u949F\u524D\u7684\u6D82\u9E26\u3001\u8BED\u97F3\u548C\u6587\u4EF6\u4EE5\u91CA\u653E\u7F13\u5B58\uFF1F</div>
+	<div class="fairy-post-cache-actions">
+		<button type="button" data-cache-action="cancel">\u53D6\u6D88</button>
+		<button type="button" data-cache-action="confirm">\u786E\u5B9A</button>
+	</div>
+</div>`;
+    modal.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const button = target?.closest("[data-cache-action]");
+      if (button) {
+        if (button.dataset.cacheAction === "confirm") {
+          confirmClearCache();
+        } else {
+          closeCacheModal();
+        }
+        return;
+      }
+      if (target === modal) closeCacheModal();
+    });
+    document.body.appendChild(modal);
+    state.cacheModal = modal;
+  }
+  function openCacheModal() {
+    createCacheModal();
+    if (!state.cacheModal) return;
+    closeMenus();
+    state.cacheModal.hidden = false;
+    state.cacheLauncher?.setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => {
+      const cancel = state.cacheModal?.querySelector('[data-cache-action="cancel"]');
+      cancel?.focus();
+    });
+  }
+  function closeCacheModal() {
+    if (!state.cacheModal) return;
+    state.cacheModal.hidden = true;
+    state.cacheLauncher?.setAttribute("aria-expanded", "false");
+  }
+  function confirmClearCache() {
+    closeCacheModal();
+    clearOldMedia(2 * 60 * 1e3);
+  }
+  function createPanel() {
+    if (state.panel) return;
+    injectStyle();
+    const panel = document.createElement("div");
+    panel.id = PANEL_ID;
+    panel.hidden = true;
+    panel.innerHTML = `
+<div id="${BOARD_ID}">
+	<canvas id="${CANVAS_ID}" width="${state.boardW}" height="${state.boardH}"></canvas>
+	<canvas id="${STAGE_ID}" width="${state.boardW}" height="${state.boardH}" hidden></canvas>
+	<div id="${RESIZE_HANDLE_ID}" title="\u62D6\u62FD\u8C03\u6574\u753B\u5E03\u5927\u5C0F\uFF08\u6700\u5927 600\xD7360\uFF09"></div>
+	<div id="${TEXT_OVERLAY_ID}" hidden>
+		<div id="${TEXT_DRAG_ID}" title="\u62D6\u52A8\u6587\u672C\u6846">\u62D6\u52A8</div>
+		<div id="${TEXT_CONTENT_ID}" contenteditable="true" spellcheck="false" data-placeholder="\u8F93\u5165\u6587\u5B57"></div>
+		<div id="${TEXT_ROTATE_ID}" title="\u62D6\u52A8\u65CB\u8F6C\u6587\u5B57" hidden>\u21BB</div>
+	</div>
+</div>
+<div id="${PLACEMENT_BAR_ID}" hidden>
+	<button type="button" data-place-action="cancel" title="\u53D6\u6D88\u56FE\u7247\u653E\u7F6E">\u53D6\u6D88</button>
+	<button type="button" data-place-action="back" title="\u8FD4\u56DE\u88C1\u526A" hidden>\u4E0A\u4E00\u6B65</button>
+	<span id="fairy-post-placement-step">1/2 \u88C1\u526A</span>
+	<button type="button" data-place-action="confirm" title="\u786E\u8BA4">\u4E0B\u4E00\u6B65</button>
+</div>
+<div id="${TOOLBAR_ID}">
+	<button type="button" data-action="close" title="\u5173\u95ED\u753B\u677F">\xD7</button>
+	<button type="button" data-action="clear" title="\u6E05\u7A7A\u753B\u677F">\u6E05\u7A7A</button>
+	<button type="button" data-action="image" data-menu="image" aria-expanded="false" title="\u63D2\u5165\u56FE\u7247">
+		<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+			<rect x="3" y="4" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+			<circle cx="7.5" cy="8.5" r="1.3" fill="currentColor"/>
+			<path d="m4 16 4-4 3 3 2-2 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+			<path d="M18 15v6M15 18h6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+		</svg>
+	</button>
+	<button type="button" data-menu="tool" aria-expanded="false" title="\u9009\u62E9\u5DE5\u5177">\u753B\u7B14</button>
+	<button type="button" data-menu="size" aria-expanded="false" title="\u7EBF\u6761\u7C97\u7EC6">3px</button>
+	<button type="button" data-menu="color" aria-expanded="false" title="\u989C\u8272"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
+	<div id="${SIZE_METER_ID}" title="\u5F53\u524D\u753B\u5E03 PNG Base64 \u5927\u5C0F" role="progressbar" aria-valuemin="0" aria-valuemax="${MAX_B64_CHARS}" aria-valuenow="0">
+		<div id="${SIZE_TRACK_ID}"><div id="${SIZE_FILL_ID}"></div></div>
+		<div id="${SIZE_TEXT_ID}">0.0KB/${(MAX_B64_CHARS / 1024).toFixed(1)}KB</div>
+	</div>
+	<button type="button" id="${SEND_ID}" data-action="send" disabled title="\u53D1\u9001\u6D82\u9E26">\u53D1\u9001</button>
+
+	<div class="fairy-post-menu" data-menu-panel="tool" hidden>
+		${TOOL_DEFS.map((tool) => `<button type="button" data-tool="${tool.id}">${tool.name}</button>`).join("")}
+	</div>
+	<div class="fairy-post-menu" data-menu-panel="size" hidden>
+		${BRUSH_SIZES.map((size) => `<button type="button" data-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("")}
+	</div>
+	<div class="fairy-post-menu" data-menu-panel="color" hidden>
+		${BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("")}
+	</div>
+	<div class="fairy-post-menu" data-menu-panel="image" hidden>
+		<button type="button" data-image-source="clipboard">\u526A\u8D34\u677F</button>
+		<button type="button" data-image-source="file">\u672C\u5730\u6587\u4EF6</button>
+	</div>
+</div>
+<div id="${STATUS_ID}" hidden><span></span></div>
+<input id="${IMAGE_INPUT_ID}" type="file" accept="${IMAGE_FILE_ACCEPT}" tabindex="-1">`;
+    document.body.appendChild(panel);
+    state.panel = panel;
+    const canvas = panel.querySelector(`#${CANVAS_ID}`);
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) {
+      console.error("[FairyPost] cannot create canvas context");
+      panel.remove();
+      state.panel = null;
+      return;
+    }
+    const stage = panel.querySelector(`#${STAGE_ID}`);
+    const stageCtx = stage?.getContext("2d");
+    if (!stage || !stageCtx) {
+      console.error("[FairyPost] cannot create stage canvas context");
+      panel.remove();
+      state.panel = null;
+      return;
+    }
+    state.canvas = canvas;
+    state.ctx = ctx;
+    state.stage = stage;
+    state.stageCtx = stageCtx;
+    state.sendBtn = panel.querySelector(`#${SEND_ID}`);
+    state.imageInput = panel.querySelector(`#${IMAGE_INPUT_ID}`);
+    const board = panel.querySelector(`#${BOARD_ID}`);
+    if (board) {
+      board.style.width = `${state.boardW}px`;
+      board.style.aspectRatio = `${state.boardW} / ${state.boardH}`;
+    }
+    const resizeHandle = panel.querySelector(`#${RESIZE_HANDLE_ID}`);
+    if (resizeHandle) {
+      resizeHandle.addEventListener("pointerdown", beginResize);
+      resizeHandle.addEventListener("pointermove", onResizeMove);
+      resizeHandle.addEventListener("pointerup", endResize);
+      resizeHandle.addEventListener("pointercancel", endResize);
+    }
+    updateResizeHandleTitle();
+    if (state.imageInput) {
+      state.imageInput.addEventListener("change", () => {
+        const file = state.imageInput?.files?.[0];
+        if (state.imageInput) state.imageInput.value = "";
+        if (file) void startImagePlacement(file);
+      });
+    }
+    panel.addEventListener("click", (event) => {
+      if (state.imageLoading) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      const placeButton = target.closest("button[data-place-action]");
+      if (placeButton && !placeButton.hidden) {
+        handlePlacementAction(placeButton.dataset.placeAction);
+        return;
+      }
+      const menuButton = target.closest("button[data-menu]");
+      if (menuButton) {
+        toggleMenu(menuButton.dataset.menu);
+        return;
+      }
+      const imageSource = target.closest("[data-image-source]");
+      if (imageSource && imageSource.closest(".fairy-post-menu")) {
+        const source = imageSource.dataset.imageSource;
+        closeMenus();
+        if (source === "clipboard") {
+          void importClipboardImage();
+        } else if (source === "file") {
+          openImagePicker();
+        }
+        return;
+      }
+      const option = target.closest("[data-size], [data-text-size], [data-color], [data-tool]");
+      if (option && option.closest(".fairy-post-menu")) {
+        if (option.dataset.size != null) {
+          const size = Number(option.dataset.size);
+          if (BRUSH_SIZES.includes(size)) state.size = size;
+          updateSizeButton();
+        } else if (option.dataset.textSize != null) {
+          const size = Number(option.dataset.textSize);
+          if (TEXT_SIZES.includes(size)) state.textSize = size;
+          updateSizeButton();
+        } else if (option.dataset.color != null) {
+          const color = option.dataset.color;
+          if (BRUSH_COLORS.some((item) => item.value === color)) state.color = color;
+          updateColorButton();
+        } else if (option.dataset.tool != null) {
+          const tool = option.dataset.tool;
+          if (TOOL_DEFS.some((item) => item.id === tool)) state.tool = tool;
+          updateToolButton();
+          updateSizeButton();
+        }
+        updateMenuSelections();
+        closeMenus();
+        return;
+      }
+      const button = target.closest("button[data-action]");
+      if (!button) return;
+      switch (button.dataset.action) {
+        case "close":
+          closePanel();
+          break;
+        case "clear":
+          resetCanvas();
+          break;
+        case "image":
+          openImagePicker();
+          break;
+        case "send":
+          void sendDoodle();
+          break;
+      }
+    });
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+    canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+    stage.addEventListener("pointerdown", onStagePointerDown);
+    stage.addEventListener("pointermove", onStagePointerMove);
+    stage.addEventListener("pointerup", onStagePointerUp);
+    stage.addEventListener("pointercancel", onStagePointerUp);
+    stage.addEventListener("contextmenu", (event) => event.preventDefault());
+    const textOverlay = panel.querySelector(`#${TEXT_OVERLAY_ID}`);
+    const textContent = panel.querySelector(`#${TEXT_CONTENT_ID}`);
+    const textDrag = panel.querySelector(`#${TEXT_DRAG_ID}`);
+    if (textContent) {
+      textContent.addEventListener("input", onTextInput);
+      textContent.addEventListener("paste", onTextPaste);
+    }
+    if (textDrag) {
+      textDrag.addEventListener("pointerdown", beginTextDrag);
+      textDrag.addEventListener("pointermove", onTextDragMove);
+      textDrag.addEventListener("pointerup", endTextDrag);
+      textDrag.addEventListener("pointercancel", endTextDrag);
+    }
+    if (textOverlay) {
+      textOverlay.addEventListener("pointerdown", beginTextRotate);
+      textOverlay.addEventListener("pointermove", onTextRotateMove);
+      textOverlay.addEventListener("pointerup", endTextRotate);
+      textOverlay.addEventListener("pointercancel", endTextRotate);
+    }
+    updateToolButton();
+    updateSizeButton();
+    updateColorButton();
+    updateMenuSelections();
+    resetCanvas();
+    updateSizeMeter();
+  }
+  function applyBoardSize(width, height, backing, baseHeight) {
+    const w = clamp(Math.round(width), MIN_BOARD_W, MAX_BOARD_W);
+    const h = clamp(Math.round(height), MIN_BOARD_H, MAX_BOARD_H);
+    if (w === state.boardW && h === state.boardH) return false;
+    state.boardW = w;
+    state.boardH = h;
+    state.snapshot = null;
+    const canvas = state.canvas;
+    const ctx = state.ctx;
+    if (canvas && ctx) {
+      canvas.width = w;
+      canvas.height = h;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      if (backing) {
+        ctx.drawImage(backing, 0, h - baseHeight);
+      }
+      ctx.strokeStyle = state.color;
+      ctx.fillStyle = state.color;
+      ctx.lineWidth = state.size;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+    }
+    if (state.stage) {
+      state.stage.width = w;
+      state.stage.height = h;
+      state.stageCtx?.clearRect(0, 0, w, h);
+    }
+    const board = state.panel?.querySelector(`#${BOARD_ID}`);
+    if (board) {
+      board.style.width = `${w}px`;
+      board.style.aspectRatio = `${w} / ${h}`;
+    }
+    updateResizeHandleTitle();
+    positionPanel();
+    return true;
+  }
+  function updateResizeHandleTitle() {
+    const handle = state.panel?.querySelector(`#${RESIZE_HANDLE_ID}`);
+    if (handle) {
+      handle.title = `\u62D6\u62FD\u8C03\u6574\u753B\u5E03\u5927\u5C0F\uFF08\u5F53\u524D ${state.boardW}\xD7${state.boardH}\uFF0C\u6700\u5927 600\xD7360\uFF09`;
+    }
+  }
+  function beginResize(event) {
+    if (state.imageLoading || state.placement || state.textPlacement || state.sending || state.drawing) return;
+    if (!state.canvas || !state.panel) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    clearStatus();
+    closeMenus();
+    const board = state.panel.querySelector(`#${BOARD_ID}`);
+    const rect = board?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return;
+    const backing = document.createElement("canvas");
+    backing.width = state.boardW;
+    backing.height = state.boardH;
+    const backingCtx = backing.getContext("2d");
+    if (!backingCtx) return;
+    backingCtx.drawImage(state.canvas, 0, 0);
+    state.resizing = {
+      startX: event.clientX,
+      startY: event.clientY,
+      startW: state.boardW,
+      startH: state.boardH,
+      scaleX: state.boardW / rect.width,
+      scaleY: state.boardH / rect.height,
+      backing,
+      changed: false
+    };
+    state.panel.classList.add("fairy-post-resizing");
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+    }
+  }
+  function onResizeMove(event) {
+    const resizing = state.resizing;
+    if (!resizing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const dx = (event.clientX - resizing.startX) * resizing.scaleX;
+    const dy = (resizing.startY - event.clientY) * resizing.scaleY;
+    const width = clamp(resizing.startW + dx, MIN_BOARD_W, MAX_BOARD_W);
+    const height = clamp(resizing.startH + dy, MIN_BOARD_H, MAX_BOARD_H);
+    if (applyBoardSize(width, height, resizing.backing, resizing.startH)) {
+      resizing.changed = true;
+    }
+  }
+  function endResize(event) {
+    const resizing = state.resizing;
+    if (!resizing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+    }
+    state.resizing = null;
+    state.panel?.classList.remove("fairy-post-resizing");
+    if (resizing.changed) {
+      setDirty(true);
+      scheduleSizeMeterUpdate();
+    }
+    positionPanel();
+  }
+  function getGameFontFamily() {
+    try {
+      const family = getComputedStyle(document.body).fontFamily;
+      if (family) return family;
+    } catch {
+    }
+    return "Arial, Helvetica, sans-serif";
+  }
+  function getTextOverlayParts() {
+    return {
+      overlay: state.panel?.querySelector(`#${TEXT_OVERLAY_ID}`) ?? null,
+      content: state.panel?.querySelector(`#${TEXT_CONTENT_ID}`) ?? null,
+      drag: state.panel?.querySelector(`#${TEXT_DRAG_ID}`) ?? null,
+      rotate: state.panel?.querySelector(`#${TEXT_ROTATE_ID}`) ?? null
+    };
+  }
+  function getTextScale() {
+    const board = state.panel?.querySelector(`#${BOARD_ID}`);
+    const rect = board?.getBoundingClientRect();
+    return rect && rect.width ? rect.width / state.boardW : 1;
+  }
+  function startTextPlacement(point) {
+    if (state.textPlacement || state.placement || state.imageLoading || state.sending || state.resizing) return;
+    const { overlay, content, drag, rotate } = getTextOverlayParts();
+    if (!overlay || !content || !drag || !rotate) return;
+    closeMenus();
+    clearStatus();
+    const fontSize = TEXT_SIZES.includes(state.textSize) ? state.textSize : DEFAULT_TEXT_SIZE;
+    state.textPlacement = {
+      stage: 1,
+      x: point.x,
+      y: point.y,
+      boxW: 64,
+      boxH: Math.round(fontSize * 1.25) + TEXT_PAD * 2,
+      fontSize,
+      color: state.color,
+      fontFamily: getGameFontFamily(),
+      rotation: 0,
+      lines: [""],
+      lineHeight: Math.round(fontSize * 1.25),
+      drag: null,
+      rotate: null,
+      stageChangedAt: 0
+    };
+    overlay.hidden = false;
+    overlay.classList.remove("stage2", "rotating");
+    content.textContent = "";
+    content.contentEditable = "true";
+    drag.hidden = false;
+    rotate.hidden = true;
+    measureTextPlacement(state.textPlacement);
+    updateTextOverlayGeometry(state.textPlacement);
+    showTextUI();
+    requestAnimationFrame(() => {
+      if (!state.textPlacement) return;
+      try {
+        content.focus({ preventScroll: true });
+      } catch {
+        content.focus();
+      }
+    });
+  }
+  function measureTextPlacement(placement) {
+    const { content } = getTextOverlayParts();
+    if (!content || !placement) return;
+    let raw = String(content.innerText || "").replace(/\r/g, "").replace(/\u00a0/g, " ");
+    raw = raw.replace(/\n+$/, "");
+    const lines = raw.length ? raw.split("\n") : [""];
+    let measure;
+    try {
+      measure = document.createElement("canvas").getContext("2d");
+    } catch {
+      measure = null;
+    }
+    let maxWidth = 0;
+    if (measure) {
+      measure.font = `${placement.fontSize}px ${placement.fontFamily}`;
+      for (const line of lines) {
+        maxWidth = Math.max(maxWidth, measure.measureText(line).width);
+      }
+    }
+    const lineHeight = Math.max(1, Math.round(placement.fontSize * 1.25));
+    const boxW = Math.min(
+      state.boardW,
+      Math.max(64, Math.ceil(maxWidth) + TEXT_PAD * 2)
+    );
+    const boxH = Math.min(
+      state.boardH,
+      Math.max(lineHeight + TEXT_PAD * 2, lines.length * lineHeight + TEXT_PAD * 2)
+    );
+    placement.lines = lines;
+    placement.lineHeight = lineHeight;
+    placement.boxW = boxW;
+    placement.boxH = boxH;
+    placement.x = clamp(placement.x, 0, Math.max(0, state.boardW - boxW));
+    placement.y = clamp(placement.y, 0, Math.max(0, state.boardH - boxH));
+    updateTextOverlayGeometry(placement);
+  }
+  function updateTextOverlayGeometry(placement) {
+    if (!placement) return;
+    const { overlay, content, drag, rotate } = getTextOverlayParts();
+    if (!overlay || !content || !drag || !rotate) return;
+    const scale = getTextScale();
+    overlay.style.left = `${placement.x * scale}px`;
+    overlay.style.top = `${placement.y * scale}px`;
+    overlay.style.width = `${placement.boxW * scale}px`;
+    overlay.style.height = `${placement.boxH * scale}px`;
+    overlay.style.transform = `rotate(${placement.rotation}deg)`;
+    overlay.classList.toggle("stage2", placement.stage === 2);
+    content.style.fontFamily = placement.fontFamily;
+    content.style.fontSize = `${placement.fontSize * scale}px`;
+    content.style.lineHeight = `${placement.lineHeight * scale}px`;
+    content.style.padding = `${TEXT_PAD * scale}px`;
+    content.style.color = placement.color;
+    content.style.caretColor = placement.color;
+    const editable = placement.stage === 1 ? "true" : "false";
+    if (content.contentEditable !== editable) content.contentEditable = editable;
+    drag.hidden = placement.stage !== 1;
+    rotate.hidden = placement.stage !== 2;
+  }
+  function onTextInput(event) {
+    event.stopPropagation();
+    if (!state.textPlacement || state.textPlacement.stage !== 1) return;
+    clearStatus();
+    measureTextPlacement(state.textPlacement);
+  }
+  function onTextPaste(event) {
+    if (!state.textPlacement || state.textPlacement.stage !== 1) return;
+    event.preventDefault();
+    const text = event.clipboardData?.getData("text/plain") || "";
+    if (!text) return;
+    try {
+      if (!document.execCommand("insertText", false, text)) {
+        const selection = window.getSelection();
+        if (selection && selection.rangeCount) {
+          selection.deleteFromDocument();
+          const range = selection.getRangeAt(0);
+          range.insertNode(document.createTextNode(text));
+          range.collapse(false);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      }
+    } catch {
+    }
+    measureTextPlacement(state.textPlacement);
+  }
+  function beginTextDrag(event) {
+    const placement = state.textPlacement;
+    if (!placement || placement.stage !== 1) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { content } = getTextOverlayParts();
+    content?.blur();
+    placement.drag = {
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startX: placement.x,
+      startY: placement.y,
+      scale: getTextScale()
+    };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+    }
+  }
+  function onTextDragMove(event) {
+    const placement = state.textPlacement;
+    const drag = placement?.drag;
+    if (!placement || !drag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const scale = drag.scale || 1;
+    const x = drag.startX + (event.clientX - drag.startClientX) / scale;
+    const y = drag.startY + (event.clientY - drag.startClientY) / scale;
+    placement.x = clamp(x, 0, Math.max(0, state.boardW - placement.boxW));
+    placement.y = clamp(y, 0, Math.max(0, state.boardH - placement.boxH));
+    updateTextOverlayGeometry(placement);
+  }
+  function endTextDrag(event) {
+    const placement = state.textPlacement;
+    if (!placement?.drag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    placement.drag = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+    }
+  }
+  function beginTextRotate(event) {
+    const placement = state.textPlacement;
+    if (!placement || placement.stage !== 2) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const { overlay } = getTextOverlayParts();
+    if (!overlay) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = overlay.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    placement.rotate = {
+      centerX,
+      centerY,
+      startAngle: Math.atan2(event.clientY - centerY, event.clientX - centerX),
+      startRotation: placement.rotation
+    };
+    overlay.classList.add("rotating");
+    try {
+      overlay.setPointerCapture(event.pointerId);
+    } catch {
+    }
+  }
+  function onTextRotateMove(event) {
+    const placement = state.textPlacement;
+    const rotate = placement?.rotate;
+    if (!placement || !rotate) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const angle = Math.atan2(
+      event.clientY - rotate.centerY,
+      event.clientX - rotate.centerX
+    );
+    let delta = angle - rotate.startAngle;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    placement.rotation = rotate.startRotation + delta * 180 / Math.PI;
+    updateTextOverlayGeometry(placement);
+  }
+  function endTextRotate(event) {
+    const placement = state.textPlacement;
+    if (!placement?.rotate) return;
+    event.preventDefault();
+    event.stopPropagation();
+    placement.rotate = null;
+    const { overlay } = getTextOverlayParts();
+    overlay?.classList.remove("rotating");
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+    }
+  }
+  function confirmTextStage1() {
+    const placement = state.textPlacement;
+    if (!placement || placement.stage !== 1) return;
+    measureTextPlacement(placement);
+    if (!placement.lines.join("").trim()) {
+      localToast("\u8BF7\u8F93\u5165\u6587\u5B57");
+      const { content: content2 } = getTextOverlayParts();
+      content2?.focus();
+      return;
+    }
+    clearStatus();
+    placement.stage = 2;
+    placement.rotation = 0;
+    placement.stageChangedAt = Date.now();
+    placement.drag = null;
+    placement.rotate = null;
+    const { content } = getTextOverlayParts();
+    content?.blur();
+    updateTextOverlayGeometry(placement);
+    updateTextBar();
+    positionPanel();
+  }
+  function drawTextPlacement(ctx, placement) {
+    if (!ctx || !placement) return;
+    ctx.save();
+    ctx.translate(placement.x + placement.boxW / 2, placement.y + placement.boxH / 2);
+    ctx.rotate(placement.rotation * Math.PI / 180);
+    ctx.font = `${placement.fontSize}px ${placement.fontFamily}`;
+    ctx.fillStyle = placement.color;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i < placement.lines.length; i++) {
+      ctx.fillText(
+        placement.lines[i],
+        -placement.boxW / 2 + TEXT_PAD,
+        -placement.boxH / 2 + TEXT_PAD + i * placement.lineHeight + placement.lineHeight / 2
+      );
+    }
+    ctx.restore();
+  }
+  function confirmTextStage2() {
+    const placement = state.textPlacement;
+    if (!placement || placement.stage !== 2) return;
+    const output = document.createElement("canvas");
+    output.width = state.boardW;
+    output.height = state.boardH;
+    const outputCtx = output.getContext("2d");
+    if (!outputCtx) {
+      localToast("\u6587\u5B57\u5904\u7406\u5931\u8D25");
+      return;
+    }
+    outputCtx.drawImage(state.canvas, 0, 0);
+    try {
+      drawTextPlacement(outputCtx, placement);
+    } catch (error) {
+      console.warn("[FairyPost] text render failed", error);
+      localToast("\u6587\u5B57\u5904\u7406\u5931\u8D25");
+      return;
+    }
+    state.ctx.clearRect(0, 0, state.boardW, state.boardH);
+    state.ctx.drawImage(output, 0, 0);
+    finishTextPlacement();
+    setDirty(true);
+    scheduleSizeMeterUpdate();
+  }
+  function cancelTextPlacement() {
+    if (!state.textPlacement) return;
+    const { overlay, content } = getTextOverlayParts();
+    if (overlay) overlay.hidden = true;
+    if (content) {
+      content.textContent = "";
+      content.contentEditable = "true";
+    }
+    state.textPlacement = null;
+    hideTextUI();
+    clearStatus();
+    positionPanel();
+  }
+  function finishTextPlacement() {
+    if (!state.textPlacement) return;
+    const { overlay, content } = getTextOverlayParts();
+    if (overlay) overlay.hidden = true;
+    if (content) {
+      content.textContent = "";
+      content.contentEditable = "true";
+    }
+    state.textPlacement = null;
+    hideTextUI();
+    clearStatus();
+    positionPanel();
+  }
+  function showTextUI() {
+    const bar = state.panel?.querySelector(`#${PLACEMENT_BAR_ID}`);
+    state.panel?.classList.add("fairy-post-placing");
+    if (bar) bar.hidden = false;
+    if (state.canvas) state.canvas.style.pointerEvents = "none";
+    if (state.stage) state.stage.hidden = true;
+    updateTextBar();
+    positionPanel();
+  }
+  function hideTextUI() {
+    const bar = state.panel?.querySelector(`#${PLACEMENT_BAR_ID}`);
+    state.panel?.classList.remove("fairy-post-placing");
+    if (bar) bar.hidden = true;
+    if (state.canvas) state.canvas.style.pointerEvents = "";
+    positionPanel();
+  }
+  function updateTextBar() {
+    const placement = state.textPlacement;
+    const bar = state.panel?.querySelector(`#${PLACEMENT_BAR_ID}`);
+    if (!bar || !placement) return;
+    const step = bar.querySelector("#fairy-post-placement-step");
+    const back = bar.querySelector('[data-place-action="back"]');
+    const cancel = bar.querySelector('[data-place-action="cancel"]');
+    const confirm = bar.querySelector('[data-place-action="confirm"]');
+    if (step) step.textContent = placement.stage === 1 ? "1/2 \u8F93\u5165\u4E0E\u79FB\u52A8" : "2/2 \u62D6\u52A8\u65CB\u8F6C";
+    if (back) back.hidden = true;
+    if (cancel) cancel.title = "\u53D6\u6D88\u6587\u5B57";
+    if (confirm) {
+      confirm.textContent = placement.stage === 1 ? "\u4E0B\u4E00\u6B65" : "\u786E\u5B9A\u6587\u5B57";
+      confirm.title = placement.stage === 1 ? "\u786E\u8BA4\u6587\u5B57\u5E76\u8FDB\u5165\u65CB\u8F6C" : "\u5C06\u6587\u5B57\u6805\u683C\u5316";
+    }
+  }
+  function getMenu(name) {
+    return state.panel?.querySelector(`.fairy-post-menu[data-menu-panel="${name}"]`) ?? null;
+  }
+  function getMenuButton(name) {
+    return state.panel?.querySelector(`button[data-menu="${name}"]`) ?? null;
+  }
+  function closeMenus() {
+    state.activeMenu = null;
+    if (!state.panel) return;
+    state.panel.querySelectorAll(".fairy-post-menu").forEach((menu) => {
+      menu.hidden = true;
+    });
+    state.panel.querySelectorAll("button[data-menu]").forEach((button) => {
+      button.setAttribute("aria-expanded", "false");
+    });
+  }
+  function openMenu(name) {
+    if (!state.panel || state.panel.hidden) return;
+    const button = getMenuButton(name);
+    const menu = getMenu(name);
+    if (!button || !menu) return;
+    const wasOpen = !menu.hidden;
+    closeMenus();
+    if (wasOpen) return;
+    menu.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    state.activeMenu = name;
+    updateMenuSelections();
+    const toolbar = state.panel.querySelector(`#${TOOLBAR_ID}`);
+    if (toolbar) {
+      const maxLeft = Math.max(6, toolbar.clientWidth - menu.offsetWidth - 6);
+      menu.style.left = `${Math.max(6, Math.min(button.offsetLeft, maxLeft))}px`;
+    }
+  }
+  function toggleMenu(name) {
+    const menu = getMenu(name);
+    if (!menu) return;
+    if (!menu.hidden) {
+      closeMenus();
+    } else {
+      openMenu(name);
+    }
+  }
+  function updateToolButton() {
+    const button = getMenuButton("tool");
+    if (button) {
+      const tool = TOOL_DEFS.find((item) => item.id === state.tool);
+      button.textContent = tool?.name ?? "\u753B\u7B14";
+    }
+    if (state.canvas) {
+      if (state.tool === "text") {
+        state.canvas.style.cursor = "text";
+      } else if (state.tool === "bucket") {
+        state.canvas.style.cursor = "cell";
+      } else {
+        state.canvas.style.cursor = "crosshair";
+      }
+    }
+  }
+  function updateSizeButton() {
+    const button = getMenuButton("size");
+    const menu = getMenu("size");
+    const isText = state.tool === "text";
+    const isBucket = state.tool === "bucket";
+    if (button) {
+      button.hidden = isBucket;
+      button.textContent = isText ? `${state.textSize}px` : `${state.size}px`;
+      button.title = isText ? "\u6587\u5B57\u5927\u5C0F" : "\u7EBF\u6761\u7C97\u7EC6";
+    }
+    if (menu) {
+      menu.innerHTML = isText ? TEXT_SIZES.map((size) => `<button type="button" data-text-size="${size}">${size}px</button>`).join("") : BRUSH_SIZES.map((size) => `<button type="button" data-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("");
+      menu.hidden = true;
+    }
+  }
+  function updateColorButton() {
+    const button = getMenuButton("color");
+    const swatch = button?.querySelector(".fairy-post-swatch");
+    if (swatch) swatch.style.background = state.color;
+    if (button) {
+      const color = BRUSH_COLORS.find((item) => item.value === state.color);
+      button.title = color ? `\u989C\u8272\uFF1A${color.name}` : "\u989C\u8272";
+    }
+  }
+  function updateMenuSelections() {
+    if (!state.panel) return;
+    state.panel.querySelectorAll("[data-size]").forEach((button) => {
+      button.classList.toggle("is-active", Number(button.dataset.size) === state.size);
+    });
+    state.panel.querySelectorAll("[data-text-size]").forEach((button) => {
+      button.classList.toggle("is-active", Number(button.dataset.textSize) === state.textSize);
+    });
+    state.panel.querySelectorAll("[data-color]").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.color === state.color);
+    });
+    state.panel.querySelectorAll("[data-tool]").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.tool === state.tool);
+    });
+  }
+  function formatKb(chars) {
+    return `${(chars / 1024).toFixed(1)}KB`;
+  }
+  function updateSizeMeter() {
+    if (!state.panel || state.panel.hidden || !state.canvas) return;
+    const meter = state.panel.querySelector(`#${SIZE_METER_ID}`);
+    const fill = state.panel.querySelector(`#${SIZE_FILL_ID}`);
+    const text = state.panel.querySelector(`#${SIZE_TEXT_ID}`);
+    if (!meter || !fill || !text) return;
+    let base64Length = 0;
+    try {
+      const dataUrl = state.canvas.toDataURL("image/png");
+      const comma = dataUrl.indexOf(",");
+      base64Length = comma >= 0 ? dataUrl.length - comma - 1 : 0;
+    } catch (error) {
+      console.warn("[FairyPost] size meter encode failed", error);
+      fill.style.width = "100%";
+      fill.style.background = "#e53935";
+      text.textContent = `--/${formatKb(MAX_B64_CHARS)}`;
+      return;
+    }
+    const ratio = MAX_B64_CHARS > 0 ? base64Length / MAX_B64_CHARS : 0;
+    const width = Math.max(0, Math.min(1, ratio)) * 100;
+    let color = "#43a047";
+    if (ratio >= 2 / 3) {
+      color = "#e53935";
+    } else if (ratio >= 1 / 3) {
+      color = "#fdd835";
+    }
+    fill.style.width = `${width.toFixed(1)}%`;
+    fill.style.background = color;
+    text.textContent = `${formatKb(base64Length)}/${formatKb(MAX_B64_CHARS)}`;
+    meter.setAttribute("aria-valuenow", String(base64Length));
+    meter.setAttribute("aria-valuetext", text.textContent);
+  }
+  function scheduleSizeMeterUpdate() {
+    if (state.sizeMeterTimer) clearTimeout(state.sizeMeterTimer);
+    state.sizeMeterTimer = setTimeout(() => {
+      state.sizeMeterTimer = null;
+      updateSizeMeter();
+    }, 80);
+  }
+  function showStatus(text) {
+    const status = state.panel?.querySelector(`#${STATUS_ID}`);
+    const span = status?.querySelector("span");
+    if (!status || !span) return false;
+    span.textContent = String(text);
+    status.hidden = false;
+    positionPanel();
+    return true;
+  }
+  function clearStatus() {
+    if (!state.panel) return;
+    const status = state.panel.querySelector(`#${STATUS_ID}`);
+    const span = status?.querySelector("span");
+    if (!status || status.hidden) return;
+    status.hidden = true;
+    if (span) span.textContent = "";
+    positionPanel();
+  }
+  function openImagePicker() {
+    if (state.placement || state.textPlacement || state.imageLoading || state.sending || !state.imageInput) return;
+    closeMenus();
+    clearStatus();
+    state.imageInput.value = "";
+    state.imageInput.click();
+  }
+  async function importClipboardImage() {
+    if (state.placement || state.textPlacement || state.imageLoading || state.sending) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+      localToast("\u5F53\u524D\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u8BFB\u53D6\u526A\u8D34\u677F\u56FE\u7247");
+      return;
+    }
+    closeMenus();
+    clearStatus();
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((value) => value.startsWith("image/"));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        const file = new File([blob], "clipboard-image", { type: blob.type || type });
+        await startImagePlacement(file);
+        return;
+      }
+      localToast("\u526A\u8D34\u677F\u4E2D\u6CA1\u6709\u56FE\u7247");
+    } catch (error) {
+      console.warn("[FairyPost] clipboard read failed", error);
+      if (error?.name === "NotAllowedError") {
+        localToast("\u65E0\u6CD5\u8BFB\u53D6\u526A\u8D34\u677F\uFF0C\u8BF7\u5141\u8BB8\u6743\u9650");
+      } else {
+        localToast("\u526A\u8D34\u677F\u8BFB\u53D6\u5931\u8D25");
+      }
+    }
+  }
+  function fitContainRect(width, height, maxWidth, maxHeight) {
+    const scale = Math.min(maxWidth / width, maxHeight / height);
+    const w = width * scale;
+    const h = height * scale;
+    return {
+      x: (state.boardW - w) / 2,
+      y: (state.boardH - h) / 2,
+      w,
+      h,
+      scale
+    };
+  }
+  async function startImagePlacement(file) {
+    if (!file || !state.panel || state.panel.hidden || state.textPlacement) return;
+    if (state.placement) cancelImagePlacement();
+    clearStatus();
+    if (file.size > MAX_IMAGE_FILE_BYTES) {
+      localToast("\u56FE\u7247\u6587\u4EF6\u592A\u5927");
+      return;
+    }
+    const name = String(file.name || "").toLowerCase();
+    if (String(file.type || "").toLowerCase().startsWith("image/svg") || name.endsWith(".svg")) {
+      localToast("\u6682\u4E0D\u652F\u6301 SVG \u56FE\u7247");
+      return;
+    }
+    const loadId = ++state.imageLoadId;
+    state.imageLoading = true;
+    state.canvas.style.pointerEvents = "none";
+    closeMenus();
+    let source = null;
+    let objectUrl = null;
+    try {
+      if (typeof createImageBitmap === "function") {
+        try {
+          source = await createImageBitmap(file, { imageOrientation: "from-image" });
+        } catch {
+          source = await createImageBitmap(file);
+        }
+      } else {
+        objectUrl = URL.createObjectURL(file);
+        const image = new Image();
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = reject;
+          image.src = objectUrl;
+        });
+        if (typeof image.decode === "function") {
+          await image.decode().catch(() => {
+          });
+        }
+        source = image;
+      }
+    } catch (error) {
+      state.imageLoading = false;
+      state.canvas.style.pointerEvents = "";
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      console.warn("[FairyPost] image decode failed", error);
+      localToast("\u56FE\u7247\u89E3\u7801\u5931\u8D25");
+      return;
+    }
+    if (!source || loadId !== state.imageLoadId || !state.panel || state.panel.hidden) {
+      state.imageLoading = false;
+      state.canvas.style.pointerEvents = "";
+      source?.close?.();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      return;
+    }
+    const sourceWidth = Number(source.width || source.naturalWidth || 0);
+    const sourceHeight = Number(source.height || source.naturalHeight || 0);
+    if (!sourceWidth || !sourceHeight) {
+      state.imageLoading = false;
+      state.canvas.style.pointerEvents = "";
+      source.close?.();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      localToast("\u56FE\u7247\u5C3A\u5BF8\u65E0\u6548");
+      return;
+    }
+    if (sourceWidth * sourceHeight > MAX_IMAGE_PIXELS) {
+      state.imageLoading = false;
+      state.canvas.style.pointerEvents = "";
+      source.close?.();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      localToast("\u56FE\u7247\u50CF\u7D20\u5C3A\u5BF8\u592A\u5927");
+      return;
+    }
+    const imageRect = fitContainRect(
+      sourceWidth,
+      sourceHeight,
+      state.boardW - STAGE_PAD * 2,
+      state.boardH - STAGE_PAD * 2
+    );
+    state.imageLoading = false;
+    state.placement = {
+      source,
+      objectUrl,
+      sourceW: sourceWidth,
+      sourceH: sourceHeight,
+      stage: 1,
+      imageRect,
+      crop: { x: imageRect.x, y: imageRect.y, w: imageRect.w, h: imageRect.h },
+      croppedCanvas: null,
+      croppedW: 0,
+      croppedH: 0,
+      x: 0,
+      y: 0,
+      scale: 1,
+      minScale: 1,
+      maxScale: 1,
+      drag: null,
+      stageChangedAt: Date.now()
+    };
+    closeMenus();
+    showPlacementUI();
+    updatePlacementBar();
+    renderStage();
+  }
+  function disposePlacementSource(placement) {
+    if (!placement) return;
+    try {
+      placement.source?.close?.();
+    } catch {
+    }
+    if (placement.objectUrl) {
+      URL.revokeObjectURL(placement.objectUrl);
+      placement.objectUrl = null;
+    }
+    placement.source = null;
+    placement.croppedCanvas = null;
+  }
+  function showPlacementUI() {
+    const bar = state.panel?.querySelector(`#${PLACEMENT_BAR_ID}`);
+    state.panel?.classList.add("fairy-post-placing");
+    if (bar) bar.hidden = false;
+    if (state.stage) state.stage.hidden = false;
+    if (state.canvas) state.canvas.style.pointerEvents = "none";
+    positionPanel();
+  }
+  function hidePlacementUI() {
+    const bar = state.panel?.querySelector(`#${PLACEMENT_BAR_ID}`);
+    state.panel?.classList.remove("fairy-post-placing");
+    if (bar) bar.hidden = true;
+    if (state.stage) {
+      state.stage.hidden = true;
+      state.stageCtx?.clearRect(0, 0, state.boardW, state.boardH);
+    }
+    if (state.canvas) state.canvas.style.pointerEvents = "";
+    positionPanel();
+  }
+  function updatePlacementBar() {
+    const placement = state.placement;
+    const bar = state.panel?.querySelector(`#${PLACEMENT_BAR_ID}`);
+    if (!bar || !placement) return;
+    const step = bar.querySelector("#fairy-post-placement-step");
+    const back = bar.querySelector('[data-place-action="back"]');
+    const cancel = bar.querySelector('[data-place-action="cancel"]');
+    const confirm = bar.querySelector('[data-place-action="confirm"]');
+    if (step) step.textContent = placement.stage === 1 ? "1/2 \u88C1\u526A" : "2/2 \u4F4D\u7F6E\u4E0E\u7F29\u653E";
+    if (back) back.hidden = placement.stage !== 2;
+    if (cancel) cancel.title = "\u53D6\u6D88\u56FE\u7247\u653E\u7F6E";
+    if (confirm) confirm.textContent = placement.stage === 1 ? "\u4E0B\u4E00\u6B65" : "\u786E\u5B9A\u653E\u7F6E";
+  }
+  function handlePlacementAction(action) {
+    if (state.textPlacement) {
+      if (action === "cancel") {
+        cancelTextPlacement();
+      } else if (action === "confirm") {
+        if (state.textPlacement.stage === 1) {
+          confirmTextStage1();
+        } else if (Date.now() - state.textPlacement.stageChangedAt > 350) {
+          confirmTextStage2();
+        }
+      }
+      return;
+    }
+    if (!state.placement) return;
+    if (action === "cancel") {
+      cancelImagePlacement();
+    } else if (action === "back") {
+      backToCrop();
+    } else if (action === "confirm") {
+      if (state.placement.stage === 1) {
+        confirmCrop();
+      } else if (Date.now() - state.placement.stageChangedAt > 350) {
+        commitImagePlacement();
+      }
+    }
+  }
+  function cancelImagePlacement() {
+    if (!state.placement) return;
+    disposePlacementSource(state.placement);
+    state.placement = null;
+    hidePlacementUI();
+    clearStatus();
+    setDirty(state.dirty);
+  }
+  function finishImagePlacement() {
+    if (!state.placement) return;
+    disposePlacementSource(state.placement);
+    state.placement = null;
+    hidePlacementUI();
+    clearStatus();
+    setDirty(true);
+    scheduleSizeMeterUpdate();
+  }
+  function confirmCrop() {
+    const placement = state.placement;
+    if (!placement || placement.stage !== 1) return;
+    const imageRect = placement.imageRect;
+    const crop = placement.crop;
+    const sx = clamp((crop.x - imageRect.x) / imageRect.w * placement.sourceW, 0, placement.sourceW - 1);
+    const sy = clamp((crop.y - imageRect.y) / imageRect.h * placement.sourceH, 0, placement.sourceH - 1);
+    const sw = clamp(crop.w / imageRect.w * placement.sourceW, 1, placement.sourceW - sx);
+    const sh = clamp(crop.h / imageRect.h * placement.sourceH, 1, placement.sourceH - sy);
+    let cw = Math.max(1, Math.round(sw));
+    let ch = Math.max(1, Math.round(sh));
+    const cropScale = Math.min(1, MAX_CROP_DIMENSION / Math.max(cw, ch));
+    cw = Math.max(1, Math.round(cw * cropScale));
+    ch = Math.max(1, Math.round(ch * cropScale));
+    const cropped = document.createElement("canvas");
+    cropped.width = cw;
+    cropped.height = ch;
+    const croppedCtx = cropped.getContext("2d");
+    if (!croppedCtx) {
+      localToast("\u88C1\u526A\u5931\u8D25");
+      return;
+    }
+    croppedCtx.imageSmoothingEnabled = true;
+    croppedCtx.imageSmoothingQuality = "high";
+    croppedCtx.drawImage(placement.source, sx, sy, sw, sh, 0, 0, cw, ch);
+    placement.croppedCanvas = cropped;
+    placement.croppedW = cw;
+    placement.croppedH = ch;
+    placement.stage = 2;
+    placement.stageChangedAt = Date.now();
+    initialisePlacementStage();
+    updatePlacementBar();
+    renderStage();
+  }
+  function backToCrop() {
+    const placement = state.placement;
+    if (!placement || placement.stage !== 2) return;
+    placement.stage = 1;
+    placement.croppedCanvas = null;
+    placement.croppedW = 0;
+    placement.croppedH = 0;
+    placement.drag = null;
+    placement.stageChangedAt = Date.now();
+    updatePlacementBar();
+    renderStage();
+  }
+  function initialisePlacementStage() {
+    const placement = state.placement;
+    if (!placement || !placement.croppedCanvas) return;
+    const maxScale = Math.min(
+      state.boardW / placement.croppedW,
+      state.boardH / placement.croppedH
+    );
+    placement.maxScale = Math.max(0.01, maxScale);
+    placement.minScale = Math.max(0.01, placement.maxScale * 0.2);
+    placement.scale = placement.maxScale * 0.8;
+    placement.x = (state.boardW - placement.croppedW * placement.scale) / 2;
+    placement.y = (state.boardH - placement.croppedH * placement.scale) / 2;
+    placement.drag = null;
+  }
+  function getPlacementRect() {
+    const placement = state.placement;
+    if (!placement) return { x: 0, y: 0, w: 0, h: 0 };
+    return {
+      x: placement.x,
+      y: placement.y,
+      w: placement.croppedW * placement.scale,
+      h: placement.croppedH * placement.scale
+    };
+  }
+  function renderStage() {
+    const placement = state.placement;
+    const stage = state.stage;
+    const ctx = state.stageCtx;
+    if (!placement || !stage || !ctx) return;
+    ctx.clearRect(0, 0, state.boardW, state.boardH);
+    ctx.drawImage(state.canvas, 0, 0, state.boardW, state.boardH);
+    if (placement.stage === 1) {
+      const imageRect = placement.imageRect;
+      ctx.drawImage(
+        placement.source,
+        imageRect.x,
+        imageRect.y,
+        imageRect.w,
+        imageRect.h
+      );
+      const crop = placement.crop;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      ctx.fillRect(0, 0, state.boardW, crop.y);
+      ctx.fillRect(0, crop.y + crop.h, state.boardW, state.boardH - crop.y - crop.h);
+      ctx.fillRect(0, crop.y, crop.x, crop.h);
+      ctx.fillRect(crop.x + crop.w, crop.y, state.boardW - crop.x - crop.w, crop.h);
+      drawPlacementHandles(ctx, crop);
+    } else {
+      const rect = getPlacementRect();
+      ctx.drawImage(
+        placement.croppedCanvas,
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h
+      );
+      drawPlacementHandles(ctx, rect);
+    }
+  }
+  function drawPlacementHandles(ctx, rect) {
+    ctx.save();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.setLineDash([]);
+    const corners = [
+      [rect.x, rect.y],
+      [rect.x + rect.w, rect.y],
+      [rect.x, rect.y + rect.h],
+      [rect.x + rect.w, rect.y + rect.h]
+    ];
+    for (const [x, y] of corners) {
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(x - 5, y - 5, 10, 10);
+      ctx.strokeRect(x - 5.5, y - 5.5, 11, 11);
+    }
+    ctx.restore();
+  }
+  function getStagePoint(event) {
+    const stage = state.stage;
+    if (!stage) return { x: 0, y: 0 };
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 0, y: 0 };
+    return {
+      x: clamp((event.clientX - rect.left) * state.boardW / rect.width, 0, state.boardW),
+      y: clamp((event.clientY - rect.top) * state.boardH / rect.height, 0, state.boardH)
+    };
+  }
+  function hitPlacementCorner(rect, point) {
+    const corners = {
+      tl: { x: rect.x, y: rect.y },
+      tr: { x: rect.x + rect.w, y: rect.y },
+      bl: { x: rect.x, y: rect.y + rect.h },
+      br: { x: rect.x + rect.w, y: rect.y + rect.h }
+    };
+    for (const [name, corner] of Object.entries(corners)) {
+      if (Math.abs(point.x - corner.x) <= HANDLE_RADIUS && Math.abs(point.y - corner.y) <= HANDLE_RADIUS) {
+        return name;
+      }
+    }
+    return null;
+  }
+  function onStagePointerDown(event) {
+    const placement = state.placement;
+    if (!placement) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const point = getStagePoint(event);
+    if (placement.stage === 1) {
+      const corner = hitPlacementCorner(placement.crop, point);
+      if (!corner) return;
+      placement.drag = {
+        type: "crop",
+        corner,
+        startCrop: { ...placement.crop }
+      };
+    } else {
+      const rect = getPlacementRect();
+      const corner = hitPlacementCorner(rect, point);
+      const inside = point.x >= rect.x && point.x <= rect.x + rect.w && point.y >= rect.y && point.y <= rect.y + rect.h;
+      if (corner) {
+        placement.drag = {
+          type: "scale",
+          corner,
+          startRect: rect,
+          startScale: placement.scale
+        };
+      } else if (inside) {
+        placement.drag = {
+          type: "pan",
+          startX: placement.x,
+          startY: placement.y,
+          startPoint: point
+        };
+      } else {
+        return;
+      }
+    }
+    clearStatus();
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      state.stage.setPointerCapture(event.pointerId);
+    } catch {
+    }
+  }
+  function onStagePointerMove(event) {
+    const placement = state.placement;
+    if (!placement || !placement.drag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = getStagePoint(event);
+    const drag = placement.drag;
+    if (drag.type === "crop") {
+      const imageRect = placement.imageRect;
+      const start = drag.startCrop;
+      const minW = Math.max(1, Math.min(CROP_MIN_SIZE, imageRect.w));
+      const minH = Math.max(1, Math.min(CROP_MIN_SIZE, imageRect.h));
+      let left = start.x;
+      let top = start.y;
+      let right = start.x + start.w;
+      let bottom = start.y + start.h;
+      if (drag.corner.includes("l")) {
+        left = clamp(point.x, imageRect.x, right - minW);
+      }
+      if (drag.corner.includes("r")) {
+        right = clamp(point.x, left + minW, imageRect.x + imageRect.w);
+      }
+      if (drag.corner.includes("t")) {
+        top = clamp(point.y, imageRect.y, bottom - minH);
+      }
+      if (drag.corner.includes("b")) {
+        bottom = clamp(point.y, top + minH, imageRect.y + imageRect.h);
+      }
+      placement.crop = {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top
+      };
+    } else if (drag.type === "pan") {
+      const rect = getPlacementRect();
+      const maxX = Math.max(0, state.boardW - rect.w);
+      const maxY = Math.max(0, state.boardH - rect.h);
+      placement.x = clamp(
+        drag.startX + (point.x - drag.startPoint.x),
+        0,
+        maxX
+      );
+      placement.y = clamp(
+        drag.startY + (point.y - drag.startPoint.y),
+        0,
+        maxY
+      );
+    } else if (drag.type === "scale") {
+      const rect = drag.startRect;
+      const anchor = {
+        tl: { x: rect.x + rect.w, y: rect.y + rect.h },
+        tr: { x: rect.x, y: rect.y + rect.h },
+        bl: { x: rect.x + rect.w, y: rect.y },
+        br: { x: rect.x, y: rect.y }
+      }[drag.corner];
+      if (anchor) {
+        const scaleX = Math.abs(point.x - anchor.x) / placement.croppedW;
+        const scaleY = Math.abs(point.y - anchor.y) / placement.croppedH;
+        const scale = clamp(
+          Math.max(scaleX, scaleY),
+          placement.minScale,
+          placement.maxScale
+        );
+        const w = placement.croppedW * scale;
+        const h = placement.croppedH * scale;
+        let x = anchor.x;
+        let y = anchor.y;
+        if (drag.corner.includes("l")) x = anchor.x - w;
+        if (drag.corner.includes("t")) y = anchor.y - h;
+        placement.scale = scale;
+        placement.x = clamp(x, 0, Math.max(0, state.boardW - w));
+        placement.y = clamp(y, 0, Math.max(0, state.boardH - h));
+      }
+    }
+    renderStage();
+  }
+  function onStagePointerUp(event) {
+    const placement = state.placement;
+    if (!placement || !placement.drag) return;
+    placement.drag = null;
+    try {
+      state.stage.releasePointerCapture(event.pointerId);
+    } catch {
+    }
+  }
+  function commitImagePlacement() {
+    const placement = state.placement;
+    if (!placement || placement.stage !== 2 || !placement.croppedCanvas) return;
+    const rect = getPlacementRect();
+    const output = document.createElement("canvas");
+    output.width = state.boardW;
+    output.height = state.boardH;
+    const outputCtx = output.getContext("2d");
+    if (!outputCtx) {
+      localToast("\u56FE\u7247\u5904\u7406\u5931\u8D25");
+      return;
+    }
+    outputCtx.drawImage(state.canvas, 0, 0, state.boardW, state.boardH);
+    outputCtx.drawImage(
+      placement.croppedCanvas,
+      rect.x,
+      rect.y,
+      rect.w,
+      rect.h
+    );
+    let dataUrl;
+    try {
+      dataUrl = output.toDataURL("image/png");
+    } catch (error) {
+      console.warn("[FairyPost] image encode failed", error);
+      localToast("\u56FE\u7247\u7F16\u7801\u5931\u8D25");
+      return;
+    }
+    const base64 = dataUrl.split(",")[1] || "";
+    if (!base64) {
+      localToast("\u56FE\u7247\u7F16\u7801\u5931\u8D25");
+      return;
+    }
+    if (base64.length > MAX_B64_CHARS) {
+      localToast("\u56FE\u7247\u592A\u5927\uFF0C\u8BF7\u7F29\u5C0F\u6216\u91CD\u65B0\u88C1\u526A");
+      return;
+    }
+    state.ctx.clearRect(0, 0, state.boardW, state.boardH);
+    state.ctx.drawImage(output, 0, 0);
+    finishImagePlacement();
+  }
+  function resetCanvas() {
+    if (state.textPlacement) cancelTextPlacement();
+    const ctx = state.ctx;
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, state.boardW, state.boardH);
+    ctx.strokeStyle = state.color;
+    ctx.fillStyle = state.color;
+    ctx.lineWidth = state.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    clearStatus();
+    setDirty(false);
+    scheduleSizeMeterUpdate();
+  }
+  function setDirty(value) {
+    state.dirty = Boolean(value);
+    if (state.sendBtn) {
+      state.sendBtn.disabled = !state.dirty || state.sending;
+      state.sendBtn.style.opacity = state.sendBtn.disabled ? "0.55" : "1";
+    }
+  }
+  function getPoint(event) {
+    const canvas = state.canvas;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 0, y: 0 };
+    return {
+      x: clamp((event.clientX - rect.left) * state.boardW / rect.width, 0, state.boardW),
+      y: clamp((event.clientY - rect.top) * state.boardH / rect.height, 0, state.boardH)
+    };
+  }
+  function drawBrushDot(point) {
+    const ctx = state.ctx;
+    if (!ctx) return;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, state.size / 2, 0, Math.PI * 2);
+    ctx.fillStyle = state.color;
+    ctx.fill();
+  }
+  function drawBrushSegment(point) {
+    const ctx = state.ctx;
+    if (!ctx) return;
+    ctx.beginPath();
+    ctx.moveTo(state.lastX, state.lastY);
+    ctx.lineTo(point.x, point.y);
+    ctx.strokeStyle = state.color;
+    ctx.lineWidth = state.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    state.lastX = point.x;
+    state.lastY = point.y;
+  }
+  function drawShape(start, end) {
+    const ctx = state.ctx;
+    if (!ctx) return;
+    const left = Math.min(start.x, end.x);
+    const top = Math.min(start.y, end.y);
+    const width = Math.abs(end.x - start.x);
+    const height = Math.abs(end.y - start.y);
+    ctx.save();
+    ctx.strokeStyle = state.color;
+    ctx.fillStyle = state.color;
+    ctx.lineWidth = state.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    if (state.tool === "line") {
+      if (width > 0.01 || height > 0.01) {
+        ctx.beginPath();
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+        ctx.stroke();
+      }
+    } else if (state.tool === "rect") {
+      if (width > 0.01 || height > 0.01) {
+        ctx.strokeRect(left, top, width, height);
+      }
+    } else if (state.tool === "circle") {
+      const radius = Math.min(width, height) / 2;
+      if (radius > 0.01) {
+        ctx.beginPath();
+        ctx.arc(left + width / 2, top + height / 2, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  function onPointerDown(event) {
+    if (!state.ctx || state.imageLoading || state.placement || state.textPlacement || state.resizing) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    clearStatus();
+    event.preventDefault();
+    event.stopPropagation();
+    const point = getPoint(event);
+    if (state.tool === "text") {
+      startTextPlacement(point);
+      return;
+    }
+    if (state.tool === "bucket") {
+      if (floodFill(point.x, point.y, state.color)) {
+        setDirty(true);
+        scheduleSizeMeterUpdate();
+      }
+      return;
+    }
+    state.drawing = true;
+    state.startX = point.x;
+    state.startY = point.y;
+    state.lastX = point.x;
+    state.lastY = point.y;
+    state.dirtyAtStart = state.dirty;
+    try {
+      state.canvas.setPointerCapture(event.pointerId);
+    } catch {
+    }
+    if (state.tool === "brush") {
+      drawBrushDot(point);
+      setDirty(true);
+    } else {
+      try {
+        state.snapshot = state.ctx.getImageData(0, 0, state.boardW, state.boardH);
+      } catch {
+        state.snapshot = null;
+        state.drawing = false;
+      }
+    }
+  }
+  function onPointerMove(event) {
+    if (!state.drawing || !state.ctx) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const events = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : null;
+    const points = events && events.length ? events : [event];
+    if (state.tool === "brush") {
+      for (const item of points) {
+        drawBrushSegment(getPoint(item));
+      }
+      setDirty(true);
+      return;
+    }
+    if (!state.snapshot) return;
+    const point = getPoint(points[points.length - 1]);
+    state.ctx.putImageData(state.snapshot, 0, 0);
+    drawShape({ x: state.startX, y: state.startY }, point);
+    if (Math.abs(point.x - state.startX) > 0.5 || Math.abs(point.y - state.startY) > 0.5) {
+      setDirty(true);
+    }
+  }
+  function onPointerUp(event) {
+    if (!state.drawing) return;
+    const cancelled = event.type === "pointercancel";
+    if (state.tool !== "brush") {
+      if (state.ctx && state.snapshot) {
+        state.ctx.putImageData(state.snapshot, 0, 0);
+        if (!cancelled) {
+          const point = getPoint(event);
+          drawShape({ x: state.startX, y: state.startY }, point);
+          const moved = Math.abs(point.x - state.startX) > 0.5 || Math.abs(point.y - state.startY) > 0.5;
+          setDirty(moved ? true : state.dirtyAtStart);
+        } else {
+          setDirty(state.dirtyAtStart);
+        }
+      }
+      state.snapshot = null;
+    }
+    state.drawing = false;
+    try {
+      state.canvas.releasePointerCapture(event.pointerId);
+    } catch {
+    }
+    scheduleSizeMeterUpdate();
+  }
+  function hexToRgb(hex) {
+    const match = /^#([0-9a-f]{6})$/i.exec(String(hex));
+    if (!match) return { r: 0, g: 0, b: 0 };
+    const value = Number.parseInt(match[1], 16);
+    return {
+      r: value >> 16 & 255,
+      g: value >> 8 & 255,
+      b: value & 255
+    };
+  }
+  function floodFill(startX, startY, hex) {
+    const ctx = state.ctx;
+    if (!ctx) return false;
+    const x0 = Math.floor(startX);
+    const y0 = Math.floor(startY);
+    if (x0 < 0 || x0 >= state.boardW || y0 < 0 || y0 >= state.boardH) return false;
+    let imageData;
+    try {
+      imageData = ctx.getImageData(0, 0, state.boardW, state.boardH);
+    } catch {
+      return false;
+    }
+    const data = imageData.data;
+    const fill = hexToRgb(hex);
+    const startIndex = (y0 * state.boardW + x0) * 4;
+    const target = [
+      data[startIndex],
+      data[startIndex + 1],
+      data[startIndex + 2],
+      data[startIndex + 3]
+    ];
+    if (Math.abs(target[0] - fill.r) <= 2 && Math.abs(target[1] - fill.g) <= 2 && Math.abs(target[2] - fill.b) <= 2 && target[3] === 255) {
+      return false;
+    }
+    const tolerance = 32;
+    const total = state.boardW * state.boardH;
+    const visited = new Uint8Array(total);
+    const stack = [y0 * state.boardW + x0];
+    const matches = (pixelIndex) => {
+      const index = pixelIndex * 4;
+      return Math.abs(data[index] - target[0]) <= tolerance && Math.abs(data[index + 1] - target[1]) <= tolerance && Math.abs(data[index + 2] - target[2]) <= tolerance && Math.abs(data[index + 3] - target[3]) <= tolerance;
+    };
+    while (stack.length) {
+      const pixelIndex = stack.pop();
+      if (visited[pixelIndex]) continue;
+      const y = Math.floor(pixelIndex / state.boardW);
+      let left = pixelIndex - y * state.boardW;
+      let right = left;
+      while (left > 0 && !visited[y * state.boardW + left - 1] && matches(y * state.boardW + left - 1)) {
+        left -= 1;
+      }
+      while (right < state.boardW - 1 && !visited[y * state.boardW + right + 1] && matches(y * state.boardW + right + 1)) {
+        right += 1;
+      }
+      for (let x = left; x <= right; x++) {
+        const index = y * state.boardW + x;
+        visited[index] = 1;
+        const offset = index * 4;
+        data[offset] = fill.r;
+        data[offset + 1] = fill.g;
+        data[offset + 2] = fill.b;
+        data[offset + 3] = 255;
+      }
+      for (let x = left; x <= right; x++) {
+        if (y > 0) {
+          const above = (y - 1) * state.boardW + x;
+          if (!visited[above] && matches(above)) stack.push(above);
+        }
+        if (y < state.boardH - 1) {
+          const below = (y + 1) * state.boardW + x;
+          if (!visited[below] && matches(below)) stack.push(below);
+        }
+      }
+    }
+    ctx.putImageData(imageData, 0, 0);
+    return true;
+  }
+  function rememberOutgoing(record) {
+    if (state.outgoingTransfers.size >= 8) {
+      const oldestKey = state.outgoingTransfers.keys().next().value;
+      if (oldestKey != null) state.outgoingTransfers.delete(oldestKey);
+    }
+    state.outgoingTransfers.set(record.id, record);
+    setTimeout(() => {
+      if (state.outgoingTransfers.get(record.id) === record) {
+        state.outgoingTransfers.delete(record.id);
+      }
+    }, TRANSFER_RETENTION_MS);
+  }
+  async function sendDoodle() {
+    if (!state.dirty || state.sending || state.textPlacement || state.placement) return;
+    if (!window.ChatRoomData || typeof ServerSend !== "function") {
+      localToast("\u5F53\u524D\u4E0D\u5728\u804A\u5929\u5BA4");
+      return;
+    }
+    const dataUrl = state.canvas?.toDataURL("image/png");
+    const prefix = "data:image/png;base64,";
+    const base64 = typeof dataUrl === "string" ? dataUrl.startsWith(prefix) ? dataUrl.slice(prefix.length) : dataUrl.split(",")[1] || "" : "";
+    if (!base64) {
+      localToast("\u6D82\u9E26\u7F16\u7801\u5931\u8D25");
+      return;
+    }
+    if (base64.length > MAX_B64_CHARS) {
+      localToast("\u6D82\u9E26\u592A\u5927\uFF0C\u65E0\u6CD5\u53D1\u9001");
+      return;
+    }
+    const chunks = splitBase64(base64);
+    if (chunks.length > MAX_CHUNKS) {
+      localToast("\u6D82\u9E26\u592A\u5927\uFF0C\u65E0\u6CD5\u53D1\u9001");
+      return;
+    }
+    const record = {
+      id: makeTransferId(),
+      kind: "doodle",
+      chunks,
+      total: base64.length,
+      count: chunks.length,
+      width: state.boardW,
+      height: state.boardH,
+      createdAt: Date.now(),
+      lastResendAt: 0
+    };
+    rememberOutgoing(record);
+    state.sending = true;
+    setDirty(true);
+    try {
+      const nickname = getNickname(Player);
+      await sendChunkedTransfer(record, `${nickname}\u53D1\u9001\u4E86\u4E00\u5F20\u6D82\u9E26`);
+      clearStatus();
+      closePanel();
+    } catch (error) {
+      console.error("[FairyPost] send failed", error);
+      localToast("\u6D82\u9E26\u53D1\u9001\u5931\u8D25");
+    } finally {
+      state.sending = false;
+      setDirty(state.dirty);
+      updateFilePanelState();
+    }
+  }
+  async function sendFile() {
+    const selection = state.fileSelection;
+    if (!selection || state.sending || state.fileLoading) return;
+    if (!window.ChatRoomData || typeof ServerSend !== "function") {
+      setFileStatus("\u5F53\u524D\u4E0D\u5728\u804A\u5929\u5BA4");
+      return;
+    }
+    if (!selection.file || selection.size > MAX_FILE_BYTES || selection.size <= 0) {
+      setFileStatus("\u6587\u4EF6\u5927\u5C0F\u5FC5\u987B\u5728 1 \u5B57\u8282\u5230 1MB \u4E4B\u95F4");
+      return;
+    }
+    state.sending = true;
+    state.fileLoading = true;
+    updateFilePanelState();
+    setFileStatus("\u6B63\u5728\u8BFB\u53D6\u6587\u4EF6...");
+    try {
+      const buffer = await selection.file.arrayBuffer();
+      if (!buffer || buffer.byteLength <= 0 || buffer.byteLength > MAX_FILE_BYTES) {
+        setFileStatus("\u6587\u4EF6\u5927\u5C0F\u65E0\u6548");
+        return;
+      }
+      const base64 = arrayBufferToBase64(buffer);
+      if (base64.length > MAX_FILE_B64_CHARS) {
+        setFileStatus("\u6587\u4EF6\u592A\u5927\uFF0C\u65E0\u6CD5\u53D1\u9001");
+        return;
+      }
+      const chunks = splitBase64(base64);
+      if (chunks.length > MAX_CHUNKS) {
+        setFileStatus("\u6587\u4EF6\u592A\u5927\uFF0C\u65E0\u6CD5\u53D1\u9001");
+        return;
+      }
+      const record = {
+        id: makeTransferId(),
+        kind: "file",
+        chunks,
+        total: base64.length,
+        count: chunks.length,
+        mime: selection.mime,
+        name: selection.name,
+        size: buffer.byteLength,
+        createdAt: Date.now(),
+        lastResendAt: 0
+      };
+      rememberOutgoing(record);
+      const nickname = getNickname(Player);
+      setFileStatus("\u6B63\u5728\u53D1\u9001...");
+      await sendChunkedTransfer(record, `${nickname}\u5206\u4EAB\u4E86\u4E00\u4E2A\u6587\u4EF6`);
+      state.fileLoading = false;
+      state.sending = false;
+      closeFilePanel();
+      clearFileSelection();
+    } catch (error) {
+      console.error("[FairyPost] file send failed", error);
+      setFileStatus("\u6587\u4EF6\u53D1\u9001\u5931\u8D25");
+    } finally {
+      state.sending = false;
+      state.fileLoading = false;
+      updateFilePanelState();
+    }
+  }
+  function handleLegacySingle(entry, sender) {
+    if (!isLegacySingleEntry(entry)) return;
+    if (entry.D.length > MAX_B64_CHARS) return;
+    if (entry.D.length % 4 !== 0 || !BASE64_RE.test(entry.D)) return;
+    let bytes;
+    try {
+      bytes = base64ToBytes(entry.D);
+    } catch {
+      return;
+    }
+    if (bytes.length > MAX_PNG_BYTES) return;
+    const size = getPngSize(bytes);
+    if (!size || size.width !== entry.W || size.height !== entry.H) return;
+    try {
+      renderDoodleImage(entry.D, sender, entry.W, entry.H);
+    } catch (error) {
+      console.warn("[FairyPost] legacy render failed", error);
+    }
+  }
+  function transferNoun(kind) {
+    if (kind === "voice") return "\u8BED\u97F3";
+    if (kind === "file") return "\u6587\u4EF6";
+    return "\u56FE\u7247";
+  }
+  function handleIncomingChunk(info, sender) {
+    const key = `${sender.MemberNumber}:${info.id}`;
+    if (state.completedTransfers.has(key)) return;
+    let transfer = state.incomingTransfers.get(key);
+    if (!transfer) {
+      if (state.incomingTransfers.size >= MAX_INCOMING_TRANSFERS) return;
+      const noun = transferNoun(info.kind);
+      transfer = {
+        key,
+        id: info.id,
+        kind: info.kind,
+        sender,
+        senderMemberNumber: sender.MemberNumber,
+        count: info.count,
+        total: info.total,
+        width: info.width,
+        height: info.height,
+        mime: info.mime,
+        name: info.name,
+        size: info.size,
+        duration: info.duration,
+        parts: new Array(info.count).fill(null),
+        received: 0,
+        failed: false,
+        expired: false,
+        requesting: false,
+        failureMessage: "",
+        failureCard: null,
+        timeout: null,
+        cleanupTimer: null
+      };
+      transfer.timeout = setTimeout(() => {
+        failIncomingTransfer(transfer, `${noun}\u63A5\u6536\u5931\u8D25\uFF0810 \u79D2\u5185\u672A\u6536\u9F50\uFF09`);
+      }, TRANSFER_TIMEOUT_MS);
+      state.incomingTransfers.set(key, transfer);
+    }
+    if (transfer.count !== info.count || transfer.total !== info.total) return;
+    if (transfer.kind !== info.kind) return;
+    if (transfer.width !== info.width || transfer.height !== info.height) return;
+    if (transfer.mime !== info.mime || transfer.name !== info.name || transfer.size !== info.size) return;
+    if (transfer.duration !== info.duration) return;
+    if (transfer.expired) return;
+    if (transfer.parts[info.index]) {
+      if (!transfer.failed) return;
+      transfer.parts[info.index] = info.chunk;
+    } else {
+      transfer.parts[info.index] = info.chunk;
+      transfer.received += 1;
+    }
+    if (transfer.failed) updateTransferFailure(transfer);
+    if (transfer.received === transfer.count) {
+      completeIncomingTransfer(transfer);
+    }
+  }
+  function completeIncomingTransfer(transfer) {
+    if (transfer.expired) return;
+    const noun = transferNoun(transfer.kind);
+    const maxTotal = transfer.kind === "file" ? MAX_FILE_B64_CHARS : transfer.kind === "voice" ? MAX_VOICE_B64_CHARS : MAX_B64_CHARS;
+    const joined = transfer.parts.join("");
+    if (joined.length !== transfer.total || joined.length > maxTotal) {
+      failIncomingTransfer(transfer, `${noun}\u63A5\u6536\u5931\u8D25\uFF08\u6570\u636E\u6821\u9A8C\u5931\u8D25\uFF09`);
+      return;
+    }
+    let bytes;
+    try {
+      bytes = base64ToBytes(joined);
+    } catch {
+      failIncomingTransfer(transfer, `${noun}\u63A5\u6536\u5931\u8D25\uFF08\u6570\u636E\u6821\u9A8C\u5931\u8D25\uFF09`);
+      return;
+    }
+    if (transfer.kind === "file") {
+      if (bytes.length !== transfer.size || bytes.length > MAX_FILE_BYTES) {
+        failIncomingTransfer(transfer, "\u6587\u4EF6\u63A5\u6536\u5931\u8D25\uFF08\u6570\u636E\u6821\u9A8C\u5931\u8D25\uFF09");
+        return;
+      }
+    } else if (transfer.kind === "voice") {
+      if (bytes.length !== transfer.size || bytes.length > MAX_VOICE_BYTES) {
+        failIncomingTransfer(transfer, "\u8BED\u97F3\u63A5\u6536\u5931\u8D25\uFF08\u6570\u636E\u6821\u9A8C\u5931\u8D25\uFF09");
+        return;
+      }
+    } else {
+      if (bytes.length > MAX_PNG_BYTES) {
+        failIncomingTransfer(transfer, "\u56FE\u7247\u63A5\u6536\u5931\u8D25\uFF08\u6570\u636E\u8FC7\u5927\uFF09");
+        return;
+      }
+      const size = getPngSize(bytes);
+      if (!size || size.width !== transfer.width || size.height !== transfer.height) {
+        failIncomingTransfer(transfer, "\u56FE\u7247\u63A5\u6536\u5931\u8D25\uFF08\u6570\u636E\u6821\u9A8C\u5931\u8D25\uFF09");
+        return;
+      }
+    }
+    clearTimeout(transfer.timeout);
+    clearTimeout(transfer.cleanupTimer);
+    transfer.timeout = null;
+    transfer.cleanupTimer = null;
+    if (transfer.failureCard) {
+      transfer.failureCard.remove();
+      transfer.failureCard = null;
+    }
+    state.incomingTransfers.delete(transfer.key);
+    state.completedTransfers.add(transfer.key);
+    setTimeout(() => {
+      state.completedTransfers.delete(transfer.key);
+    }, TRANSFER_RETENTION_MS);
+    try {
+      if (transfer.kind === "file") {
+        renderFileCard(joined, transfer);
+      } else if (transfer.kind === "voice") {
+        renderVoiceCard(joined, transfer);
+      } else {
+        renderDoodleImage(joined, transfer.sender, transfer.width, transfer.height, transfer.id);
+      }
+    } catch (error) {
+      console.warn("[FairyPost] render failed", error);
+    }
+  }
+  function failIncomingTransfer(transfer, message) {
+    if (!transfer || transfer.expired) return;
+    transfer.failed = true;
+    transfer.failureMessage = message;
+    clearTimeout(transfer.timeout);
+    transfer.timeout = null;
+    renderTransferFailure(transfer);
+    if (!transfer.cleanupTimer) {
+      transfer.cleanupTimer = setTimeout(() => {
+        cleanupIncomingTransfer(transfer);
+      }, TRANSFER_RETENTION_MS);
+    }
+  }
+  function cleanupIncomingTransfer(transfer) {
+    if (!transfer) return;
+    clearTimeout(transfer.timeout);
+    clearTimeout(transfer.cleanupTimer);
+    transfer.timeout = null;
+    transfer.cleanupTimer = null;
+    transfer.expired = true;
+    if (state.incomingTransfers.get(transfer.key) === transfer) {
+      state.incomingTransfers.delete(transfer.key);
+    }
+    updateTransferFailure(transfer);
+  }
+  function renderTransferFailure(transfer) {
+    if (!state.active || !window.ChatRoomData) return;
+    if (transfer.failureCard?.isConnected) {
+      updateTransferFailure(transfer);
+      return;
+    }
+    const card = document.createElement("div");
+    card.className = "ChatMessage ChatMessageAction";
+    card.dataset.time = getChatTime();
+    card.dataset.sender = String(transfer.senderMemberNumber);
+    card.dataset.fairyPost = "failure";
+    card.style.maxWidth = "100%";
+    card.style.padding = "4px 0";
+    card.style.setProperty("--label-color", transfer.sender?.LabelColor || "#888888");
+    const row = document.createElement("div");
+    row.className = "fairy-post-failure-row";
+    const text = document.createElement("span");
+    text.className = "fairy-post-failure-text";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fairy-post-failure-btn";
+    button.textContent = "\u5237\u65B0";
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (transfer.expired || transfer.requesting) return;
+      if (!requestMissingChunks(transfer)) {
+        button.textContent = "\u65E0\u6CD5\u8BF7\u6C42";
+        setTimeout(() => updateTransferFailure(transfer), 2e3);
+        return;
+      }
+      transfer.requesting = true;
+      button.disabled = true;
+      button.textContent = "\u5DF2\u8BF7\u6C42";
+      setTimeout(() => {
+        transfer.requesting = false;
+        updateTransferFailure(transfer);
+      }, 3e3);
+    });
+    row.append(text, button);
+    card.append(row);
+    transfer.failureCard = card;
+    try {
+      appendChatCard(card);
+    } catch (error) {
+      console.warn("[FairyPost] append failure card failed", error);
+      transfer.failureCard = null;
+      return;
+    }
+    updateTransferFailure(transfer);
+  }
+  function updateTransferFailure(transfer) {
+    const card = transfer.failureCard;
+    if (!card?.isConnected) {
+      transfer.failureCard = null;
+      return;
+    }
+    const text = card.querySelector(".fairy-post-failure-text");
+    const button = card.querySelector(".fairy-post-failure-btn");
+    const noun = transferNoun(transfer.kind);
+    if (text) {
+      if (transfer.expired) {
+        text.textContent = `${noun}\u63A5\u6536\u5931\u8D25\uFF08\u5DF2\u8FC7\u671F\uFF09`;
+      } else {
+        text.textContent = `${transfer.failureMessage || `${noun}\u63A5\u6536\u5931\u8D25`}\uFF1A\u5DF2\u6536\u5230 ${transfer.received}/${transfer.count} \u7247`;
+      }
+    }
+    if (button) {
+      if (transfer.expired) {
+        button.disabled = true;
+        button.textContent = "\u5DF2\u8FC7\u671F";
+      } else if (!transfer.requesting) {
+        button.disabled = false;
+        button.textContent = "\u5237\u65B0";
+      }
+    }
+  }
+  function requestMissingChunks(transfer) {
+    if (!transfer || transfer.expired) return false;
+    if (!window.ChatRoomData || typeof ServerSend !== "function") return false;
+    const missing = [];
+    for (let i = 0; i < transfer.count; i++) {
+      if (!transfer.parts[i]) missing.push(i);
+    }
+    if (!missing.length) {
+      for (let i = 0; i < transfer.count; i++) missing.push(i);
+    }
+    if (!missing.length) return false;
+    try {
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: REQUEST_CONTENT,
+        Target: transfer.senderMemberNumber,
+        Dictionary: [{
+          Tag: REQUEST_CONTENT,
+          V: PROTO,
+          ID: transfer.id,
+          Total: transfer.total,
+          N: transfer.count,
+          Missing: missing
+        }]
+      });
+    } catch (error) {
+      console.warn("[FairyPost] request missing chunks failed", error);
+      return false;
+    }
+    return true;
+  }
+  async function handleChunkRequest(data, sender) {
+    if (!sender || !window.ChatRoomData) return;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === REQUEST_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    if (!Array.isArray(entry.Missing)) return;
+    const outgoing = state.outgoingTransfers.get(entry.ID);
+    if (!outgoing) return;
+    const now = Date.now();
+    if (outgoing.lastResendAt && now - outgoing.lastResendAt < 1500) return;
+    outgoing.lastResendAt = now;
+    const indices = [];
+    for (const value of entry.Missing) {
+      if (Number.isInteger(value) && value >= 0 && value < outgoing.count && !indices.includes(value)) {
+        indices.push(value);
+      }
+    }
+    if (!indices.length) {
+      for (let i = 0; i < outgoing.count; i++) indices.push(i);
+    }
+    for (let n = 0; n < indices.length; n++) {
+      const index = indices[n];
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: CONTENT,
+        Target: data.Sender,
+        Dictionary: [buildChunkPayload(outgoing, index)]
+      });
+      if (n + 1 < indices.length) {
+        await sleep(CHUNK_SEND_INTERVAL_MS);
+      }
+    }
+  }
+  function onHiddenMessage(data, sender) {
+    if (!state.active) return false;
+    if (!data || data.Type !== "Hidden") return false;
+    if (data.Content === PRESENCE_CONTENT) {
+      handlePresence(data, sender);
+      return true;
+    }
+    if (data.Content === REQUEST_CONTENT) {
+      if (sender && window.ChatRoomData) {
+        void handleChunkRequest(data, sender).catch((error) => {
+          console.warn("[FairyPost] chunk request failed", error);
+        });
+      }
+      return true;
+    }
+    if (data.Content !== CONTENT) return false;
+    if (!sender || !window.ChatRoomData) return true;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === CONTENT) : null;
+    const info = parseIncomingChunk(entry);
+    if (info) {
+      handleIncomingChunk(info, sender);
+    } else if (isLegacySingleEntry(entry)) {
+      handleLegacySingle(entry, sender);
+    }
+    return true;
+  }
+  function onDocumentPointerDown(event) {
+    if (state.cacheModal && !state.cacheModal.hidden) return;
+    const drawingOpen = Boolean(state.panel && !state.panel.hidden);
+    const fileOpen = Boolean(state.filePanel && !state.filePanel.hidden);
+    const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
+    if (!drawingOpen && !fileOpen && !voiceOpen) return;
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (state.activeMenu) {
+      const menu = getMenu(state.activeMenu);
+      const button = getMenuButton(state.activeMenu);
+      const insideMenu = Boolean(menu?.contains(target) || button?.contains(target));
+      if (!insideMenu) closeMenus();
+    }
+    const insideDrawing = Boolean(
+      state.panel?.contains(target) || state.launcher?.contains(target)
+    );
+    const insideFile = Boolean(
+      state.filePanel?.contains(target) || state.fileLauncher?.contains(target) || state.cacheLauncher?.contains(target)
+    );
+    const insideVoice = Boolean(
+      state.voicePanel?.contains(target) || state.voiceLauncher?.contains(target)
+    );
+    if (insideDrawing || insideFile || insideVoice) return;
+    if (drawingOpen) closePanel();
+    if (fileOpen) closeFilePanel();
+    if (voiceOpen) closeVoicePanel();
+  }
+  function onDocumentKeyDown(event) {
+    if (event.key !== "Escape") return;
+    if (state.cacheModal && !state.cacheModal.hidden) {
+      closeCacheModal();
+      return;
+    }
+    if (state.voicePanel && !state.voicePanel.hidden) {
+      closeVoicePanel();
+      return;
+    }
+    if (state.filePanel && !state.filePanel.hidden) {
+      closeFilePanel();
+      return;
+    }
+    if (!state.panel || state.panel.hidden) return;
+    if (state.textPlacement) {
+      cancelTextPlacement();
+      return;
+    }
+    if (state.placement) {
+      cancelImagePlacement();
+      return;
+    }
+    if (state.activeMenu) {
+      closeMenus();
+      return;
+    }
+    closePanel();
+  }
+  function onWindowResize() {
+    closeMenus();
+    ensureLauncher();
+    if (state.panel && !state.panel.hidden) positionPanel();
+    if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
+    if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
+    if (state.textPlacement) updateTextOverlayGeometry(state.textPlacement);
+  }
+  function uiTick() {
+    if (!state.active) return;
+    const now = Date.now();
+    if (now - state.lastTick < 200) return;
+    state.lastTick = now;
+    const wrapper = document.getElementById("chat-room-wrapper");
+    const chatDiv = document.getElementById("chat-room-div");
+    if (!wrapper || wrapper.hasAttribute("hidden") || !chatDiv || chatDiv.hasAttribute("hidden")) {
+      closePanel();
+      closeFilePanel();
+      closeVoicePanel();
+      closeCacheModal();
+      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+        if (button) {
+          button.style.display = "none";
+          button.style.visibility = "hidden";
+        }
+      }
+      return;
+    }
+    ensureLauncher();
+    if (state.panel && !state.panel.hidden) positionPanel();
+    if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
+    if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
+  }
+  function clearTransferState() {
+    for (const transfer of state.incomingTransfers.values()) {
+      clearTimeout(transfer.timeout);
+      clearTimeout(transfer.cleanupTimer);
+      transfer.failureCard?.remove();
+    }
+    state.incomingTransfers.clear();
+    state.outgoingTransfers.clear();
+    state.completedTransfers.clear();
+  }
+  function cleanup() {
+    state.active = false;
+    if (state.sizeMeterTimer) {
+      clearTimeout(state.sizeMeterTimer);
+      state.sizeMeterTimer = null;
+    }
+    clearTransferState();
+    try {
+      state.mod?.unload?.();
+    } catch (error) {
+      console.warn("[FairyPost] mod unload failed", error);
+    }
+    state.mod = null;
+    cleanupPeerPresence();
+    closePanel();
+    closeFilePanel();
+    cleanupVoicePanel();
+    closeCacheModal();
+    state.mediaCards.clear();
+    state.cacheModal?.remove();
+    state.cacheModal = null;
+    state.panel?.remove();
+    state.panel = null;
+    state.filePanel?.remove();
+    state.filePanel = null;
+    state.fileInput = null;
+    state.fileSelection = null;
+    state.fileLoading = false;
+    state.canvas = null;
+    state.ctx = null;
+    state.stage = null;
+    state.stageCtx = null;
+    state.imageInput = null;
+    state.sendBtn = null;
+    state.resizing = null;
+    removeLauncher();
+    state.style?.remove();
+    state.style = null;
+    if (state.docPointerHandler) {
+      document.removeEventListener("pointerdown", state.docPointerHandler, true);
+      state.docPointerHandler = null;
+    }
+    if (state.keyHandler) {
+      document.removeEventListener("keydown", state.keyHandler, true);
+      state.keyHandler = null;
+    }
+    if (state.resizeHandler) {
+      window.removeEventListener("resize", state.resizeHandler);
+      state.resizeHandler = null;
+    }
+  }
+  function installHooks(api) {
+    const hook = (name, priority, handler) => {
+      try {
+        api.hookFunction(name, priority, handler);
+      } catch (error) {
+        console.warn(`[FairyPost] hook ${name} failed`, error);
+      }
+    };
+    hook("ChatRoomLoad", 10, (args, next) => {
+      const result = next(args);
+      Promise.resolve(result).then(() => ensureLauncher()).catch(() => {
+      });
+      return result;
+    });
+    hook("ChatRoomRun", 10, (args, next) => {
+      const result = next(args);
+      uiTick();
+      return result;
+    });
+    hook("ChatRoomUnload", 10, (args, next) => {
+      closePanel();
+      closeFilePanel();
+      closeVoicePanel();
+      cleanupVoicePanel();
+      closeCacheModal();
+      clearTransferState();
+      removeLauncher();
+      return next(args);
+    });
+    installPeerHooks(api);
+  }
+  function registerMessageHandler() {
+    ChatRoomRegisterMessageHandler({
+      Description: "FairyPost messages",
+      Priority: -5,
+      Callback: (data, sender) => onHiddenMessage(data, sender)
+    });
+  }
+  function init() {
+    const mod = window.bcModSdk.registerMod({
+      name: MOD_NAME,
+      fullName: MOD_FULL_NAME,
+      version: MOD_VERSION
+    }, { allowReplace: true });
+    state.mod = mod;
+    const api = typeof mod.api?.hookFunction === "function" ? mod.api : mod;
+    state.api = api;
+    injectStyle();
+    installHooks(api);
+    try {
+      registerMessageHandler();
+    } catch (error) {
+      console.error("[FairyPost] message handler registration failed", error);
+    }
+    state.docPointerHandler = onDocumentPointerDown;
+    state.keyHandler = onDocumentKeyDown;
+    state.resizeHandler = onWindowResize;
+    document.addEventListener("pointerdown", state.docPointerHandler, true);
+    document.addEventListener("keydown", state.keyHandler, true);
+    window.addEventListener("resize", state.resizeHandler);
+    window.addEventListener("beforeunload", cleanup, { once: true });
+    setTimeout(ensureLauncher, 0);
+    console.info(`[FairyPost] loaded v${MOD_VERSION}`);
+  }
+  async function boot() {
+    for (let i = 0; i < 300 && !window.bcModSdk; i++) {
+      await sleep(100);
+    }
+    if (!window.bcModSdk) {
+      console.warn("[FairyPost] bcModSdk not found, plugin disabled");
+      return;
+    }
+    await Promise.race([
+      window.GameReadyState?.load ?? Promise.resolve(),
+      sleep(15e3)
+    ]).catch(() => {
+    });
+    for (let i = 0; i < 100 && typeof ChatRoomRegisterMessageHandler !== "function"; i++) {
+      await sleep(100);
+    }
+    if (typeof ChatRoomRegisterMessageHandler !== "function") {
+      console.warn("[FairyPost] ChatRoomRegisterMessageHandler not found, plugin disabled");
+      return;
+    }
+    try {
+      init();
+    } catch (error) {
+      console.error("[FairyPost] init failed", error);
+    }
+  }
+  var previousInstance = window.__FairyPost;
+  if (previousInstance && typeof previousInstance.destroy === "function") {
+    try {
+      previousInstance.destroy();
+    } catch (error) {
+      console.warn("[FairyPost] previous instance cleanup failed", error);
+    }
+  }
+  window.__FairyPost = {
+    open: openPanel,
+    close: closePanel,
+    clear: resetCanvas,
+    send: sendDoodle,
+    destroy: cleanup,
+    state: () => ({
+      version: MOD_VERSION,
+      inRoom: Boolean(window.ChatRoomData),
+      open: Boolean(state.panel && !state.panel.hidden),
+      boardW: state.boardW,
+      boardH: state.boardH,
+      dirty: state.dirty,
+      sending: state.sending,
+      imageLoading: state.imageLoading,
+      textSize: state.textSize,
+      texting: Boolean(state.textPlacement),
+      textStage: state.textPlacement?.stage ?? null,
+      placementStage: state.placement?.stage ?? null,
+      fileOpen: Boolean(state.filePanel && !state.filePanel.hidden),
+      fileSelected: Boolean(state.fileSelection),
+      fileSize: state.fileSelection?.size ?? 0,
+      mediaCards: state.mediaCards.size,
+      cacheOpen: Boolean(state.cacheModal && !state.cacheModal.hidden),
+      peers: state.presence.size,
+      peerIcons: state.iconRects.length,
+      incomingTransfers: state.incomingTransfers.size,
+      outgoingTransfers: state.outgoingTransfers.size,
+      registered: Boolean(state.mod)
+    })
+  };
+  function startApp() {
+    void boot();
+  }
+
+  // src/main.js
+  startApp();
+})();

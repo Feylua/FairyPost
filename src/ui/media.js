@@ -1,0 +1,236 @@
+import { state } from "../core/state.js";
+import {
+	base64ToBytes,
+	formatFileSize,
+	getFileExtension,
+	sanitizeDownloadName,
+	getChatTime,
+	getNickname,
+	appendChatCard,
+} from "../core/utils.js";
+import { isValidBoardSize } from "../protocol.js";
+
+export function registerMediaEntry(entry) {
+		entry.createdAt = Date.now();
+		entry.cleared = false;
+		state.mediaCards.add(entry);
+		return entry;
+	}
+
+
+export function clearMediaEntry(entry) {
+		if (!entry || entry.cleared) return;
+		entry.cleared = true;
+		state.mediaCards.delete(entry);
+
+		if (entry.transferId) {
+			state.outgoingTransfers.delete(entry.transferId);
+		}
+
+		try {
+			entry.clear();
+		} catch (error) {
+			console.warn("[FairyPost] clear media failed", error);
+		}
+	}
+
+
+export function clearOldMedia(maxAgeMs) {
+		const now = Date.now();
+		for (const entry of [...state.mediaCards]) {
+			if (!entry.card?.isConnected) {
+				clearMediaEntry(entry);
+			} else if (now - entry.createdAt > maxAgeMs) {
+				clearMediaEntry(entry);
+			}
+		}
+	}
+
+
+export function renderDoodleImage(base64, sender, width, height, transferId = null) {
+		const log = document.getElementById("TextAreaChatLog");
+		if (!log) return;
+
+		const imageWidth = isValidBoardSize(width, height) ? width : state.boardW;
+		const imageHeight = isValidBoardSize(width, height) ? height : state.boardH;
+
+		const card = document.createElement("div");
+		card.className = "ChatMessage ChatMessageAction";
+		card.dataset.time = getChatTime();
+		card.dataset.sender = String(sender.MemberNumber);
+		card.dataset.fairyPost = "image";
+		card.style.maxWidth = "100%";
+		card.style.padding = "4px 0";
+		card.style.setProperty("--label-color", sender.LabelColor || "#888888");
+
+		const image = new Image();
+		image.width = imageWidth;
+		image.height = imageHeight;
+		image.alt = `${getNickname(sender)}的涂鸦`;
+		image.decoding = "async";
+		image.loading = "eager";
+		image.style.cssText =
+			`display:block;width:100%;max-width:${imageWidth}px;height:auto;` +
+			"background:#fff;border-radius:2px;";
+		image.src = `data:image/png;base64,${base64}`;
+
+		const onImageError = () => card.remove();
+		const onImageLoad = () => {
+			try {
+				if (typeof ElementIsScrolledToEnd === "function"
+					&& ElementIsScrolledToEnd("TextAreaChatLog")
+					&& typeof ElementScrollToEnd === "function") {
+					ElementScrollToEnd("TextAreaChatLog");
+				}
+			} catch {
+				/* ignore */
+			}
+		};
+
+		image.addEventListener("error", onImageError, { once: true });
+		image.addEventListener("load", onImageLoad, { once: true });
+
+		const actions = document.createElement("div");
+		actions.className = "fairy-post-media-actions";
+
+		const clearButton = document.createElement("button");
+		clearButton.type = "button";
+		clearButton.className = "fairy-post-media-clear";
+		clearButton.textContent = "清除";
+
+		actions.append(clearButton);
+		card.append(image, actions);
+
+		try {
+			appendChatCard(card);
+		} catch (error) {
+			console.warn("[FairyPost] append chat card failed", error);
+			log.appendChild(card);
+		}
+
+		const entry = registerMediaEntry({
+			type: "image",
+			card,
+			transferId,
+			clear: () => {
+				image.removeEventListener("error", onImageError);
+				image.removeEventListener("load", onImageLoad);
+				image.removeAttribute("src");
+				image.remove();
+				actions.remove();
+
+				const placeholder = document.createElement("div");
+				placeholder.className = "fairy-post-cleared";
+				placeholder.textContent = "该图片已被清除";
+				card.append(placeholder);
+			},
+		});
+
+		clearButton.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			clearMediaEntry(entry);
+		});
+	}
+
+
+export function renderFileCard(base64, transfer) {
+		const log = document.getElementById("TextAreaChatLog");
+		if (!log) return;
+
+		let bytes;
+		try {
+			bytes = base64ToBytes(base64);
+		} catch (error) {
+			console.warn("[FairyPost] file decode failed", error);
+			return;
+		}
+
+		const blob = new Blob([bytes], { type: transfer.mime || "application/octet-stream" });
+
+		const card = document.createElement("div");
+		card.className = "ChatMessage ChatMessageAction";
+		card.dataset.time = getChatTime();
+		card.dataset.sender = String(transfer.senderMemberNumber);
+		card.dataset.fairyPost = "file";
+		card.style.maxWidth = "100%";
+		card.style.padding = "4px 0";
+		card.style.setProperty("--label-color", transfer.sender?.LabelColor || "#888888");
+
+		const row = document.createElement("div");
+		row.className = "fairy-post-file-row";
+
+		const icon = document.createElement("div");
+		icon.className = "fairy-post-file-icon";
+		icon.textContent = "📄";
+
+		const info = document.createElement("div");
+		info.className = "fairy-post-file-info";
+
+		const name = document.createElement("div");
+		name.className = "fairy-post-file-card-name";
+		name.textContent = transfer.name || "未命名文件";
+
+		const meta = document.createElement("div");
+		meta.className = "fairy-post-file-card-meta";
+		meta.textContent = `扩展名 ${getFileExtension(transfer.name)} · ${formatFileSize(bytes.length)}`;
+
+		const download = document.createElement("button");
+		download.type = "button";
+		download.className = "fairy-post-file-download";
+		download.textContent = "下载";
+		download.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			try {
+				const url = URL.createObjectURL(blob);
+				const link = document.createElement("a");
+				link.href = url;
+				link.download = sanitizeDownloadName(transfer.name);
+				link.style.display = "none";
+				document.body.appendChild(link);
+				link.click();
+				link.remove();
+				setTimeout(() => URL.revokeObjectURL(url), 5000);
+			} catch (error) {
+				console.warn("[FairyPost] download failed", error);
+			}
+		});
+
+		const clearButton = document.createElement("button");
+		clearButton.type = "button";
+		clearButton.className = "fairy-post-media-clear fairy-post-file-clear";
+		clearButton.textContent = "清除";
+
+		info.append(name, meta);
+		row.append(icon, info, download, clearButton);
+		card.append(row);
+
+		try {
+			appendChatCard(card);
+		} catch (error) {
+			console.warn("[FairyPost] append file card failed", error);
+			log.appendChild(card);
+		}
+
+		const entry = registerMediaEntry({
+			type: "file",
+			card,
+			transferId: transfer.id,
+			clear: () => {
+				row.remove();
+
+				const placeholder = document.createElement("div");
+				placeholder.className = "fairy-post-cleared";
+				placeholder.textContent = "该文件已被清除";
+				card.append(placeholder);
+			},
+		});
+
+		clearButton.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			clearMediaEntry(entry);
+		});
+	}
+

@@ -1,0 +1,359 @@
+import { MOD_VERSION } from "../constants.js";
+import { state } from "../core/state.js";
+import { FOLDER_ICON } from "./icon.js";
+
+export const PRESENCE_CONTENT = "FairyPostPresence";
+
+const FOLDER_X = 260;
+const FOLDER_Y = 5;
+const FOLDER_SIZE = 35;
+const HELLO_INTERVAL_MS = 30000;
+
+function selfMemberNumber() {
+	return Number(window.Player?.MemberNumber) || 0;
+}
+
+function isInRoom() {
+	return Boolean(window.ChatRoomData);
+}
+
+function isChatRoom() {
+	return Boolean(window.ChatRoomData) && Boolean(document.getElementById("TextAreaChatLog"));
+}
+
+function iconsVisible() {
+	const value = typeof window.ChatRoomHideIconState !== "undefined"
+		? window.ChatRoomHideIconState
+		: 0;
+	return typeof value !== "number" || value === 0;
+}
+
+function cleanVersion(value) {
+	if (typeof value !== "string") return "";
+	return value.trim().slice(0, 20);
+}
+
+export function markPeer(memberNumber, version) {
+	const member = Number(memberNumber) || 0;
+	if (!member || member === selfMemberNumber()) return;
+
+	const previous = state.presence.get(member);
+	state.presence.set(member, {
+		version: cleanVersion(version) || previous?.version || "",
+		at: Date.now(),
+	});
+}
+
+function sendPresence(kind, target = 0) {
+	if (!isInRoom() || typeof window.ServerSend !== "function") return;
+
+	const entry = {
+		Tag: PRESENCE_CONTENT,
+		K: kind,
+		V: MOD_VERSION,
+	};
+	const message = {
+		Type: "Hidden",
+		Content: PRESENCE_CONTENT,
+		Dictionary: [entry],
+	};
+	if (target) {
+		entry.To = target;
+		message.Target = target;
+	}
+
+	try {
+		window.ServerSend("ChatRoomChat", message);
+	} catch (error) {
+		console.warn("[FairyPost] presence send failed", error);
+	}
+}
+
+export function announcePresence() {
+	if (!isInRoom()) return;
+	state.presenceLastHelloAt = Date.now();
+	sendPresence("hello");
+}
+
+export function handlePresence(data, sender) {
+	if (!data || data.Content !== PRESENCE_CONTENT) return false;
+
+	const member = Number(sender?.MemberNumber) || 0;
+	if (!member || member === selfMemberNumber()) return true;
+
+	const entry = Array.isArray(data.Dictionary)
+		? data.Dictionary.find((item) => item && item.Tag === PRESENCE_CONTENT)
+		: null;
+	if (!entry) return true;
+
+	markPeer(member, entry.V);
+
+	if (entry.K === "hello") {
+		sendPresence("reply", member);
+	} else if (entry.K === "reply") {
+		if (Number(entry.To) === selfMemberNumber()) markPeer(member, entry.V);
+	}
+
+	return true;
+}
+
+function ensureTooltip() {
+	let element = document.getElementById("fairy-post-peer-tooltip");
+	if (!element) {
+		element = document.createElement("div");
+		element.id = "fairy-post-peer-tooltip";
+		element.className = "fairy-post-peer-tooltip";
+		element.hidden = true;
+		document.body.appendChild(element);
+	}
+	state.peerTooltip = element;
+	return element;
+}
+
+export function hidePeerTooltip() {
+	const element = state.peerTooltip || document.getElementById("fairy-post-peer-tooltip");
+	if (element) element.hidden = true;
+}
+
+export function updatePeerTooltip() {
+	const element = ensureTooltip();
+	const canvas = (typeof window.MainCanvas !== "undefined" ? window.MainCanvas : null)?.canvas
+		?? document.getElementById("MainCanvas");
+
+	if (!state.iconRects.length || !isChatRoom() || !canvas) {
+		element.hidden = true;
+		return;
+	}
+
+	const mouseX = Number(window.MouseX);
+	const mouseY = Number(window.MouseY);
+	if (!Number.isFinite(mouseX) || !Number.isFinite(mouseY)) {
+		element.hidden = true;
+		return;
+	}
+
+	const hit = state.iconRects.find((rect) => (
+		mouseX >= rect.x && mouseX <= rect.x + rect.size
+		&& mouseY >= rect.y && mouseY <= rect.y + rect.size
+	));
+	if (!hit) {
+		element.hidden = true;
+		return;
+	}
+
+	element.textContent = hit.version
+		? `FairyPost v${hit.version}`
+		: "FairyPost";
+	element.hidden = false;
+
+	const bounds = canvas.getBoundingClientRect();
+	const scaleX = bounds.width / (canvas.width || 2000);
+	const scaleY = bounds.height / (canvas.height || 1000);
+	const pageX = bounds.left + mouseX * scaleX;
+	const pageY = bounds.top + mouseY * scaleY;
+
+	const left = Math.min(pageX + 12, window.innerWidth - element.offsetWidth - 8);
+	const top = Math.min(pageY + 16, window.innerHeight - element.offsetHeight - 8);
+	element.style.left = `${Math.max(4, left)}px`;
+	element.style.top = `${Math.max(4, top)}px`;
+}
+
+function drawPeerFolder(C, charX, charY, zoom) {
+	const stats = state.peerDrawStats;
+
+	try {
+		const member = Number(C?.MemberNumber) || 0;
+		if (!member) return;
+
+		const isSelf = member === selfMemberNumber();
+		if (!isSelf && !state.presence.has(member)) return;
+		if (!iconsVisible()) return;
+
+		const x0 = Number(charX);
+		const y0 = Number(charY);
+		const z = Number(zoom);
+		if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z)) return;
+
+		const version = isSelf ? MOD_VERSION : (state.presence.get(member)?.version || "");
+		const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+		const last = state.lastIconAt.get(member) || 0;
+		if (now - last < 4) return;
+		state.lastIconAt.set(member, now);
+
+		const size = FOLDER_SIZE * z;
+		const x = x0 + (FOLDER_X - FOLDER_SIZE) * z;
+		const y = y0 + FOLDER_Y * z;
+
+		state.iconRects.push({ x, y, size, version });
+		state.drawnPeers.add(member);
+
+		if (FOLDER_ICON && typeof window.DrawImageResize === "function") {
+			window.DrawImageResize(FOLDER_ICON, x, y, size, size);
+		}
+	} catch (error) {
+		stats.errors++;
+		console.warn("[FairyPost] peer icon draw failed", error);
+	}
+}
+
+function onStatusIcons(args, next) {
+	state.peerDrawStats.status++;
+	state.peerStatusDraws++;
+	try {
+		drawPeerFolder(args[0], args[1], args[2], args[3]);
+	} catch {
+		/* ignore */
+	}
+	return next(args);
+}
+
+function onDrawCharacter(args, next) {
+	const result = next(args);
+	try {
+		if (window.CurrentScreen !== "ChatRoom") return result;
+		if (typeof window.ChatRoomCharacterViewIsActive === "function"
+			&& !window.ChatRoomCharacterViewIsActive()) return result;
+		if (state.peerStatusDraws > 0) return result;
+		const C = args[0];
+		const list = window.ChatRoomCharacterDrawlist;
+		if (!Array.isArray(list) || !list.includes(C)) return result;
+		if (iconsVisible()) drawPeerFolder(C, args[1], args[2], args[3]);
+	} catch {
+		/* ignore */
+	}
+	return result;
+}
+
+function prunePresence() {
+	const cutoff = Date.now() - HELLO_INTERVAL_MS * 3;
+	for (const [member, peer] of state.presence) {
+		if (peer.at < cutoff) {
+			state.presence.delete(member);
+			state.drawnPeers.delete(member);
+			state.lastIconAt.delete(member);
+		}
+	}
+}
+
+function resetPresence() {
+	state.presence.clear();
+	state.iconRects.length = 0;
+	state.drawnPeers.clear();
+	state.lastIconAt.clear();
+	state.peerStatusDraws = 0;
+	state.presenceLastHelloAt = 0;
+	hidePeerTooltip();
+}
+
+export function cleanupPeerPresence() {
+	resetPresence();
+	state.peerTooltip?.remove();
+	state.peerTooltip = null;
+}
+
+export function installPeerHooks(api) {
+	const hook = (name, priority, handler) => {
+		try {
+			api.hookFunction(name, priority, handler);
+			return true;
+		} catch (error) {
+			console.warn(`[FairyPost] peer hook ${name} failed`, error);
+			return false;
+		}
+	};
+
+	const statusInstalled = hook("ChatRoomDrawCharacterStatusIcons", 10, onStatusIcons);
+	if (!statusInstalled) {
+		hook("ChatRoomCharacterViewDrawOverlay", 10, (args, next) => {
+			const result = next(args);
+			try {
+				drawPeerFolder(args[0], args[1], args[2], args[3]);
+			} catch {
+				/* ignore */
+			}
+			return result;
+		});
+	}
+
+	hook("DrawCharacter", 10, onDrawCharacter);
+
+	hook("ChatRoomCharacterViewDraw", 10, (args, next) => {
+		state.iconRects.length = 0;
+		const result = next(args);
+		try {
+			updatePeerTooltip();
+		} catch {
+			/* ignore */
+		}
+		return result;
+	});
+
+	hook("ChatRoomRun", 10, (args, next) => {
+		const result = next(args);
+		try {
+			if (typeof window.ChatRoomMapViewIsActive === "function"
+				&& window.ChatRoomMapViewIsActive()) {
+				hidePeerTooltip();
+			}
+			prunePresence();
+			if (isInRoom() && Date.now() - state.presenceLastHelloAt > HELLO_INTERVAL_MS) {
+				announcePresence();
+			}
+		} catch {
+			/* ignore */
+		}
+		return result;
+	});
+
+	hook("ChatRoomSync", 5, (args, next) => {
+		resetPresence();
+		const result = next(args);
+		Promise.resolve(result)
+			.then(() => {
+				resetPresence();
+				announcePresence();
+			})
+			.catch(() => {});
+		return result;
+	});
+
+	hook("ChatRoomSyncMemberJoin", 10, (args, next) => {
+		const result = next(args);
+		try {
+			const C = args?.[0];
+			const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
+			if (member && member !== selfMemberNumber()) sendPresence("hello", member);
+		} catch {
+			/* ignore */
+		}
+		return result;
+	});
+
+	hook("ChatRoomSyncMemberLeave", 10, (args, next) => {
+		try {
+			const member = Number(args?.[0]?.SourceMemberNumber) || 0;
+			if (member) {
+				state.presence.delete(member);
+				state.drawnPeers.delete(member);
+				state.lastIconAt.delete(member);
+			}
+		} catch {
+			/* ignore */
+		}
+		return next(args);
+	});
+
+	hook("ChatRoomLeave", 5, (args, next) => {
+		resetPresence();
+		return next(args);
+	});
+
+	hook("ChatRoomUnload", 10, (args, next) => {
+		resetPresence();
+		return next(args);
+	});
+
+	setTimeout(() => {
+		if (isInRoom()) announcePresence();
+	}, 1200);
+}
