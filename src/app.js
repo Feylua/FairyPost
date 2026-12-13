@@ -9,9 +9,14 @@ import {
 	TRANSFER_TIMEOUT_MS, TRANSFER_RETENTION_MS, CHUNK_SEND_INTERVAL_MS, BASE64_RE,
 	MAX_IMAGE_FILE_BYTES, MAX_IMAGE_PIXELS, IMAGE_FILE_ACCEPT, IMAGE_URL_ID, IMAGE_URL_LOAD_ID, STAGE_PAD,
 	HANDLE_RADIUS, CROP_MIN_SIZE, MAX_CROP_DIMENSION,
-	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
+	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID,
+	RED_PACKET_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
 	VOICE_PANEL_ID, VOICE_PREVIEW_ID, VOICE_AUDIO_ID, VOICE_TIME_ID,
 	VOICE_RECORD_ID, VOICE_CLEAR_ID, VOICE_SEND_ID, VOICE_STATUS_ID,
+	RED_PACKET_CONTENT, RED_PACKET_CLAIM_CONTENT, RED_PACKET_RESULT_CONTENT,
+	RED_PACKET_REJECT_CONTENT, RED_PACKET_PANEL_ID, RED_PACKET_TOTAL_ID,
+	RED_PACKET_COUNT_ID, RED_PACKET_SEND_ID, RED_PACKET_STATUS_ID,
+	MAX_RED_PACKET_COUNT,
 	PANEL_ID, FILE_PANEL_ID, FILE_INPUT_ID, FILE_NAME_ID, FILE_META_ID,
 	FILE_STATUS_ID, FILE_SEND_ID, FILE_CLEAR_ID, FILE_SELECT_ID, STYLE_ID,
 	BOARD_ID, CANVAS_ID, STAGE_ID, RESIZE_HANDLE_ID, TEXT_OVERLAY_ID,
@@ -94,7 +99,8 @@ import {
 			closePanel();
 			closeFilePanel();
 			closeVoicePanel();
-			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+			closeRedPacketPanel();
+			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -132,6 +138,13 @@ import {
 		}
 		state.voiceLauncher = voiceLauncher;
 
+		let redPacketLauncher = document.getElementById(RED_PACKET_LAUNCHER_ID);
+		if (!redPacketLauncher) {
+			redPacketLauncher = createRedPacketLauncher();
+			document.body.appendChild(redPacketLauncher);
+		}
+		state.redPacketLauncher = redPacketLauncher;
+
 		let cacheLauncher = document.getElementById(CACHE_LAUNCHER_ID);
 		if (!cacheLauncher) {
 			cacheLauncher = createCacheLauncher();
@@ -155,7 +168,10 @@ import {
 		voiceLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4)}px`;
 		voiceLauncher.style.top = `${Math.max(0, top)}px`;
 
-		cacheLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4)}px`;
+		redPacketLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4)}px`;
+		redPacketLauncher.style.top = `${Math.max(0, top)}px`;
+
+		cacheLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4 + 34 + 4)}px`;
 		cacheLauncher.style.top = `${Math.max(0, top)}px`;
 
 		applyLauncherVisibility();
@@ -163,7 +179,7 @@ import {
 
 	function applyLauncherVisibility() {
 		const show = !state.buttonsCollapsed;
-		for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+		for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
 			if (!button) continue;
 			button.style.display = show ? "flex" : "none";
 			button.style.visibility = show ? "visible" : "hidden";
@@ -183,6 +199,7 @@ import {
 			closePanel();
 			closeFilePanel();
 			closeVoicePanel();
+			closeRedPacketPanel();
 			closeCacheModal();
 			closeMenus();
 		}
@@ -194,11 +211,13 @@ import {
 		state.launcher?.remove();
 		state.fileLauncher?.remove();
 		state.voiceLauncher?.remove();
+		state.redPacketLauncher?.remove();
 		state.cacheLauncher?.remove();
 		state.toggleLauncher = null;
 		state.launcher = null;
 		state.fileLauncher = null;
 		state.voiceLauncher = null;
+		state.redPacketLauncher = null;
 		state.cacheLauncher = null;
 	}
 
@@ -294,6 +313,28 @@ import {
 		return button;
 	}
 
+	function createRedPacketLauncher() {
+		injectStyle();
+		const button = document.createElement("button");
+		button.type = "button";
+		button.id = RED_PACKET_LAUNCHER_ID;
+		button.title = "FairyPost 红包";
+		button.setAttribute("aria-label", "FairyPost 红包");
+		button.setAttribute("aria-expanded", "false");
+		button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+	<path d="m4.5 6.2 7.5 5.8 7.5-5.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+	<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="#ffd166" stroke-width="1.6" stroke-linecap="round"/>
+</svg>`;
+		button.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			toggleRedPacketPanel();
+		});
+		return button;
+	}
+
 	function createCacheLauncher() {
 		injectStyle();
 		const button = document.createElement("button");
@@ -327,6 +368,7 @@ import {
 	function openPanel() {
 		closeFilePanel();
 		closeVoicePanel();
+		closeRedPacketPanel();
 		if (!state.panel) createPanel();
 		if (!state.panel) return;
 
@@ -540,6 +582,7 @@ import {
 	function openFilePanel() {
 		closePanel();
 		closeVoicePanel();
+		closeRedPacketPanel();
 		if (!state.filePanel) createFilePanel();
 		if (!state.filePanel) return;
 
@@ -698,6 +741,7 @@ import {
 	function openVoicePanel() {
 		closePanel();
 		closeFilePanel();
+		closeRedPacketPanel();
 		if (!state.voicePanel) createVoicePanel();
 		if (!state.voicePanel) return;
 
@@ -965,6 +1009,607 @@ import {
 		state.voiceClip = null;
 		state.voicePanel?.remove();
 		state.voicePanel = null;
+	}
+
+	function currentMoney() {
+		return Math.max(0, Math.floor(Number(window.Player?.Money) || 0));
+	}
+
+	function changeMoney(delta) {
+		const amount = Math.trunc(Number(delta) || 0);
+		if (!amount || !window.Player) return;
+
+		// CharacterChangeMoney applies the player's positive money multiplier,
+		// which would turn a red packet amount into a different value.
+		if (amount < 0 && typeof window.CharacterChangeMoney === "function") {
+			window.CharacterChangeMoney(window.Player, amount);
+			return;
+		}
+
+		window.Player.Money = Math.max(0, currentMoney() + amount);
+		if (typeof window.ServerPlayerSync === "function") window.ServerPlayerSync();
+	}
+
+	function createRedPacketPanel() {
+		if (state.redPacketPanel) return;
+		injectStyle();
+
+		const panel = document.createElement("div");
+		panel.id = RED_PACKET_PANEL_ID;
+		panel.hidden = true;
+		panel.innerHTML = `
+<div class="fairy-post-redpacket-header">
+	<span>红包</span>
+	<button type="button" class="fairy-post-redpacket-close" data-redpacket-action="close" title="关闭红包面板">×</button>
+</div>
+<div class="fairy-post-redpacket-field">
+	<label for="${RED_PACKET_TOTAL_ID}">总金额（$）</label>
+	<input id="${RED_PACKET_TOTAL_ID}" type="number" min="1" step="1" inputmode="numeric" placeholder="0">
+</div>
+<div class="fairy-post-redpacket-field">
+	<label for="${RED_PACKET_COUNT_ID}">个数</label>
+	<input id="${RED_PACKET_COUNT_ID}" type="number" min="1" max="${MAX_RED_PACKET_COUNT}" step="1" inputmode="numeric" value="1">
+</div>
+<div class="fairy-post-redpacket-available">可用金额：$0</div>
+<div class="fairy-post-redpacket-actions">
+	<button type="button" class="fairy-post-redpacket-send" id="${RED_PACKET_SEND_ID}" data-redpacket-action="send">发送红包</button>
+</div>
+<div id="${RED_PACKET_STATUS_ID}" class="fairy-post-redpacket-status" hidden></div>`;
+
+		document.body.appendChild(panel);
+		state.redPacketPanel = panel;
+
+		panel.addEventListener("click", (event) => {
+			const target = event.target instanceof Element ? event.target : null;
+			const button = target?.closest("[data-redpacket-action]");
+			if (!button) return;
+			const action = button.dataset.redpacketAction;
+			if (action === "close") closeRedPacketPanel();
+			else if (action === "send") void sendRedPacket();
+		});
+
+		panel.addEventListener("input", () => updateRedPacketPanel());
+		updateRedPacketPanel();
+	}
+
+	function setRedPacketStatus(text) {
+		if (!state.redPacketPanel) return;
+		const status = state.redPacketPanel.querySelector(`#${RED_PACKET_STATUS_ID}`);
+		if (!status) return;
+		status.textContent = String(text || "");
+		status.hidden = !text;
+		if (!state.redPacketPanel.hidden) positionRedPacketPanel();
+	}
+
+	function redPacketFormValue() {
+		const panel = state.redPacketPanel;
+		if (!panel) return { total: 0, count: 0, valid: false };
+		const total = Math.floor(Number(panel.querySelector(`#${RED_PACKET_TOTAL_ID}`)?.value));
+		const count = Math.floor(Number(panel.querySelector(`#${RED_PACKET_COUNT_ID}`)?.value));
+		const money = currentMoney();
+		const valid = Number.isFinite(total) && Number.isFinite(count)
+			&& total >= count && total > 0 && count >= 1
+			&& count <= MAX_RED_PACKET_COUNT && total <= money;
+		return { total, count, valid };
+	}
+
+	function updateRedPacketPanel() {
+		if (!state.redPacketPanel) return;
+		const panel = state.redPacketPanel;
+		const available = panel.querySelector(".fairy-post-redpacket-available");
+		const send = panel.querySelector(`#${RED_PACKET_SEND_ID}`);
+		if (available) available.textContent = `可用金额：$${currentMoney()}`;
+		if (send) send.disabled = state.sending || !redPacketFormValue().valid;
+	}
+
+	function positionRedPacketPanel() {
+		if (!state.redPacketPanel || state.redPacketPanel.hidden || !state.redPacketLauncher) return;
+
+		const rect = state.redPacketLauncher.getBoundingClientRect();
+		const width = state.redPacketPanel.offsetWidth || 360;
+		const height = state.redPacketPanel.offsetHeight || 190;
+		let left = rect.left;
+		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+
+		let bottom = window.innerHeight - rect.top + 8;
+		const maxBottom = window.innerHeight - height - 8;
+		if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
+		bottom = Math.max(8, bottom);
+
+		state.redPacketPanel.style.left = `${Math.round(left)}px`;
+		state.redPacketPanel.style.top = "auto";
+		state.redPacketPanel.style.bottom = `${Math.round(bottom)}px`;
+	}
+
+	function openRedPacketPanel() {
+		closePanel();
+		closeFilePanel();
+		closeVoicePanel();
+		if (!state.redPacketPanel) createRedPacketPanel();
+		if (!state.redPacketPanel) return;
+
+		closeMenus();
+		setRedPacketStatus("");
+		updateRedPacketPanel();
+		state.redPacketPanel.hidden = false;
+		state.redPacketPanel.style.visibility = "hidden";
+		state.redPacketLauncher?.setAttribute("aria-expanded", "true");
+
+		requestAnimationFrame(() => {
+			if (!state.redPacketPanel || state.redPacketPanel.hidden) return;
+			positionRedPacketPanel();
+			state.redPacketPanel.style.visibility = "";
+		});
+	}
+
+	function closeRedPacketPanel() {
+		if (!state.redPacketPanel) return;
+		state.redPacketPanel.hidden = true;
+		state.redPacketPanel.style.visibility = "";
+		state.redPacketLauncher?.setAttribute("aria-expanded", "false");
+	}
+
+	function toggleRedPacketPanel() {
+		if (state.redPacketPanel && !state.redPacketPanel.hidden) {
+			closeRedPacketPanel();
+		} else {
+			openRedPacketPanel();
+		}
+	}
+
+	function splitRedPacket(total, count) {
+		const amounts = [];
+		let remaining = total;
+		for (let i = 0; i < count; i++) {
+			const left = count - i;
+			if (left === 1) {
+				amounts.push(remaining);
+				break;
+			}
+			const max = remaining - (left - 1);
+			const amount = 1 + Math.floor(Math.random() * Math.max(1, max));
+			amounts.push(amount);
+			remaining -= amount;
+		}
+		for (let i = amounts.length - 1; i > 0; i--) {
+			const j = Math.floor(Math.random() * (i + 1));
+			[amounts[i], amounts[j]] = [amounts[j], amounts[i]];
+		}
+		return amounts;
+	}
+
+	async function sendRedPacket() {
+		if (state.sending) return;
+		const { total, count, valid } = redPacketFormValue();
+		if (!valid) {
+			const money = currentMoney();
+			if (count > MAX_RED_PACKET_COUNT) setRedPacketStatus(`个数不能超过${MAX_RED_PACKET_COUNT}`);
+			else if (total > money) setRedPacketStatus("总金额不能超过可用金额");
+			else if (total < count) setRedPacketStatus("总金额不能低于红包个数");
+			else setRedPacketStatus("请填写有效的总金额和个数");
+			return;
+		}
+		if (!window.ChatRoomData || typeof ServerSend !== "function") {
+			setRedPacketStatus("当前不在聊天室");
+			return;
+		}
+
+		const amounts = splitRedPacket(total, count);
+		const id = makeTransferId();
+		const senderName = getNickname(window.Player);
+		const record = {
+			id,
+			total,
+			count,
+			amounts,
+			claimed: new Map(),
+			claimCount: 0,
+			createdAt: Date.now(),
+			senderName,
+		};
+
+		state.sending = true;
+		updateRedPacketPanel();
+		setRedPacketStatus("正在发放...");
+		let deducted = false;
+
+		try {
+			changeMoney(-total);
+			deducted = true;
+			state.outgoingRedPackets.set(id, record);
+
+			ServerSend("ChatRoomChat", {
+				Type: "Action",
+				Content: ACTION_PLACEHOLDER,
+				Dictionary: [{
+					Tag: ACTION_PLACEHOLDER,
+					Text: `${senderName}发放了${count}个红包，里面总共放了$${total}！`,
+				}],
+			});
+
+			ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: RED_PACKET_CONTENT,
+				Dictionary: [{
+					Tag: RED_PACKET_CONTENT,
+					V: PROTO,
+					ID: id,
+					N: count,
+					Total: total,
+				}],
+			});
+
+			if (state.redPacketPanel) {
+				const totalInput = state.redPacketPanel.querySelector(`#${RED_PACKET_TOTAL_ID}`);
+				const countInput = state.redPacketPanel.querySelector(`#${RED_PACKET_COUNT_ID}`);
+				if (totalInput) totalInput.value = "";
+				if (countInput) countInput.value = "1";
+			}
+			closeRedPacketPanel();
+			localToast(`已发放${count}个红包`);
+		} catch (error) {
+			console.error("[FairyPost] red packet send failed", error);
+			if (deducted) changeMoney(total);
+			state.outgoingRedPackets.delete(id);
+			setRedPacketStatus("红包发放失败");
+		} finally {
+			state.sending = false;
+			updateRedPacketPanel();
+			updateFilePanelState();
+		}
+	}
+
+	function cleanupRedPacketPanel() {
+		state.redPacketPanel?.remove();
+		state.redPacketPanel = null;
+	}
+
+	function sendRedPacketReject(member, id, reason) {
+		try {
+			ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: RED_PACKET_REJECT_CONTENT,
+				Target: member,
+				Dictionary: [{
+					Tag: RED_PACKET_REJECT_CONTENT,
+					V: PROTO,
+					ID: id,
+					R: reason,
+				}],
+			});
+		} catch (error) {
+			console.warn("[FairyPost] red packet reject failed", error);
+		}
+	}
+
+	function createRedPacketCard(entry) {
+		const card = document.createElement("div");
+		card.className = "ChatMessage ChatMessageAction";
+		card.dataset.time = getChatTime();
+		card.dataset.sender = String(entry.senderMemberNumber);
+		card.dataset.fairyPost = "redpacket";
+		card.style.maxWidth = "100%";
+		card.style.padding = "4px 0";
+		card.style.setProperty("--label-color", entry.sender?.LabelColor || "#888888");
+
+		const row = document.createElement("div");
+		row.className = "fairy-post-redpacket-row";
+
+		const icon = document.createElement("div");
+		icon.className = "fairy-post-redpacket-icon";
+		icon.textContent = "🧧";
+
+		const info = document.createElement("div");
+		info.className = "fairy-post-redpacket-info";
+
+		const title = document.createElement("div");
+		title.className = "fairy-post-redpacket-title";
+		title.textContent = "红包";
+
+		const meta = document.createElement("div");
+		meta.className = "fairy-post-redpacket-meta";
+		meta.textContent = `$${entry.total} / ${entry.count}个`;
+
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = "fairy-post-redpacket-claim";
+		button.textContent = "抢红包";
+
+		const note = document.createElement("div");
+		note.className = "fairy-post-redpacket-note";
+		note.hidden = true;
+
+		info.append(title, meta);
+		row.append(icon, info, button);
+		card.append(row, note);
+
+		try {
+			appendChatCard(card);
+		} catch (error) {
+			console.warn("[FairyPost] append red packet card failed", error);
+			document.getElementById("TextAreaChatLog")?.appendChild(card);
+		}
+
+		entry.card = card;
+		entry.button = button;
+		entry.note = note;
+		entry.claiming = false;
+		entry.claimed = false;
+		entry.rejected = false;
+		entry.timer = null;
+
+		button.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			claimRedPacket(entry);
+		});
+	}
+
+	function clearRedPacketTimer(packet) {
+		if (packet?.timer) {
+			clearTimeout(packet.timer);
+			packet.timer = null;
+		}
+	}
+
+	function sendRedPacketClaim(packet) {
+		ServerSend("ChatRoomChat", {
+			Type: "Hidden",
+			Content: RED_PACKET_CLAIM_CONTENT,
+			Target: packet.senderMemberNumber,
+			Dictionary: [{
+				Tag: RED_PACKET_CLAIM_CONTENT,
+				V: PROTO,
+				ID: packet.id,
+			}],
+		});
+	}
+
+	function scheduleRedPacketRetry(packet, attempt) {
+		const delays = [500, 1000, 2000, 4000];
+		const delay = delays[attempt];
+		if (!Number.isFinite(delay)) {
+			packet.timer = setTimeout(() => {
+				if (!packet.claiming || packet.claimed || packet.rejected) return;
+				packet.claiming = false;
+				if (packet.button) {
+					packet.button.disabled = false;
+					packet.button.textContent = "抢红包";
+				}
+				if (packet.note) {
+					packet.note.hidden = false;
+					packet.note.textContent = "请求超时，请重试";
+				}
+			}, 4000);
+			return;
+		}
+
+		packet.timer = setTimeout(() => {
+			if (!packet.claiming || packet.claimed || packet.rejected) return;
+			try {
+				sendRedPacketClaim(packet);
+			} catch (error) {
+				console.warn("[FairyPost] red packet retry failed", error);
+			}
+			scheduleRedPacketRetry(packet, attempt + 1);
+		}, delay);
+	}
+
+	function claimRedPacket(entry) {
+		if (!entry || entry.claimed || entry.rejected || entry.claiming) return;
+		if (!window.ChatRoomData || typeof ServerSend !== "function") return;
+
+		entry.claiming = true;
+		if (entry.button) {
+			entry.button.disabled = true;
+			entry.button.textContent = "请求中...";
+		}
+		if (entry.note) {
+			entry.note.hidden = true;
+			entry.note.textContent = "";
+		}
+
+		try {
+			sendRedPacketClaim(entry);
+		} catch (error) {
+			console.warn("[FairyPost] red packet claim failed, retrying", error);
+			if (entry.note) {
+				entry.note.hidden = false;
+				entry.note.textContent = "请求发送失败，正在重试";
+			}
+		}
+
+		scheduleRedPacketRetry(entry, 0);
+	}
+
+	function handleRedPacketEnvelope(data, sender) {
+		if (!sender || !window.ChatRoomData) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member || member === Number(window.Player?.MemberNumber)) return;
+
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+
+		const total = Number(entry.Total);
+		const count = Number(entry.N);
+		if (!Number.isInteger(total) || !Number.isInteger(count)) return;
+		if (total < 1 || count < 1 || count > MAX_RED_PACKET_COUNT || total < count) return;
+		if (state.incomingRedPackets.has(entry.ID)) return;
+
+		const packet = {
+			id: entry.ID,
+			total,
+			count,
+			sender,
+			senderMemberNumber: member,
+			senderName: getNickname(sender),
+			settled: new Map(),
+		};
+		state.incomingRedPackets.set(packet.id, packet);
+		createRedPacketCard(packet);
+	}
+
+	function sendRedPacketResult(member, id, index, count, amount) {
+		try {
+			ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: RED_PACKET_RESULT_CONTENT,
+				Target: member,
+				Dictionary: [{
+					Tag: RED_PACKET_RESULT_CONTENT,
+					V: PROTO,
+					ID: id,
+					I: index,
+					N: count,
+					A: amount,
+				}],
+			});
+		} catch (error) {
+			console.warn("[FairyPost] red packet result failed", error);
+		}
+	}
+
+	function handleRedPacketClaim(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member || member === Number(window.Player?.MemberNumber)) return;
+
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_CLAIM_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+
+		const packet = state.outgoingRedPackets.get(entry.ID);
+		if (!packet) return;
+
+		const previous = packet.claimed.get(member);
+		if (previous) {
+			sendRedPacketResult(member, entry.ID, previous.index, packet.count, previous.amount);
+			return;
+		}
+		if (packet.claimCount >= packet.count) {
+			sendRedPacketReject(member, entry.ID, "finished");
+			return;
+		}
+
+		const index = packet.claimCount + 1;
+		const amount = packet.amounts[index - 1];
+		if (!Number.isInteger(amount) || amount < 1) return;
+
+		packet.claimed.set(member, { index, amount });
+		packet.claimCount += 1;
+		sendRedPacketResult(member, entry.ID, index, packet.count, amount);
+
+		// One redundant copy improves delivery on a lossy Hidden channel;
+		// the receiver deduplicates by packet ID + index.
+		setTimeout(() => {
+			if (state.outgoingRedPackets.get(entry.ID) === packet) {
+				sendRedPacketResult(member, entry.ID, index, packet.count, amount);
+			}
+		}, 300);
+	}
+
+	function handleRedPacketResult(data, sender) {
+		if (!sender || !window.ChatRoomData) return;
+		const member = Number(sender.MemberNumber) || 0;
+
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_RESULT_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+
+		const packet = state.incomingRedPackets.get(entry.ID);
+		if (!packet || packet.senderMemberNumber !== member) return;
+
+		const index = Number(entry.I);
+		const count = Number(entry.N);
+		const amount = Number(entry.A);
+		if (!Number.isInteger(index) || !Number.isInteger(count) || !Number.isInteger(amount)) return;
+		if (index < 1 || index > count || count !== packet.count || amount < 1) return;
+
+		const settledKey = `${entry.ID}:${index}`;
+		if (!packet.settled) packet.settled = new Map();
+		if (packet.settled.has(settledKey)) {
+			clearRedPacketTimer(packet);
+			packet.claimed = true;
+			packet.rejected = false;
+			packet.claiming = false;
+			if (packet.button) {
+				packet.button.disabled = true;
+				packet.button.textContent = `已领取 $${packet.settled.get(settledKey)}`;
+			}
+			if (packet.note) {
+				packet.note.hidden = false;
+				packet.note.textContent = `获得 $${packet.settled.get(settledKey)}`;
+			}
+			return;
+		}
+
+		packet.settled.set(settledKey, amount);
+		packet.claimed = true;
+		packet.rejected = false;
+		packet.claiming = false;
+		clearRedPacketTimer(packet);
+
+		changeMoney(amount);
+		if (packet.button) {
+			packet.button.disabled = true;
+			packet.button.textContent = `已领取 $${amount}`;
+		}
+		if (packet.note) {
+			packet.note.hidden = false;
+			packet.note.textContent = `获得 $${amount}`;
+		}
+
+		const claimant = getNickname(window.Player);
+		const remaining = count - index;
+		try {
+			ServerSend("ChatRoomChat", {
+				Type: "Action",
+				Content: ACTION_PLACEHOLDER,
+				Dictionary: [{
+					Tag: ACTION_PLACEHOLDER,
+					Text: `${claimant} 领取了 ${packet.senderName} 的红包，获得了$${amount}，红包剩余${remaining}/${count}个。`,
+				}],
+			});
+		} catch (error) {
+			console.warn("[FairyPost] red packet action failed", error);
+		}
+	}
+
+	function handleRedPacketReject(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_REJECT_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+
+		const packet = state.incomingRedPackets.get(entry.ID);
+		if (!packet || packet.senderMemberNumber !== member || packet.claimed || packet.rejected) return;
+
+		packet.rejected = true;
+		packet.claiming = false;
+		clearRedPacketTimer(packet);
+		if (packet.button) {
+			packet.button.disabled = true;
+			packet.button.textContent = entry.R === "duplicate" ? "不能重复领取" : "已抢完";
+		}
+		if (packet.note) {
+			packet.note.hidden = false;
+			packet.note.textContent = entry.R === "duplicate" ? "不能重复领取" : "红包已经抢完";
+		}
+	}
+
+	function cleanupRedPackets() {
+		for (const entry of state.incomingRedPackets.values()) {
+			clearRedPacketTimer(entry);
+		}
+		state.incomingRedPackets.clear();
+		state.outgoingRedPackets.clear();
 	}
 
 	function createCacheModal() {
@@ -3646,6 +4291,23 @@ import {
 			return true;
 		}
 
+		if (data.Content === RED_PACKET_CONTENT) {
+			handleRedPacketEnvelope(data, sender);
+			return true;
+		}
+		if (data.Content === RED_PACKET_CLAIM_CONTENT) {
+			handleRedPacketClaim(data, sender);
+			return true;
+		}
+		if (data.Content === RED_PACKET_RESULT_CONTENT) {
+			handleRedPacketResult(data, sender);
+			return true;
+		}
+		if (data.Content === RED_PACKET_REJECT_CONTENT) {
+			handleRedPacketReject(data, sender);
+			return true;
+		}
+
 		if (data.Content === REQUEST_CONTENT) {
 			if (sender && window.ChatRoomData) {
 				void handleChunkRequest(data, sender).catch((error) => {
@@ -3682,7 +4344,8 @@ import {
 		const drawingOpen = Boolean(state.panel && !state.panel.hidden);
 		const fileOpen = Boolean(state.filePanel && !state.filePanel.hidden);
 		const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
-		if (!drawingOpen && !fileOpen && !voiceOpen) return;
+		const redPacketOpen = Boolean(state.redPacketPanel && !state.redPacketPanel.hidden);
+		if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen) return;
 
 		const target = event.target;
 		if (!(target instanceof Node)) return;
@@ -3705,12 +4368,16 @@ import {
 		const insideVoice = Boolean(
 			state.voicePanel?.contains(target) || state.voiceLauncher?.contains(target)
 		);
+		const insideRedPacket = Boolean(
+			state.redPacketPanel?.contains(target) || state.redPacketLauncher?.contains(target)
+		);
 
-		if (insideDrawing || insideFile || insideVoice) return;
+		if (insideDrawing || insideFile || insideVoice || insideRedPacket) return;
 
 		if (drawingOpen) closePanel();
 		if (fileOpen) closeFilePanel();
 		if (voiceOpen) closeVoicePanel();
+		if (redPacketOpen) closeRedPacketPanel();
 	}
 
 	function onDocumentKeyDown(event) {
@@ -3723,6 +4390,11 @@ import {
 
 		if (state.voicePanel && !state.voicePanel.hidden) {
 			closeVoicePanel();
+			return;
+		}
+
+		if (state.redPacketPanel && !state.redPacketPanel.hidden) {
+			closeRedPacketPanel();
 			return;
 		}
 
@@ -3753,6 +4425,7 @@ import {
 		if (state.panel && !state.panel.hidden) positionPanel();
 		if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
 		if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
+		if (state.redPacketPanel && !state.redPacketPanel.hidden) positionRedPacketPanel();
 		if (state.textPlacement) updateTextOverlayGeometry(state.textPlacement);
 	}
 
@@ -3769,8 +4442,9 @@ import {
 			closePanel();
 			closeFilePanel();
 			closeVoicePanel();
+			closeRedPacketPanel();
 			closeCacheModal();
-			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -3783,6 +4457,10 @@ import {
 		if (state.panel && !state.panel.hidden) positionPanel();
 		if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
 		if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
+		if (state.redPacketPanel && !state.redPacketPanel.hidden) {
+			positionRedPacketPanel();
+			updateRedPacketPanel();
+		}
 	}
 
 	function clearTransferState() {
@@ -3814,6 +4492,8 @@ import {
 		closePanel();
 		closeFilePanel();
 		cleanupVoicePanel();
+		cleanupRedPacketPanel();
+		cleanupRedPackets();
 		closeCacheModal();
 		state.mediaCards.clear();
 		state.cacheModal?.remove();
@@ -3881,6 +4561,9 @@ import {
 			closeFilePanel();
 			closeVoicePanel();
 			cleanupVoicePanel();
+			closeRedPacketPanel();
+			cleanupRedPacketPanel();
+			cleanupRedPackets();
 			closeCacheModal();
 			clearTransferState();
 			removeLauncher();

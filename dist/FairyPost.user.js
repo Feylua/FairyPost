@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.1.2
+// @version      1.2.0
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -22,11 +22,16 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.1.2";
+  var MOD_VERSION = "1.2.0";
   var PROTO = 1;
   var CONTENT = "FairyPost";
   var REQUEST_CONTENT = "FairyPostRequest";
+  var RED_PACKET_CONTENT = "FairyPostRedPacket";
+  var RED_PACKET_CLAIM_CONTENT = "FairyPostRedPacketClaim";
+  var RED_PACKET_RESULT_CONTENT = "FairyPostRedPacketResult";
+  var RED_PACKET_REJECT_CONTENT = "FairyPostRedPacketReject";
   var ACTION_PLACEHOLDER = "Beep";
+  var MAX_RED_PACKET_COUNT = 20;
   var MAX_BOARD_W = 600;
   var MAX_BOARD_H = 360;
   var MIN_BOARD_W = 64;
@@ -83,7 +88,13 @@
   var LAUNCHER_ID = "fairy-post-launcher";
   var FILE_LAUNCHER_ID = "fairy-post-file-launcher";
   var VOICE_LAUNCHER_ID = "fairy-post-voice-launcher";
+  var RED_PACKET_LAUNCHER_ID = "fairy-post-redpacket-launcher";
   var CACHE_LAUNCHER_ID = "fairy-post-cache-launcher";
+  var RED_PACKET_PANEL_ID = "fairy-post-redpacket-panel";
+  var RED_PACKET_TOTAL_ID = "fairy-post-redpacket-total";
+  var RED_PACKET_COUNT_ID = "fairy-post-redpacket-count";
+  var RED_PACKET_SEND_ID = "fairy-post-redpacket-send";
+  var RED_PACKET_STATUS_ID = "fairy-post-redpacket-status";
   var CACHE_MODAL_ID = "fairy-post-cache-modal";
   var VOICE_PANEL_ID = "fairy-post-voice-panel";
   var VOICE_AUDIO_ID = "fairy-post-voice-audio";
@@ -132,8 +143,12 @@
     launcher: null,
     fileLauncher: null,
     voiceLauncher: null,
+    redPacketLauncher: null,
     cacheLauncher: null,
     cacheModal: null,
+    redPacketPanel: null,
+    outgoingRedPackets: /* @__PURE__ */ new Map(),
+    incomingRedPackets: /* @__PURE__ */ new Map(),
     mediaCards: /* @__PURE__ */ new Set(),
     panel: null,
     filePanel: null,
@@ -402,7 +417,7 @@
   }
 
   // src/ui/styles.css
-  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}';
+  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-redpacket-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-redpacket-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-redpacket-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-redpacket-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-redpacket-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 360px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #8a3434;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-redpacket-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #ffd9d9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #6b3a3a;\n	border-radius: 4px;\n	background: #3a2a2a;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 7px;\n	font-size: 12px;\n	color: #ddd;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field label {\n	flex: 0 0 68px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid #5a4242;\n	border-radius: 4px;\n	background: #222229;\n	color: #fff;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-available {\n	margin-top: 8px;\n	font-size: 11px;\n	color: #b9b9b9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send {\n	margin-left: auto;\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {\n	background: #c94646;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status[hidden] {\n	display: none !important;\n}\n.fairy-post-redpacket-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-redpacket-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: linear-gradient(145deg, #b93434, #7f1f1f);\n	color: #ffd9a0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 17px;\n	font-weight: bold;\n	box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.35);\n}\n.fairy-post-redpacket-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-redpacket-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #ffd9a0;\n}\n.fairy-post-redpacket-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-redpacket-claim {\n	flex: 0 0 auto;\n	height: 28px;\n	padding: 0 11px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n.fairy-post-redpacket-claim:hover:not(:disabled) {\n	background: #c94646;\n}\n.fairy-post-redpacket-claim:disabled {\n	opacity: 0.6;\n	cursor: default;\n}\n.fairy-post-redpacket-note {\n	margin-top: 4px;\n	font-size: 0.82em;\n	color: #ffb3b3;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}';
 
   // src/ui/media.js
   function registerMediaEntry(entry) {
@@ -1033,7 +1048,8 @@
       closePanel();
       closeFilePanel();
       closeVoicePanel();
-      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+      closeRedPacketPanel();
+      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
         if (button) {
           button.style.display = "none";
           button.style.visibility = "hidden";
@@ -1065,6 +1081,12 @@
       document.body.appendChild(voiceLauncher);
     }
     state.voiceLauncher = voiceLauncher;
+    let redPacketLauncher = document.getElementById(RED_PACKET_LAUNCHER_ID);
+    if (!redPacketLauncher) {
+      redPacketLauncher = createRedPacketLauncher();
+      document.body.appendChild(redPacketLauncher);
+    }
+    state.redPacketLauncher = redPacketLauncher;
     let cacheLauncher = document.getElementById(CACHE_LAUNCHER_ID);
     if (!cacheLauncher) {
       cacheLauncher = createCacheLauncher();
@@ -1081,13 +1103,15 @@
     fileLauncher.style.top = `${Math.max(0, top)}px`;
     voiceLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4)}px`;
     voiceLauncher.style.top = `${Math.max(0, top)}px`;
-    cacheLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4)}px`;
+    redPacketLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4)}px`;
+    redPacketLauncher.style.top = `${Math.max(0, top)}px`;
+    cacheLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4 + 34 + 4)}px`;
     cacheLauncher.style.top = `${Math.max(0, top)}px`;
     applyLauncherVisibility();
   }
   function applyLauncherVisibility() {
     const show = !state.buttonsCollapsed;
-    for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+    for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
       if (!button) continue;
       button.style.display = show ? "flex" : "none";
       button.style.visibility = show ? "visible" : "hidden";
@@ -1106,6 +1130,7 @@
       closePanel();
       closeFilePanel();
       closeVoicePanel();
+      closeRedPacketPanel();
       closeCacheModal();
       closeMenus();
     }
@@ -1116,11 +1141,13 @@
     state.launcher?.remove();
     state.fileLauncher?.remove();
     state.voiceLauncher?.remove();
+    state.redPacketLauncher?.remove();
     state.cacheLauncher?.remove();
     state.toggleLauncher = null;
     state.launcher = null;
     state.fileLauncher = null;
     state.voiceLauncher = null;
+    state.redPacketLauncher = null;
     state.cacheLauncher = null;
   }
   function createToggleLauncher() {
@@ -1211,6 +1238,27 @@
     });
     return button;
   }
+  function createRedPacketLauncher() {
+    injectStyle();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = RED_PACKET_LAUNCHER_ID;
+    button.title = "FairyPost \u7EA2\u5305";
+    button.setAttribute("aria-label", "FairyPost \u7EA2\u5305");
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+	<path d="m4.5 6.2 7.5 5.8 7.5-5.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+	<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="#ffd166" stroke-width="1.6" stroke-linecap="round"/>
+</svg>`;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleRedPacketPanel();
+    });
+    return button;
+  }
   function createCacheLauncher() {
     injectStyle();
     const button = document.createElement("button");
@@ -1242,6 +1290,7 @@
   function openPanel() {
     closeFilePanel();
     closeVoicePanel();
+    closeRedPacketPanel();
     if (!state.panel) createPanel();
     if (!state.panel) return;
     closeMenus();
@@ -1419,6 +1468,7 @@
   function openFilePanel() {
     closePanel();
     closeVoicePanel();
+    closeRedPacketPanel();
     if (!state.filePanel) createFilePanel();
     if (!state.filePanel) return;
     closeMenus();
@@ -1554,6 +1604,7 @@
   function openVoicePanel() {
     closePanel();
     closeFilePanel();
+    closeRedPacketPanel();
     if (!state.voicePanel) createVoicePanel();
     if (!state.voicePanel) return;
     closeMenus();
@@ -1787,6 +1838,517 @@
     state.voiceClip = null;
     state.voicePanel?.remove();
     state.voicePanel = null;
+  }
+  function currentMoney() {
+    return Math.max(0, Math.floor(Number(window.Player?.Money) || 0));
+  }
+  function changeMoney(delta) {
+    const amount = Math.trunc(Number(delta) || 0);
+    if (!amount || !window.Player) return;
+    if (amount < 0 && typeof window.CharacterChangeMoney === "function") {
+      window.CharacterChangeMoney(window.Player, amount);
+      return;
+    }
+    window.Player.Money = Math.max(0, currentMoney() + amount);
+    if (typeof window.ServerPlayerSync === "function") window.ServerPlayerSync();
+  }
+  function createRedPacketPanel() {
+    if (state.redPacketPanel) return;
+    injectStyle();
+    const panel = document.createElement("div");
+    panel.id = RED_PACKET_PANEL_ID;
+    panel.hidden = true;
+    panel.innerHTML = `
+<div class="fairy-post-redpacket-header">
+	<span>\u7EA2\u5305</span>
+	<button type="button" class="fairy-post-redpacket-close" data-redpacket-action="close" title="\u5173\u95ED\u7EA2\u5305\u9762\u677F">\xD7</button>
+</div>
+<div class="fairy-post-redpacket-field">
+	<label for="${RED_PACKET_TOTAL_ID}">\u603B\u91D1\u989D\uFF08$\uFF09</label>
+	<input id="${RED_PACKET_TOTAL_ID}" type="number" min="1" step="1" inputmode="numeric" placeholder="0">
+</div>
+<div class="fairy-post-redpacket-field">
+	<label for="${RED_PACKET_COUNT_ID}">\u4E2A\u6570</label>
+	<input id="${RED_PACKET_COUNT_ID}" type="number" min="1" max="${MAX_RED_PACKET_COUNT}" step="1" inputmode="numeric" value="1">
+</div>
+<div class="fairy-post-redpacket-available">\u53EF\u7528\u91D1\u989D\uFF1A$0</div>
+<div class="fairy-post-redpacket-actions">
+	<button type="button" class="fairy-post-redpacket-send" id="${RED_PACKET_SEND_ID}" data-redpacket-action="send">\u53D1\u9001\u7EA2\u5305</button>
+</div>
+<div id="${RED_PACKET_STATUS_ID}" class="fairy-post-redpacket-status" hidden></div>`;
+    document.body.appendChild(panel);
+    state.redPacketPanel = panel;
+    panel.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const button = target?.closest("[data-redpacket-action]");
+      if (!button) return;
+      const action = button.dataset.redpacketAction;
+      if (action === "close") closeRedPacketPanel();
+      else if (action === "send") void sendRedPacket();
+    });
+    panel.addEventListener("input", () => updateRedPacketPanel());
+    updateRedPacketPanel();
+  }
+  function setRedPacketStatus(text) {
+    if (!state.redPacketPanel) return;
+    const status = state.redPacketPanel.querySelector(`#${RED_PACKET_STATUS_ID}`);
+    if (!status) return;
+    status.textContent = String(text || "");
+    status.hidden = !text;
+    if (!state.redPacketPanel.hidden) positionRedPacketPanel();
+  }
+  function redPacketFormValue() {
+    const panel = state.redPacketPanel;
+    if (!panel) return { total: 0, count: 0, valid: false };
+    const total = Math.floor(Number(panel.querySelector(`#${RED_PACKET_TOTAL_ID}`)?.value));
+    const count = Math.floor(Number(panel.querySelector(`#${RED_PACKET_COUNT_ID}`)?.value));
+    const money = currentMoney();
+    const valid = Number.isFinite(total) && Number.isFinite(count) && total >= count && total > 0 && count >= 1 && count <= MAX_RED_PACKET_COUNT && total <= money;
+    return { total, count, valid };
+  }
+  function updateRedPacketPanel() {
+    if (!state.redPacketPanel) return;
+    const panel = state.redPacketPanel;
+    const available = panel.querySelector(".fairy-post-redpacket-available");
+    const send = panel.querySelector(`#${RED_PACKET_SEND_ID}`);
+    if (available) available.textContent = `\u53EF\u7528\u91D1\u989D\uFF1A$${currentMoney()}`;
+    if (send) send.disabled = state.sending || !redPacketFormValue().valid;
+  }
+  function positionRedPacketPanel() {
+    if (!state.redPacketPanel || state.redPacketPanel.hidden || !state.redPacketLauncher) return;
+    const rect = state.redPacketLauncher.getBoundingClientRect();
+    const width = state.redPacketPanel.offsetWidth || 360;
+    const height = state.redPacketPanel.offsetHeight || 190;
+    let left = rect.left;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    let bottom = window.innerHeight - rect.top + 8;
+    const maxBottom = window.innerHeight - height - 8;
+    if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
+    bottom = Math.max(8, bottom);
+    state.redPacketPanel.style.left = `${Math.round(left)}px`;
+    state.redPacketPanel.style.top = "auto";
+    state.redPacketPanel.style.bottom = `${Math.round(bottom)}px`;
+  }
+  function openRedPacketPanel() {
+    closePanel();
+    closeFilePanel();
+    closeVoicePanel();
+    if (!state.redPacketPanel) createRedPacketPanel();
+    if (!state.redPacketPanel) return;
+    closeMenus();
+    setRedPacketStatus("");
+    updateRedPacketPanel();
+    state.redPacketPanel.hidden = false;
+    state.redPacketPanel.style.visibility = "hidden";
+    state.redPacketLauncher?.setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => {
+      if (!state.redPacketPanel || state.redPacketPanel.hidden) return;
+      positionRedPacketPanel();
+      state.redPacketPanel.style.visibility = "";
+    });
+  }
+  function closeRedPacketPanel() {
+    if (!state.redPacketPanel) return;
+    state.redPacketPanel.hidden = true;
+    state.redPacketPanel.style.visibility = "";
+    state.redPacketLauncher?.setAttribute("aria-expanded", "false");
+  }
+  function toggleRedPacketPanel() {
+    if (state.redPacketPanel && !state.redPacketPanel.hidden) {
+      closeRedPacketPanel();
+    } else {
+      openRedPacketPanel();
+    }
+  }
+  function splitRedPacket(total, count) {
+    const amounts = [];
+    let remaining = total;
+    for (let i = 0; i < count; i++) {
+      const left = count - i;
+      if (left === 1) {
+        amounts.push(remaining);
+        break;
+      }
+      const max = remaining - (left - 1);
+      const amount = 1 + Math.floor(Math.random() * Math.max(1, max));
+      amounts.push(amount);
+      remaining -= amount;
+    }
+    for (let i = amounts.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [amounts[i], amounts[j]] = [amounts[j], amounts[i]];
+    }
+    return amounts;
+  }
+  async function sendRedPacket() {
+    if (state.sending) return;
+    const { total, count, valid } = redPacketFormValue();
+    if (!valid) {
+      const money = currentMoney();
+      if (count > MAX_RED_PACKET_COUNT) setRedPacketStatus(`\u4E2A\u6570\u4E0D\u80FD\u8D85\u8FC7${MAX_RED_PACKET_COUNT}`);
+      else if (total > money) setRedPacketStatus("\u603B\u91D1\u989D\u4E0D\u80FD\u8D85\u8FC7\u53EF\u7528\u91D1\u989D");
+      else if (total < count) setRedPacketStatus("\u603B\u91D1\u989D\u4E0D\u80FD\u4F4E\u4E8E\u7EA2\u5305\u4E2A\u6570");
+      else setRedPacketStatus("\u8BF7\u586B\u5199\u6709\u6548\u7684\u603B\u91D1\u989D\u548C\u4E2A\u6570");
+      return;
+    }
+    if (!window.ChatRoomData || typeof ServerSend !== "function") {
+      setRedPacketStatus("\u5F53\u524D\u4E0D\u5728\u804A\u5929\u5BA4");
+      return;
+    }
+    const amounts = splitRedPacket(total, count);
+    const id = makeTransferId();
+    const senderName = getNickname(window.Player);
+    const record = {
+      id,
+      total,
+      count,
+      amounts,
+      claimed: /* @__PURE__ */ new Map(),
+      claimCount: 0,
+      createdAt: Date.now(),
+      senderName
+    };
+    state.sending = true;
+    updateRedPacketPanel();
+    setRedPacketStatus("\u6B63\u5728\u53D1\u653E...");
+    let deducted = false;
+    try {
+      changeMoney(-total);
+      deducted = true;
+      state.outgoingRedPackets.set(id, record);
+      ServerSend("ChatRoomChat", {
+        Type: "Action",
+        Content: ACTION_PLACEHOLDER,
+        Dictionary: [{
+          Tag: ACTION_PLACEHOLDER,
+          Text: `${senderName}\u53D1\u653E\u4E86${count}\u4E2A\u7EA2\u5305\uFF0C\u91CC\u9762\u603B\u5171\u653E\u4E86$${total}\uFF01`
+        }]
+      });
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: RED_PACKET_CONTENT,
+        Dictionary: [{
+          Tag: RED_PACKET_CONTENT,
+          V: PROTO,
+          ID: id,
+          N: count,
+          Total: total
+        }]
+      });
+      if (state.redPacketPanel) {
+        const totalInput = state.redPacketPanel.querySelector(`#${RED_PACKET_TOTAL_ID}`);
+        const countInput = state.redPacketPanel.querySelector(`#${RED_PACKET_COUNT_ID}`);
+        if (totalInput) totalInput.value = "";
+        if (countInput) countInput.value = "1";
+      }
+      closeRedPacketPanel();
+      localToast(`\u5DF2\u53D1\u653E${count}\u4E2A\u7EA2\u5305`);
+    } catch (error) {
+      console.error("[FairyPost] red packet send failed", error);
+      if (deducted) changeMoney(total);
+      state.outgoingRedPackets.delete(id);
+      setRedPacketStatus("\u7EA2\u5305\u53D1\u653E\u5931\u8D25");
+    } finally {
+      state.sending = false;
+      updateRedPacketPanel();
+      updateFilePanelState();
+    }
+  }
+  function cleanupRedPacketPanel() {
+    state.redPacketPanel?.remove();
+    state.redPacketPanel = null;
+  }
+  function sendRedPacketReject(member, id, reason) {
+    try {
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: RED_PACKET_REJECT_CONTENT,
+        Target: member,
+        Dictionary: [{
+          Tag: RED_PACKET_REJECT_CONTENT,
+          V: PROTO,
+          ID: id,
+          R: reason
+        }]
+      });
+    } catch (error) {
+      console.warn("[FairyPost] red packet reject failed", error);
+    }
+  }
+  function createRedPacketCard(entry) {
+    const card = document.createElement("div");
+    card.className = "ChatMessage ChatMessageAction";
+    card.dataset.time = getChatTime();
+    card.dataset.sender = String(entry.senderMemberNumber);
+    card.dataset.fairyPost = "redpacket";
+    card.style.maxWidth = "100%";
+    card.style.padding = "4px 0";
+    card.style.setProperty("--label-color", entry.sender?.LabelColor || "#888888");
+    const row = document.createElement("div");
+    row.className = "fairy-post-redpacket-row";
+    const icon = document.createElement("div");
+    icon.className = "fairy-post-redpacket-icon";
+    icon.textContent = "\u{1F9E7}";
+    const info = document.createElement("div");
+    info.className = "fairy-post-redpacket-info";
+    const title = document.createElement("div");
+    title.className = "fairy-post-redpacket-title";
+    title.textContent = "\u7EA2\u5305";
+    const meta = document.createElement("div");
+    meta.className = "fairy-post-redpacket-meta";
+    meta.textContent = `$${entry.total} / ${entry.count}\u4E2A`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fairy-post-redpacket-claim";
+    button.textContent = "\u62A2\u7EA2\u5305";
+    const note = document.createElement("div");
+    note.className = "fairy-post-redpacket-note";
+    note.hidden = true;
+    info.append(title, meta);
+    row.append(icon, info, button);
+    card.append(row, note);
+    try {
+      appendChatCard(card);
+    } catch (error) {
+      console.warn("[FairyPost] append red packet card failed", error);
+      document.getElementById("TextAreaChatLog")?.appendChild(card);
+    }
+    entry.card = card;
+    entry.button = button;
+    entry.note = note;
+    entry.claiming = false;
+    entry.claimed = false;
+    entry.rejected = false;
+    entry.timer = null;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      claimRedPacket(entry);
+    });
+  }
+  function clearRedPacketTimer(packet) {
+    if (packet?.timer) {
+      clearTimeout(packet.timer);
+      packet.timer = null;
+    }
+  }
+  function sendRedPacketClaim(packet) {
+    ServerSend("ChatRoomChat", {
+      Type: "Hidden",
+      Content: RED_PACKET_CLAIM_CONTENT,
+      Target: packet.senderMemberNumber,
+      Dictionary: [{
+        Tag: RED_PACKET_CLAIM_CONTENT,
+        V: PROTO,
+        ID: packet.id
+      }]
+    });
+  }
+  function scheduleRedPacketRetry(packet, attempt) {
+    const delays = [500, 1e3, 2e3, 4e3];
+    const delay = delays[attempt];
+    if (!Number.isFinite(delay)) {
+      packet.timer = setTimeout(() => {
+        if (!packet.claiming || packet.claimed || packet.rejected) return;
+        packet.claiming = false;
+        if (packet.button) {
+          packet.button.disabled = false;
+          packet.button.textContent = "\u62A2\u7EA2\u5305";
+        }
+        if (packet.note) {
+          packet.note.hidden = false;
+          packet.note.textContent = "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5";
+        }
+      }, 4e3);
+      return;
+    }
+    packet.timer = setTimeout(() => {
+      if (!packet.claiming || packet.claimed || packet.rejected) return;
+      try {
+        sendRedPacketClaim(packet);
+      } catch (error) {
+        console.warn("[FairyPost] red packet retry failed", error);
+      }
+      scheduleRedPacketRetry(packet, attempt + 1);
+    }, delay);
+  }
+  function claimRedPacket(entry) {
+    if (!entry || entry.claimed || entry.rejected || entry.claiming) return;
+    if (!window.ChatRoomData || typeof ServerSend !== "function") return;
+    entry.claiming = true;
+    if (entry.button) {
+      entry.button.disabled = true;
+      entry.button.textContent = "\u8BF7\u6C42\u4E2D...";
+    }
+    if (entry.note) {
+      entry.note.hidden = true;
+      entry.note.textContent = "";
+    }
+    try {
+      sendRedPacketClaim(entry);
+    } catch (error) {
+      console.warn("[FairyPost] red packet claim failed, retrying", error);
+      if (entry.note) {
+        entry.note.hidden = false;
+        entry.note.textContent = "\u8BF7\u6C42\u53D1\u9001\u5931\u8D25\uFF0C\u6B63\u5728\u91CD\u8BD5";
+      }
+    }
+    scheduleRedPacketRetry(entry, 0);
+  }
+  function handleRedPacketEnvelope(data, sender) {
+    if (!sender || !window.ChatRoomData) return;
+    const member = Number(sender.MemberNumber) || 0;
+    if (!member || member === Number(window.Player?.MemberNumber)) return;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    const total = Number(entry.Total);
+    const count = Number(entry.N);
+    if (!Number.isInteger(total) || !Number.isInteger(count)) return;
+    if (total < 1 || count < 1 || count > MAX_RED_PACKET_COUNT || total < count) return;
+    if (state.incomingRedPackets.has(entry.ID)) return;
+    const packet = {
+      id: entry.ID,
+      total,
+      count,
+      sender,
+      senderMemberNumber: member,
+      senderName: getNickname(sender),
+      settled: /* @__PURE__ */ new Map()
+    };
+    state.incomingRedPackets.set(packet.id, packet);
+    createRedPacketCard(packet);
+  }
+  function sendRedPacketResult(member, id, index, count, amount) {
+    try {
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: RED_PACKET_RESULT_CONTENT,
+        Target: member,
+        Dictionary: [{
+          Tag: RED_PACKET_RESULT_CONTENT,
+          V: PROTO,
+          ID: id,
+          I: index,
+          N: count,
+          A: amount
+        }]
+      });
+    } catch (error) {
+      console.warn("[FairyPost] red packet result failed", error);
+    }
+  }
+  function handleRedPacketClaim(data, sender) {
+    if (!sender) return;
+    const member = Number(sender.MemberNumber) || 0;
+    if (!member || member === Number(window.Player?.MemberNumber)) return;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_CLAIM_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    const packet = state.outgoingRedPackets.get(entry.ID);
+    if (!packet) return;
+    const previous = packet.claimed.get(member);
+    if (previous) {
+      sendRedPacketResult(member, entry.ID, previous.index, packet.count, previous.amount);
+      return;
+    }
+    if (packet.claimCount >= packet.count) {
+      sendRedPacketReject(member, entry.ID, "finished");
+      return;
+    }
+    const index = packet.claimCount + 1;
+    const amount = packet.amounts[index - 1];
+    if (!Number.isInteger(amount) || amount < 1) return;
+    packet.claimed.set(member, { index, amount });
+    packet.claimCount += 1;
+    sendRedPacketResult(member, entry.ID, index, packet.count, amount);
+    setTimeout(() => {
+      if (state.outgoingRedPackets.get(entry.ID) === packet) {
+        sendRedPacketResult(member, entry.ID, index, packet.count, amount);
+      }
+    }, 300);
+  }
+  function handleRedPacketResult(data, sender) {
+    if (!sender || !window.ChatRoomData) return;
+    const member = Number(sender.MemberNumber) || 0;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_RESULT_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    const packet = state.incomingRedPackets.get(entry.ID);
+    if (!packet || packet.senderMemberNumber !== member) return;
+    const index = Number(entry.I);
+    const count = Number(entry.N);
+    const amount = Number(entry.A);
+    if (!Number.isInteger(index) || !Number.isInteger(count) || !Number.isInteger(amount)) return;
+    if (index < 1 || index > count || count !== packet.count || amount < 1) return;
+    const settledKey = `${entry.ID}:${index}`;
+    if (!packet.settled) packet.settled = /* @__PURE__ */ new Map();
+    if (packet.settled.has(settledKey)) {
+      clearRedPacketTimer(packet);
+      packet.claimed = true;
+      packet.rejected = false;
+      packet.claiming = false;
+      if (packet.button) {
+        packet.button.disabled = true;
+        packet.button.textContent = `\u5DF2\u9886\u53D6 $${packet.settled.get(settledKey)}`;
+      }
+      if (packet.note) {
+        packet.note.hidden = false;
+        packet.note.textContent = `\u83B7\u5F97 $${packet.settled.get(settledKey)}`;
+      }
+      return;
+    }
+    packet.settled.set(settledKey, amount);
+    packet.claimed = true;
+    packet.rejected = false;
+    packet.claiming = false;
+    clearRedPacketTimer(packet);
+    changeMoney(amount);
+    if (packet.button) {
+      packet.button.disabled = true;
+      packet.button.textContent = `\u5DF2\u9886\u53D6 $${amount}`;
+    }
+    if (packet.note) {
+      packet.note.hidden = false;
+      packet.note.textContent = `\u83B7\u5F97 $${amount}`;
+    }
+    const claimant = getNickname(window.Player);
+    const remaining = count - index;
+    try {
+      ServerSend("ChatRoomChat", {
+        Type: "Action",
+        Content: ACTION_PLACEHOLDER,
+        Dictionary: [{
+          Tag: ACTION_PLACEHOLDER,
+          Text: `${claimant} \u9886\u53D6\u4E86 ${packet.senderName} \u7684\u7EA2\u5305\uFF0C\u83B7\u5F97\u4E86$${amount}\uFF0C\u7EA2\u5305\u5269\u4F59${remaining}/${count}\u4E2A\u3002`
+        }]
+      });
+    } catch (error) {
+      console.warn("[FairyPost] red packet action failed", error);
+    }
+  }
+  function handleRedPacketReject(data, sender) {
+    if (!sender) return;
+    const member = Number(sender.MemberNumber) || 0;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_REJECT_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    const packet = state.incomingRedPackets.get(entry.ID);
+    if (!packet || packet.senderMemberNumber !== member || packet.claimed || packet.rejected) return;
+    packet.rejected = true;
+    packet.claiming = false;
+    clearRedPacketTimer(packet);
+    if (packet.button) {
+      packet.button.disabled = true;
+      packet.button.textContent = entry.R === "duplicate" ? "\u4E0D\u80FD\u91CD\u590D\u9886\u53D6" : "\u5DF2\u62A2\u5B8C";
+    }
+    if (packet.note) {
+      packet.note.hidden = false;
+      packet.note.textContent = entry.R === "duplicate" ? "\u4E0D\u80FD\u91CD\u590D\u9886\u53D6" : "\u7EA2\u5305\u5DF2\u7ECF\u62A2\u5B8C";
+    }
+  }
+  function cleanupRedPackets() {
+    for (const entry of state.incomingRedPackets.values()) {
+      clearRedPacketTimer(entry);
+    }
+    state.incomingRedPackets.clear();
+    state.outgoingRedPackets.clear();
   }
   function createCacheModal() {
     if (state.cacheModal) return;
@@ -4034,6 +4596,22 @@
       handlePresence(data, sender);
       return true;
     }
+    if (data.Content === RED_PACKET_CONTENT) {
+      handleRedPacketEnvelope(data, sender);
+      return true;
+    }
+    if (data.Content === RED_PACKET_CLAIM_CONTENT) {
+      handleRedPacketClaim(data, sender);
+      return true;
+    }
+    if (data.Content === RED_PACKET_RESULT_CONTENT) {
+      handleRedPacketResult(data, sender);
+      return true;
+    }
+    if (data.Content === RED_PACKET_REJECT_CONTENT) {
+      handleRedPacketReject(data, sender);
+      return true;
+    }
     if (data.Content === REQUEST_CONTENT) {
       if (sender && window.ChatRoomData) {
         void handleChunkRequest(data, sender).catch((error) => {
@@ -4058,7 +4636,8 @@
     const drawingOpen = Boolean(state.panel && !state.panel.hidden);
     const fileOpen = Boolean(state.filePanel && !state.filePanel.hidden);
     const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
-    if (!drawingOpen && !fileOpen && !voiceOpen) return;
+    const redPacketOpen = Boolean(state.redPacketPanel && !state.redPacketPanel.hidden);
+    if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen) return;
     const target = event.target;
     if (!(target instanceof Node)) return;
     if (state.activeMenu) {
@@ -4076,10 +4655,14 @@
     const insideVoice = Boolean(
       state.voicePanel?.contains(target) || state.voiceLauncher?.contains(target)
     );
-    if (insideDrawing || insideFile || insideVoice) return;
+    const insideRedPacket = Boolean(
+      state.redPacketPanel?.contains(target) || state.redPacketLauncher?.contains(target)
+    );
+    if (insideDrawing || insideFile || insideVoice || insideRedPacket) return;
     if (drawingOpen) closePanel();
     if (fileOpen) closeFilePanel();
     if (voiceOpen) closeVoicePanel();
+    if (redPacketOpen) closeRedPacketPanel();
   }
   function onDocumentKeyDown(event) {
     if (event.key !== "Escape") return;
@@ -4089,6 +4672,10 @@
     }
     if (state.voicePanel && !state.voicePanel.hidden) {
       closeVoicePanel();
+      return;
+    }
+    if (state.redPacketPanel && !state.redPacketPanel.hidden) {
+      closeRedPacketPanel();
       return;
     }
     if (state.filePanel && !state.filePanel.hidden) {
@@ -4116,6 +4703,7 @@
     if (state.panel && !state.panel.hidden) positionPanel();
     if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
     if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
+    if (state.redPacketPanel && !state.redPacketPanel.hidden) positionRedPacketPanel();
     if (state.textPlacement) updateTextOverlayGeometry(state.textPlacement);
   }
   function uiTick() {
@@ -4129,8 +4717,9 @@
       closePanel();
       closeFilePanel();
       closeVoicePanel();
+      closeRedPacketPanel();
       closeCacheModal();
-      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.cacheLauncher]) {
+      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
         if (button) {
           button.style.display = "none";
           button.style.visibility = "hidden";
@@ -4142,6 +4731,10 @@
     if (state.panel && !state.panel.hidden) positionPanel();
     if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
     if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
+    if (state.redPacketPanel && !state.redPacketPanel.hidden) {
+      positionRedPacketPanel();
+      updateRedPacketPanel();
+    }
   }
   function clearTransferState() {
     for (const transfer of state.incomingTransfers.values()) {
@@ -4170,6 +4763,8 @@
     closePanel();
     closeFilePanel();
     cleanupVoicePanel();
+    cleanupRedPacketPanel();
+    cleanupRedPackets();
     closeCacheModal();
     state.mediaCards.clear();
     state.cacheModal?.remove();
@@ -4228,6 +4823,9 @@
       closeFilePanel();
       closeVoicePanel();
       cleanupVoicePanel();
+      closeRedPacketPanel();
+      cleanupRedPacketPanel();
+      cleanupRedPackets();
       closeCacheModal();
       clearTransferState();
       removeLauncher();

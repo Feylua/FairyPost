@@ -1,11 +1,16 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.1.2";
+export const MOD_VERSION = "1.2.0";
 
 export const PROTO = 1;
 export const CONTENT = "FairyPost";
 export const REQUEST_CONTENT = "FairyPostRequest";
+export const RED_PACKET_CONTENT = "FairyPostRedPacket";
+export const RED_PACKET_CLAIM_CONTENT = "FairyPostRedPacketClaim";
+export const RED_PACKET_RESULT_CONTENT = "FairyPostRedPacketResult";
+export const RED_PACKET_REJECT_CONTENT = "FairyPostRedPacketReject";
 export const ACTION_PLACEHOLDER = "Beep";
+export const MAX_RED_PACKET_COUNT = 20;
 
 export const MAX_BOARD_W = 600;
 export const MAX_BOARD_H = 360;
@@ -67,7 +72,13 @@ export const TOGGLE_LAUNCHER_ID = "fairy-post-toggle-launcher";
 export const LAUNCHER_ID = "fairy-post-launcher";
 export const FILE_LAUNCHER_ID = "fairy-post-file-launcher";
 export const VOICE_LAUNCHER_ID = "fairy-post-voice-launcher";
+export const RED_PACKET_LAUNCHER_ID = "fairy-post-redpacket-launcher";
 export const CACHE_LAUNCHER_ID = "fairy-post-cache-launcher";
+export const RED_PACKET_PANEL_ID = "fairy-post-redpacket-panel";
+export const RED_PACKET_TOTAL_ID = "fairy-post-redpacket-total";
+export const RED_PACKET_COUNT_ID = "fairy-post-redpacket-count";
+export const RED_PACKET_SEND_ID = "fairy-post-redpacket-send";
+export const RED_PACKET_STATUS_ID = "fairy-post-redpacket-status";
 export const CACHE_MODAL_ID = "fairy-post-cache-modal";
 export const VOICE_PANEL_ID = "fairy-post-voice-panel";
 export const VOICE_PREVIEW_ID = "fairy-post-voice-preview";
