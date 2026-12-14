@@ -11,6 +11,7 @@ import {
 	HANDLE_RADIUS, CROP_MIN_SIZE, MAX_CROP_DIMENSION,
 	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID,
 	RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
+	GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, GIFT_CONTENT,
 	VOICE_PANEL_ID, VOICE_PREVIEW_ID, VOICE_AUDIO_ID, VOICE_TIME_ID,
 	VOICE_RECORD_ID, VOICE_CLEAR_ID, VOICE_SEND_ID, VOICE_STATUS_ID,
 	RED_PACKET_CONTENT, RED_PACKET_CLAIM_CONTENT, RED_PACKET_RESULT_CONTENT,
@@ -39,6 +40,26 @@ import css from "./ui/styles.css";
 import { renderDoodleImage, renderFileCard, clearOldMedia } from "./ui/media.js";
 import { renderVoiceCard } from "./ui/voice.js";
 import {
+	createGiftLauncher,
+	handleGiftPacket,
+	purgeOldGifts,
+	updateGiftBadge,
+	toggleGiftPanel,
+	toggleReceivedGiftPanel,
+	openGiftPanel,
+	openReceivedGiftPanel,
+	closeGiftPanel,
+	closeReceivedGiftPanel,
+	closeGiftPicker,
+	closeGiftConfirm,
+	closeGiftUi,
+	isGiftUiTarget,
+	giftIcon,
+	cleanupGiftUi,
+	positionGiftPanels,
+	setGiftPanelCloseOthers,
+} from "./gift/gift.js";
+import {
 	PRESENCE_CONTENT,
 	handlePresence,
 	installPeerHooks,
@@ -57,6 +78,7 @@ import {
 		RED_PACKET_CLAIM_CONTENT,
 		RED_PACKET_RESULT_CONTENT,
 		RED_PACKET_REJECT_CONTENT,
+		GIFT_CONTENT,
 	]);
 
 	function parseModVersion(value) {
@@ -146,7 +168,7 @@ import {
 			closeFilePanel();
 			closeVoicePanel();
 			closeRedPacketPanel();
-			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
+			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -198,6 +220,20 @@ import {
 		}
 		state.cacheLauncher = cacheLauncher;
 
+		let giftLauncher = document.getElementById(GIFT_LAUNCHER_ID);
+		if (!giftLauncher) {
+			giftLauncher = createGiftLauncher("send");
+			document.body.appendChild(giftLauncher);
+		}
+		state.giftLauncher = giftLauncher;
+
+		let receivedGiftLauncher = document.getElementById(RECEIVED_GIFT_LAUNCHER_ID);
+		if (!receivedGiftLauncher) {
+			receivedGiftLauncher = createGiftLauncher("received");
+			document.body.appendChild(receivedGiftLauncher);
+		}
+		state.receivedGiftLauncher = receivedGiftLauncher;
+
 		let uiSwitchLauncher = document.getElementById(UI_SWITCH_LAUNCHER_ID);
 		if (!uiSwitchLauncher) {
 			uiSwitchLauncher = createUiSwitchLauncher();
@@ -211,16 +247,17 @@ import {
 		state.floatingBase = { left, top };
 		positionFloatingLaunchers();
 
-		for (const button of [toggleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, uiSwitchLauncher]) {
+		for (const button of [toggleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, uiSwitchLauncher]) {
 			installFloatingDrag(button);
 		}
 
 		applyLauncherVisibility();
+		updateGiftBadge();
 	}
 
 	function applyLauncherVisibility() {
 		const show = !state.buttonsCollapsed;
-		for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
+		for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
 			if (!button) continue;
 			button.style.display = show ? "flex" : "none";
 			button.style.visibility = show ? "visible" : "hidden";
@@ -242,6 +279,7 @@ import {
 			closeVoicePanel();
 			closeRedPacketPanel();
 			closeCacheModal();
+			closeGiftUi();
 			closeMenus();
 		}
 		applyLauncherVisibility();
@@ -251,9 +289,10 @@ import {
 		state.v2Toolbar?.remove();
 		state.v2Toolbar = null;
 		state.v2Buttons.clear();
-		document.body.classList.remove("fairy-post-v2");
 		state.toggleLauncher?.remove();
 		state.uiSwitchLauncher?.remove();
+		state.giftLauncher?.remove();
+		state.receivedGiftLauncher?.remove();
 		state.launcher?.remove();
 		state.fileLauncher?.remove();
 		state.voiceLauncher?.remove();
@@ -261,6 +300,8 @@ import {
 		state.cacheLauncher?.remove();
 		state.toggleLauncher = null;
 		state.uiSwitchLauncher = null;
+		state.giftLauncher = null;
+		state.receivedGiftLauncher = null;
 		state.launcher = null;
 		state.fileLauncher = null;
 		state.voiceLauncher = null;
@@ -269,12 +310,14 @@ import {
 	}
 
 	function removeLegacyLaunchers() {
-		for (const id of [LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+		for (const id of [LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
 			const element = document.getElementById(id);
 			if (element) element.remove();
 		}
 		state.toggleLauncher = null;
 		state.uiSwitchLauncher = null;
+		state.giftLauncher = null;
+		state.receivedGiftLauncher = null;
 		state.launcher = null;
 		state.fileLauncher = null;
 		state.voiceLauncher = null;
@@ -312,8 +355,10 @@ import {
 			[state.fileLauncher, 38],
 			[state.voiceLauncher, 76],
 			[state.redPacketLauncher, 114],
-			[state.cacheLauncher, 152],
-			[state.uiSwitchLauncher, 190],
+			[state.giftLauncher, 152],
+			[state.receivedGiftLauncher, 190],
+			[state.cacheLauncher, 228],
+			[state.uiSwitchLauncher, 266],
 		];
 		for (const [button, offset] of items) {
 			if (!button) continue;
@@ -363,7 +408,7 @@ import {
 			const base = state.floatingBase;
 			if (!base) return;
 			const minX = 4 - (base.left - 38);
-			const maxX = window.innerWidth - 4 - (base.left + 224);
+			const maxX = window.innerWidth - 4 - (base.left + 300);
 			const minY = 4 - base.top;
 			const maxY = window.innerHeight - 4 - (base.top + 34);
 			state.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -406,6 +451,7 @@ import {
 		closeRedPacketPanel();
 		closeCacheModal();
 		closeMenus();
+		closeGiftUi();
 
 		removeLauncher();
 		state.uiMode = target;
@@ -469,6 +515,13 @@ import {
 		<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
 	</svg>
 </button>
+<button type="button" data-v2-gift="send" title="赠送礼物" aria-label="赠送礼物">
+	${giftIcon("send")}
+</button>
+<button type="button" data-v2-gift="received" title="接收礼物" aria-label="接收礼物">
+	${giftIcon("received")}
+	<span class="fairy-post-gift-badge" id="fairy-post-received-gift-badge" hidden>0</span>
+</button>
 <button type="button" data-v2-panel="cache" title="清除缓存" aria-label="清除缓存">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M4 7.2h16M9.2 7.2V4.8h5.6v2.4M6.6 7.2l1 12.1h8.8l1-12.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
@@ -483,6 +536,22 @@ import {
 
 		toolbar.addEventListener("click", (event) => {
 			const target = event.target instanceof Element ? event.target : null;
+			const giftButton = target?.closest("[data-v2-gift]");
+			if (giftButton) {
+				event.preventDefault();
+				event.stopPropagation();
+				closePanel();
+				closeFilePanel();
+				closeVoicePanel();
+				closeRedPacketPanel();
+				closeCacheModal();
+				closeGiftPicker(false);
+				closeGiftConfirm();
+				if (giftButton.dataset.v2Gift === "received") toggleReceivedGiftPanel();
+				else toggleGiftPanel();
+				updateV2ToolbarState();
+				return;
+			}
 			const switchButton = target?.closest("[data-v2-switch]");
 			if (switchButton) {
 				event.preventDefault();
@@ -494,6 +563,7 @@ import {
 			if (!button) return;
 			event.preventDefault();
 			event.stopPropagation();
+			closeGiftUi();
 			const panel = button.dataset.v2Panel;
 			if (panel !== "cache" && state.cacheModal && !state.cacheModal.hidden) {
 				closeCacheModal();
@@ -539,6 +609,12 @@ import {
 			button.classList.toggle("is-active", active);
 			button.setAttribute("aria-pressed", active ? "true" : "false");
 		}
+		for (const button of state.v2Toolbar.querySelectorAll("[data-v2-gift]")) {
+			const active = button.dataset.v2Gift === "received"
+				? Boolean(state.receivedGiftPanel && !state.receivedGiftPanel.hidden)
+				: Boolean(state.giftPanel && !state.giftPanel.hidden);
+			button.classList.toggle("is-active", active);
+		}
 	}
 
 	function hideV2Ui() {
@@ -548,6 +624,7 @@ import {
 		closeVoicePanel();
 		closeRedPacketPanel();
 		closeCacheModal();
+		closeGiftUi();
 	}
 
 	function ensureV2Toolbar() {
@@ -573,7 +650,6 @@ import {
 		}
 
 		removeLegacyLaunchers();
-		document.body.classList.add("fairy-post-v2");
 
 		let toolbar = state.v2Toolbar || document.getElementById(V2_TOOLBAR_ID);
 		let changed = false;
@@ -607,6 +683,8 @@ import {
 		}
 		if (changed) requestChatLogResize();
 		updateV2ToolbarState();
+		updateGiftBadge();
+		positionGiftPanels();
 	}
 
 	function createToggleLauncher() {
@@ -757,6 +835,7 @@ import {
 		closeFilePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeGiftUi();
 		if (!state.panel) createPanel();
 		if (!state.panel) return;
 
@@ -973,6 +1052,7 @@ import {
 		closePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeGiftUi();
 		if (!state.filePanel) createFilePanel();
 		if (!state.filePanel) return;
 
@@ -1133,6 +1213,7 @@ import {
 		closePanel();
 		closeFilePanel();
 		closeRedPacketPanel();
+		closeGiftUi();
 		if (!state.voicePanel) createVoicePanel();
 		if (!state.voicePanel) return;
 
@@ -1517,6 +1598,7 @@ import {
 		closePanel();
 		closeFilePanel();
 		closeVoicePanel();
+		closeGiftUi();
 		if (!state.redPacketPanel) createRedPacketPanel();
 		if (!state.redPacketPanel) return;
 
@@ -2117,7 +2199,7 @@ import {
 		modal.innerHTML = `
 <div class="fairy-post-cache-box">
 	<div class="fairy-post-cache-title">清除缓存</div>
-	<div class="fairy-post-cache-message">是否清除所有超过2分钟前的涂鸦、语音和文件以释放缓存？</div>
+	<div class="fairy-post-cache-message">是否清除所有超过2分钟前的涂鸦、语音、文件和收到的礼物以释放缓存？</div>
 	<div class="fairy-post-cache-actions">
 		<button type="button" data-cache-action="cancel">取消</button>
 		<button type="button" data-cache-action="confirm">确定</button>
@@ -2157,6 +2239,13 @@ import {
 		});
 	}
 
+	function closeOtherPanelsForGift() {
+		closePanel();
+		closeFilePanel();
+		closeVoicePanel();
+		closeRedPacketPanel();
+	}
+
 	function closeCacheModal() {
 		if (!state.cacheModal) return;
 		state.cacheModal.hidden = true;
@@ -2166,6 +2255,7 @@ import {
 	function confirmClearCache() {
 		closeCacheModal();
 		clearOldMedia(2 * 60 * 1000);
+		purgeOldGifts();
 	}
 
 	function createPanel() {
@@ -4942,6 +5032,10 @@ import {
 			handleRedPacketReject(data, sender);
 			return true;
 		}
+		if (data.Content === GIFT_CONTENT) {
+			handleGiftPacket(data, sender);
+			return true;
+		}
 
 		if (data.Content === REQUEST_CONTENT) {
 			if (sender && window.ChatRoomData) {
@@ -4980,7 +5074,13 @@ import {
 		const fileOpen = Boolean(state.filePanel && !state.filePanel.hidden);
 		const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
 		const redPacketOpen = Boolean(state.redPacketPanel && !state.redPacketPanel.hidden);
-		if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen) return;
+		const giftOpen = Boolean(
+			(state.giftPanel && !state.giftPanel.hidden)
+			|| (state.receivedGiftPanel && !state.receivedGiftPanel.hidden)
+			|| (state.giftPicker && !state.giftPicker.hidden)
+			|| (state.giftConfirm && !state.giftConfirm.hidden)
+		);
+		if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !giftOpen) return;
 
 		const target = event.target;
 		if (!(target instanceof Node)) return;
@@ -5007,17 +5107,40 @@ import {
 			state.redPacketPanel?.contains(target) || state.redPacketLauncher?.contains(target)
 		);
 		const insideV2Toolbar = Boolean(state.v2Toolbar?.contains(target));
+		const insideGift = Boolean(
+			isGiftUiTarget(target)
+			|| state.giftLauncher?.contains(target)
+			|| state.receivedGiftLauncher?.contains(target)
+		);
 
-		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar) return;
+		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift) return;
 
 		if (drawingOpen) closePanel();
 		if (fileOpen) closeFilePanel();
 		if (voiceOpen) closeVoicePanel();
 		if (redPacketOpen) closeRedPacketPanel();
+		if (giftOpen) closeGiftUi();
 	}
 
 	function onDocumentKeyDown(event) {
 		if (event.key !== "Escape") return;
+
+		if (state.giftConfirm && !state.giftConfirm.hidden) {
+			closeGiftConfirm();
+			return;
+		}
+		if (state.giftPicker && !state.giftPicker.hidden) {
+			closeGiftPicker();
+			return;
+		}
+		if (state.giftPanel && !state.giftPanel.hidden) {
+			closeGiftPanel();
+			return;
+		}
+		if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) {
+			closeReceivedGiftPanel();
+			return;
+		}
 
 		if (state.cacheModal && !state.cacheModal.hidden) {
 			closeCacheModal();
@@ -5081,8 +5204,9 @@ import {
 			closeVoicePanel();
 			closeRedPacketPanel();
 			closeCacheModal();
+			closeGiftUi();
 			if (state.v2Toolbar) state.v2Toolbar.hidden = true;
-			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
+			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -5100,6 +5224,8 @@ import {
 			updateRedPacketPanel();
 		}
 		updateV2ToolbarState();
+		updateGiftBadge();
+		positionGiftPanels();
 	}
 
 	function clearTransferState() {
@@ -5134,6 +5260,7 @@ import {
 		cleanupRedPacketPanel();
 		cleanupRedPackets();
 		closeCacheModal();
+		cleanupGiftUi();
 		state.mediaCards.clear();
 		state.cacheModal?.remove();
 		state.cacheModal = null;
@@ -5206,6 +5333,7 @@ import {
 				closeRedPacketPanel();
 				cleanupRedPacketPanel();
 				closeCacheModal();
+				closeGiftUi();
 				removeLauncher();
 			}
 			clearTransferState();
@@ -5221,6 +5349,7 @@ import {
 			cleanupRedPacketPanel();
 			cleanupRedPackets();
 			closeCacheModal();
+			cleanupGiftUi();
 			removeLauncher();
 			return next(args);
 		});
@@ -5250,6 +5379,7 @@ import {
 
 		injectStyle();
 		installHooks(api);
+		setGiftPanelCloseOthers(closeOtherPanelsForGift);
 
 		try {
 			registerMessageHandler();

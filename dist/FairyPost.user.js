@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.2.3
+// @version      1.3.0
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -22,7 +22,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.2.3";
+  var MOD_VERSION = "1.3.0";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -32,8 +32,12 @@
   var RED_PACKET_CLAIM_CONTENT = "FairyPostRedPacketClaim";
   var RED_PACKET_RESULT_CONTENT = "FairyPostRedPacketResult";
   var RED_PACKET_REJECT_CONTENT = "FairyPostRedPacketReject";
+  var GIFT_CONTENT = "FairyPostGift";
   var ACTION_PLACEHOLDER = "Beep";
   var MAX_RED_PACKET_COUNT = 20;
+  var GIFT_RETENTION_MS = 2 * 60 * 1e3;
+  var MAX_GIFT_B64_CHARS = 900 * 1024;
+  var MAX_RECEIVED_GIFTS = 50;
   var MAX_BOARD_W = 600;
   var MAX_BOARD_H = 360;
   var MIN_BOARD_W = 64;
@@ -91,6 +95,8 @@
   var VOICE_LAUNCHER_ID = "fairy-post-voice-launcher";
   var RED_PACKET_LAUNCHER_ID = "fairy-post-redpacket-launcher";
   var UI_SWITCH_LAUNCHER_ID = "fairy-post-ui-switch-launcher";
+  var GIFT_LAUNCHER_ID = "fairy-post-gift-launcher";
+  var RECEIVED_GIFT_LAUNCHER_ID = "fairy-post-received-gift-launcher";
   var CACHE_LAUNCHER_ID = "fairy-post-cache-launcher";
   var RED_PACKET_PANEL_ID = "fairy-post-redpacket-panel";
   var RED_PACKET_TOTAL_ID = "fairy-post-redpacket-total";
@@ -98,6 +104,12 @@
   var RED_PACKET_SEND_ID = "fairy-post-redpacket-send";
   var RED_PACKET_STATUS_ID = "fairy-post-redpacket-status";
   var CACHE_MODAL_ID = "fairy-post-cache-modal";
+  var GIFT_PANEL_ID = "fairy-post-gift-panel";
+  var RECEIVED_GIFT_PANEL_ID = "fairy-post-received-gift-panel";
+  var GIFT_PICKER_ID = "fairy-post-gift-picker";
+  var GIFT_CONFIRM_ID = "fairy-post-gift-confirm";
+  var GIFT_BADGE_ID = "fairy-post-received-gift-badge";
+  var GIFT_BADGE_FLOATING_ID = "fairy-post-received-gift-badge-floating";
   var VOICE_PANEL_ID = "fairy-post-voice-panel";
   var VOICE_AUDIO_ID = "fairy-post-voice-audio";
   var VOICE_TIME_ID = "fairy-post-voice-time";
@@ -156,6 +168,24 @@
     voiceLauncher: null,
     redPacketLauncher: null,
     cacheLauncher: null,
+    giftLauncher: null,
+    receivedGiftLauncher: null,
+    giftPanel: null,
+    receivedGiftPanel: null,
+    giftPicker: null,
+    giftPanelHiddenByPicker: false,
+    giftPickerAnchor: "send",
+    giftPickerLayout: "list",
+    giftConfirm: null,
+    giftDraft: {
+      target: null,
+      item: null,
+      status: ""
+    },
+    receivedGifts: [],
+    giftPickerMode: null,
+    giftPickerContext: null,
+    giftConfirmContext: null,
     cacheModal: null,
     redPacketPanel: null,
     outgoingRedPackets: /* @__PURE__ */ new Map(),
@@ -432,7 +462,7 @@
   }
 
   // src/ui/styles.css
-  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-redpacket-launcher,\n#fairy-post-ui-switch-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-redpacket-launcher:hover,\n#fairy-post-ui-switch-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-redpacket-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-redpacket-launcher svg,\n#fairy-post-ui-switch-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-redpacket-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 360px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #8a3434;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-redpacket-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #ffd9d9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #6b3a3a;\n	border-radius: 4px;\n	background: #3a2a2a;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 7px;\n	font-size: 12px;\n	color: #ddd;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field label {\n	flex: 0 0 68px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid #5a4242;\n	border-radius: 4px;\n	background: #222229;\n	color: #fff;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-available {\n	margin-top: 8px;\n	font-size: 11px;\n	color: #b9b9b9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send {\n	margin-left: auto;\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {\n	background: #c94646;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status[hidden] {\n	display: none !important;\n}\n.fairy-post-redpacket-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-redpacket-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: linear-gradient(145deg, #b93434, #7f1f1f);\n	color: #ffd9a0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 17px;\n	font-weight: bold;\n	box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.35);\n}\n.fairy-post-redpacket-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-redpacket-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #ffd9a0;\n}\n.fairy-post-redpacket-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-redpacket-claim {\n	flex: 0 0 auto;\n	height: 28px;\n	padding: 0 11px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n.fairy-post-redpacket-claim:hover:not(:disabled) {\n	background: #c94646;\n}\n.fairy-post-redpacket-claim:disabled {\n	opacity: 0.6;\n	cursor: default;\n}\n.fairy-post-redpacket-note {\n	margin-top: 4px;\n	font-size: 0.82em;\n	color: #ffb3b3;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n\n/* New v1.2.3 toolbar */\n#fairy-post-v2-toolbar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 38px;\n	padding: 2px 4px;\n	box-sizing: border-box;\n	background: #fff;\n	border: none;\n	color: #111;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	overflow-x: auto;\n	overflow-y: hidden;\n	pointer-events: auto;\n	z-index: 5;\n}\n#fairy-post-v2-toolbar[hidden] {\n	display: none !important;\n}\n#fairy-post-v2-toolbar button {\n	display: inline-flex;\n	align-items: center;\n	justify-content: center;\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	border: none;\n	border-radius: 0;\n	background: transparent;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n}\n#fairy-post-v2-toolbar button:hover {\n	background: #eee;\n}\n#fairy-post-v2-toolbar button.is-active {\n	background: #e5e5e5;\n	color: #111;\n}\n#fairy-post-v2-toolbar button svg {\n	width: 30px;\n	height: 30px;\n	stroke: currentColor;\n	stroke-width: 1.7;\n	stroke-linecap: round;\n	stroke-linejoin: round;\n	pointer-events: none;\n}\n\n/* New v1.2.3 white/black theme, applied over the retained panel renderers */\nbody.fairy-post-v2 #fairy-post-panel {\n	background: #fff;\n	border: 1px solid #111;\n	padding: 8px;\n	box-sizing: border-box;\n	color: #111;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);\n}\nbody.fairy-post-v2 #fairy-post-toolbar {\n	background: #fff;\n	border: 1px solid #111;\n	color: #111;\n	box-shadow: none;\n}\nbody.fairy-post-v2 #fairy-post-toolbar button {\n	background: #fff;\n	border: 1px solid #111;\n	border-radius: 0;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-toolbar button:hover {\n	background: #eee;\n}\nbody.fairy-post-v2 #fairy-post-toolbar button[data-action="send"],\nbody.fairy-post-v2 #fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #111;\n	border-color: #111;\n	color: #fff;\n}\nbody.fairy-post-v2 #fairy-post-toolbar button[data-action="send"]:hover,\nbody.fairy-post-v2 #fairy-post-toolbar button[data-menu][aria-expanded="true"]:hover {\n	background: #333;\n}\nbody.fairy-post-v2 #fairy-post-canvas {\n	box-shadow: 0 0 0 1px #111;\n	border-radius: 0;\n}\nbody.fairy-post-v2 #fairy-post-stage {\n	border-radius: 0;\n}\nbody.fairy-post-v2 #fairy-post-resize-handle {\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, #111 53%, #111 100%);\n	border-radius: 0;\n}\nbody.fairy-post-v2 #fairy-post-resize-handle::after {\n	border-color: #fff;\n}\nbody.fairy-post-v2 #fairy-post-text-overlay {\n	border-color: #111;\n	background: rgba(255, 255, 255, 0.15);\n}\nbody.fairy-post-v2 #fairy-post-text-drag,\nbody.fairy-post-v2 #fairy-post-text-rotate {\n	background: #fff;\n	border-color: #111;\n	border-radius: 0;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-size-track {\n	background: #fff;\n	border-color: #111;\n}\nbody.fairy-post-v2 #fairy-post-size-fill {\n	background: #111;\n}\nbody.fairy-post-v2 #fairy-post-size-text {\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-status > span {\n	background: #fff;\n	border-color: #111;\n	color: #a00000;\n}\nbody.fairy-post-v2 #fairy-post-placement-bar {\n	background: #fff;\n	border-color: #111;\n	color: #111;\n	box-shadow: none;\n}\nbody.fairy-post-v2 #fairy-post-placement-bar button {\n	background: #fff;\n	border-color: #111;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-placement-bar button:hover {\n	background: #eee;\n}\nbody.fairy-post-v2 #fairy-post-placement-bar button[data-place-action="confirm"] {\n	background: #111;\n	border-color: #111;\n	color: #fff;\n}\nbody.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu {\n	background: #fff;\n	border-color: #111;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);\n}\nbody.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button {\n	background: #fff;\n	color: #111;\n	border-color: transparent;\n}\nbody.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #eee;\n	border-color: #111;\n}\nbody.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button.is-active,\nbody.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button[aria-pressed="true"] {\n	background: #111;\n	color: #fff;\n	border-color: #111;\n}\nbody.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	background: var(--swatch, #000) !important;\n	border-color: #111;\n}\nbody.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #111;\n	box-shadow: 0 0 0 2px #111;\n}\nbody.fairy-post-v2 #fairy-post-toolbar .fairy-post-image-url input {\n	background: #fff;\n	border-color: #111;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-file-panel,\nbody.fairy-post-v2 #fairy-post-voice-panel,\nbody.fairy-post-v2 #fairy-post-redpacket-panel {\n	background: #fff;\n	border-color: #111;\n	border-radius: 0;\n	color: #111;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);\n}\nbody.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-header,\nbody.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-header,\nbody.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-header {\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-close,\nbody.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-close,\nbody.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-close {\n	background: #fff;\n	border-color: #111;\n	border-radius: 0;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-preview,\nbody.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-preview {\n	background: #fff;\n	border-color: #111;\n	border-radius: 0;\n}\nbody.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-name {\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-meta,\nbody.fairy-post-v2 #fairy-post-voice-panel #fairy-post-voice-time,\nbody.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-available {\n	color: #444;\n}\nbody.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-actions button,\nbody.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-actions button {\n	background: #fff;\n	border-color: #111;\n	border-radius: 0;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-actions button:hover,\nbody.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #eee;\n}\nbody.fairy-post-v2 #fairy-post-file-panel #fairy-post-file-send,\nbody.fairy-post-v2 #fairy-post-voice-panel #fairy-post-voice-send,\nbody.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-send {\n	background: #111;\n	border-color: #111;\n	color: #fff;\n}\nbody.fairy-post-v2 #fairy-post-file-panel #fairy-post-file-send:hover,\nbody.fairy-post-v2 #fairy-post-voice-panel #fairy-post-voice-send:hover,\nbody.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {\n	background: #333;\n}\nbody.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-field {\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-field input {\n	background: #fff;\n	border-color: #111;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-box {\n	background: #fff;\n	border-color: #111;\n	border-radius: 0;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-title,\nbody.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-message {\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-actions button {\n	background: #fff;\n	border-color: #111;\n	border-radius: 0;\n	color: #111;\n}\nbody.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #eee;\n}\nbody.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #111;\n	border-color: #111;\n	color: #fff;\n}\n';
+  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-redpacket-launcher,\n#fairy-post-gift-launcher,\n#fairy-post-received-gift-launcher,\n#fairy-post-ui-switch-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-redpacket-launcher:hover,\n#fairy-post-gift-launcher:hover,\n#fairy-post-received-gift-launcher:hover,\n#fairy-post-ui-switch-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-redpacket-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-redpacket-launcher svg,\n#fairy-post-gift-launcher svg,\n#fairy-post-received-gift-launcher svg,\n#fairy-post-ui-switch-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-redpacket-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 360px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #8a3434;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-redpacket-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #ffd9d9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #6b3a3a;\n	border-radius: 4px;\n	background: #3a2a2a;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 7px;\n	font-size: 12px;\n	color: #ddd;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field label {\n	flex: 0 0 68px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid #5a4242;\n	border-radius: 4px;\n	background: #222229;\n	color: #fff;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-available {\n	margin-top: 8px;\n	font-size: 11px;\n	color: #b9b9b9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send {\n	margin-left: auto;\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {\n	background: #c94646;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status[hidden] {\n	display: none !important;\n}\n.fairy-post-redpacket-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-redpacket-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: linear-gradient(145deg, #b93434, #7f1f1f);\n	color: #ffd9a0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 17px;\n	font-weight: bold;\n	box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.35);\n}\n.fairy-post-redpacket-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-redpacket-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #ffd9a0;\n}\n.fairy-post-redpacket-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-redpacket-claim {\n	flex: 0 0 auto;\n	height: 28px;\n	padding: 0 11px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n.fairy-post-redpacket-claim:hover:not(:disabled) {\n	background: #c94646;\n}\n.fairy-post-redpacket-claim:disabled {\n	opacity: 0.6;\n	cursor: default;\n}\n.fairy-post-redpacket-note {\n	margin-top: 4px;\n	font-size: 0.82em;\n	color: #ffb3b3;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n\n/* New v1.2.3 toolbar */\n#fairy-post-v2-toolbar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 38px;\n	padding: 2px 4px;\n	box-sizing: border-box;\n	background: #fff;\n	border: none;\n	color: #111;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	overflow-x: auto;\n	overflow-y: hidden;\n	pointer-events: auto;\n	z-index: 5;\n}\n#fairy-post-v2-toolbar[hidden] {\n	display: none !important;\n}\n#fairy-post-v2-toolbar button {\n	display: inline-flex;\n	align-items: center;\n	justify-content: center;\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	border: none;\n	border-radius: 0;\n	background: transparent;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n}\n#fairy-post-v2-toolbar button:hover {\n	background: #eee;\n}\n#fairy-post-v2-toolbar button.is-active {\n	background: #e5e5e5;\n	color: #111;\n}\n#fairy-post-v2-toolbar button svg {\n	width: 30px;\n	height: 30px;\n	stroke: currentColor;\n	stroke-width: 1.7;\n	stroke-linecap: round;\n	stroke-linejoin: round;\n	pointer-events: none;\n}\n\n/* Gift UI */\n#fairy-post-v2-toolbar button {\n	position: relative;\n}\n.fairy-post-gift-badge {\n	position: absolute;\n	top: 0;\n	right: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	min-width: 15px;\n	height: 15px;\n	padding: 0 3px;\n	box-sizing: border-box;\n	border-radius: 8px;\n	background: #d32f2f;\n	color: #fff;\n	font: bold 9px/1 Arial, Helvetica, sans-serif;\n	pointer-events: none;\n	z-index: 2;\n}\n.fairy-post-gift-badge[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-panel,\n#fairy-post-received-gift-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	transform: none;\n	width: 560px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 10px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	gap: 10px;\n	background: #fff;\n	border: 1px solid #111;\n	border-radius: 0;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	overflow-x: hidden;\n	overflow-y: auto;\n}\n#fairy-post-gift-panel[hidden],\n#fairy-post-received-gift-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-received-gift-panel {\n	width: 216px;\n	padding: 8px;\n	gap: 8px;\n}\n.fairy-post-gift-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 14px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-previews {\n	display: flex;\n	gap: 12px;\n	justify-content: center;\n}\n.fairy-post-gift-preview-block {\n	display: flex;\n	flex-direction: column;\n	gap: 5px;\n	align-items: center;\n}\n.fairy-post-gift-preview-title {\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-preview {\n	width: 170px;\n	height: 122px;\n	padding: 6px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	justify-content: center;\n	gap: 4px;\n	background: #fff;\n	border: 1px solid #111;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon {\n	width: 76px;\n	height: 76px;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: #fff;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-preview-icon img {\n	width: 76px;\n	height: 76px;\n	object-fit: contain;\n}\n.fairy-post-gift-preview-icon canvas {\n	position: static;\n	top: auto;\n	bottom: auto;\n	left: auto;\n	right: auto;\n	margin: 0;\n}\n.fairy-post-gift-preview-icon.is-empty {\n	font-size: 11px;\n	color: #888;\n	background: transparent;\n	border: 0;\n	text-align: center;\n	white-space: nowrap;\n}\n.fairy-post-gift-target-icon svg {\n	width: 54px;\n	height: 54px;\n}\n.fairy-post-gift-preview-name {\n	width: 100%;\n	text-align: center;\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-buttons {\n	display: flex;\n	gap: 8px;\n	justify-content: center;\n}\n.fairy-post-gift-buttons button,\n.fairy-post-gift-send {\n	height: 30px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-buttons button:hover {\n	background: #eee;\n}\n.fairy-post-gift-send {\n	align-self: flex-end;\n	background: #111;\n	color: #fff;\n	font-weight: bold;\n}\n.fairy-post-gift-send:hover {\n	background: #333;\n}\n.fairy-post-gift-status {\n	min-height: 15px;\n	font-size: 11px;\n	color: #555;\n	text-align: center;\n}\n.fairy-post-gift-status.is-error {\n	color: #a00000;\n}\n.fairy-post-gift-status[hidden] {\n	display: none !important;\n}\n\n.fairy-post-received-gift-list {\n	display: flex;\n	flex-direction: column;\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n}\n.fairy-post-received-gift-row {\n	display: flex;\n	align-items: center;\n	gap: 2px;\n	padding: 0;\n	border: 0;\n	background: transparent;\n}\n.fairy-post-received-gift-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 86px;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon img {\n	width: 52px;\n	height: 52px;\n}\n.fairy-post-received-gift-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-received-gift-sender {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-received-gift-kind {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-received-gift-actions {\n	display: flex;\n	flex-direction: column;\n	flex: 0 0 auto;\n	gap: 4px;\n}\n.fairy-post-received-gift-actions button {\n	width: 48px;\n	min-width: 0;\n	padding: 0 2px 0 4px;\n	height: 28px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #111;\n	color: #fff;\n}\n.fairy-post-received-gift-actions button:hover {\n	background: #eee;\n	color: #111;\n}\n.fairy-post-received-gift-empty {\n	padding: 24px 0;\n	text-align: center;\n	font-size: 12px;\n	color: #666;\n}\n.fairy-post-received-gift-empty[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-picker {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 620px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	z-index: 100020;\n	pointer-events: none;\n}\n#fairy-post-gift-picker[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-picker-sheet {\n	position: relative;\n	width: 100%;\n	max-height: 100%;\n	display: flex;\n	flex-direction: column;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);\n	transform: translateY(18px);\n	opacity: 0;\n	transition: transform 0.16s ease, opacity 0.16s ease;\n	pointer-events: auto;\n}\n#fairy-post-gift-picker.is-open .fairy-post-gift-picker-sheet {\n	transform: translateY(0);\n	opacity: 1;\n}\n#fairy-post-gift-picker.is-grid .fairy-post-gift-picker-sheet {\n	height: 100%;\n}\n#fairy-post-gift-picker.is-character {\n	width: calc(11em + 32px);\n	font-size: 12px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row {\n	padding: 6px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-label {\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-detail {\n	display: block;\n	margin-top: 2px;\n	font-size: 10px;\n	color: #888;\n}\n.fairy-post-gift-picker-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	padding: 8px 10px;\n	border-bottom: 1px solid #111;\n	font-size: 13px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-picker-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-picker-list {\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n	padding: 6px;\n}\n.fairy-post-gift-picker-list.is-grid {\n	display: grid;\n	grid-template-columns: repeat(4, minmax(0, 1fr));\n	gap: 8px;\n	align-content: start;\n}\n.fairy-post-gift-picker-list.is-grid .fairy-post-gift-picker-empty {\n	grid-column: 1 / -1;\n}\n.fairy-post-gift-picker-cell {\n	min-width: 0;\n	padding: 0;\n	border: 0;\n	background: transparent;\n	cursor: pointer;\n}\n.fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	border-color: #555;\n	background: #f4f4f4;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview {\n	width: 100%;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 100%;\n	height: 122px;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 64px;\n	height: 64px;\n}\n.fairy-post-gift-picker-row {\n	width: 100%;\n	display: flex;\n	align-items: center;\n	gap: 10px;\n	padding: 6px;\n	border: 1px solid transparent;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	text-align: left;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-picker-row:hover {\n	border-color: #111;\n	background: #f2f2f2;\n}\n.fairy-post-gift-picker-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 82px;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 48px;\n	height: 48px;\n}\n.fairy-post-gift-picker-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-gift-picker-label {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-picker-detail {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-gift-picker-empty {\n	padding: 28px 0;\n	text-align: center;\n	color: #666;\n	font-size: 12px;\n}\n\n#fairy-post-gift-confirm {\n	position: fixed;\n	inset: 0;\n	z-index: 100030;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.35);\n}\n#fairy-post-gift-confirm[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-confirm-box {\n	width: 360px;\n	max-width: calc(100vw - 24px);\n	padding: 14px;\n	box-sizing: border-box;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font: 12px/1.4 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-title {\n	font-size: 14px;\n	font-weight: bold;\n	margin-bottom: 8px;\n}\n.fairy-post-gift-confirm-message {\n	color: #333;\n}\n.fairy-post-gift-confirm-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 14px;\n}\n.fairy-post-gift-confirm-actions button {\n	height: 28px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #111;\n	color: #fff;\n}\n\n/* Floating UI gift theme, matching the v1.2.2 floating panels */\n#fairy-post-gift-panel.fairy-post-gift-floating,\n#fairy-post-received-gift-panel.fairy-post-gift-floating {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-header {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview {\n	background: #222229;\n	border-color: #444;\n	border-radius: 5px;\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon {\n	background: transparent;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon.is-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-name {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button:hover {\n	background: #4a4a58;\n}\n.fairy-post-gift-floating .fairy-post-gift-send {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	border-radius: 4px;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-send:hover {\n	background: #4f7df5;\n}\n.fairy-post-gift-floating .fairy-post-gift-status {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-status.is-error {\n	color: #ffb3b3;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-row {\n	background: transparent;\n	border-color: transparent;\n	border-radius: 0;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-sender {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-kind,\n.fairy-post-gift-floating .fairy-post-received-gift-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button:hover {\n	background: #4a4a58;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept]:hover {\n	background: #4f7df5;\n}\n\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-sheet {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px 8px 0 0;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header {\n	border-bottom-color: #555;\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row {\n	background: #2b2b34;\n	color: #ddd;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row:hover {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-label {\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-detail,\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-empty {\n	color: #aaa;\n}\n\n#fairy-post-gift-confirm.fairy-post-gift-floating .fairy-post-gift-confirm-box {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-message {\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n';
 
   // src/ui/media.js
   function registerMediaEntry(entry) {
@@ -699,6 +729,986 @@
     });
   }
 
+  // src/gift/gift.js
+  var GIFT_CLOSE_SELECTOR = "[data-gift-close]";
+  var GIFT_ACTION_SELECTOR = "[data-gift-action]";
+  var GIFT_REJECT_SELECTOR = "[data-gift-reject]";
+  var GIFT_ACCEPT_SELECTOR = "[data-gift-accept]";
+  var GIFT_ROW_ATTR = "data-gift-id";
+  var giftPanelCloseOthers = null;
+  function setGiftPanelCloseOthers(callback) {
+    giftPanelCloseOthers = typeof callback === "function" ? callback : null;
+  }
+  function closeOtherPanelsForGift() {
+    try {
+      giftPanelCloseOthers?.();
+    } catch {
+    }
+  }
+  function selfMemberNumber() {
+    return Number(window.Player?.MemberNumber) || 0;
+  }
+  function makeGiftId() {
+    return `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+  function cloneJson(value) {
+    try {
+      return JSON.parse(JSON.stringify(value));
+    } catch {
+      return null;
+    }
+  }
+  function giftIcon(kind) {
+    if (kind === "received") {
+      return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M4 12h16v8H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+	<path d="M3 8.5h18V12H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+	<path d="M8 8.5 6 4.5h5l1.5 4M16 8.5l2-4h-5L12 8.5M12 8.5V20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+    }
+    return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M4 9h16v11H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+	<path d="M3 5.5h18V9H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+	<path d="M12 5.5V20M8.5 5.5 7 2.5h5l1 3M15.5 5.5l1.5-3h-5l-1 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+  }
+  function badgeMarkup(id) {
+    return `<span class="fairy-post-gift-badge" id="${id}" hidden>0</span>`;
+  }
+  function createGiftLauncher(kind) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = kind === "received" ? RECEIVED_GIFT_LAUNCHER_ID : GIFT_LAUNCHER_ID;
+    button.title = kind === "received" ? "\u63A5\u6536\u793C\u7269" : "\u8D60\u9001\u793C\u7269";
+    button.setAttribute("aria-label", button.title);
+    button.innerHTML = kind === "received" ? `${giftIcon("received")}${badgeMarkup(GIFT_BADGE_FLOATING_ID)}` : giftIcon("send");
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeGiftPicker(false);
+      closeGiftConfirm();
+      if (kind === "received") toggleReceivedGiftPanel();
+      else toggleGiftPanel();
+    });
+    return button;
+  }
+  function updateGiftBadge() {
+    const count = state.receivedGifts.length;
+    for (const id of [GIFT_BADGE_ID, GIFT_BADGE_FLOATING_ID]) {
+      const badge = document.getElementById(id);
+      if (!badge) continue;
+      badge.textContent = String(count);
+      badge.hidden = count <= 0;
+    }
+  }
+  function ensureGiftPanel() {
+    if (state.giftPanel) return state.giftPanel;
+    const panel = document.createElement("div");
+    panel.id = GIFT_PANEL_ID;
+    panel.className = "fairy-post-gift-panel";
+    panel.hidden = true;
+    panel.innerHTML = `
+<div class="fairy-post-gift-header">
+	<span>\u8D60\u9001\u793C\u7269</span>
+	<button type="button" data-gift-close title="\u5173\u95ED">\xD7</button>
+</div>
+<div class="fairy-post-gift-previews">
+	<div class="fairy-post-gift-preview-block">
+		<div class="fairy-post-gift-preview-title">\u8D60\u9001\u5BF9\u8C61</div>
+		<div data-gift-target-preview></div>
+	</div>
+	<div class="fairy-post-gift-preview-block">
+		<div class="fairy-post-gift-preview-title">\u8D60\u9001\u7269\u54C1</div>
+		<div data-gift-item-preview></div>
+	</div>
+</div>
+<div class="fairy-post-gift-buttons">
+	<button type="button" data-gift-action="target">\u9009\u62E9\u89D2\u8272</button>
+	<button type="button" data-gift-action="outfit">\u8863\u67DC\u5957\u88C5</button>
+	<button type="button" data-gift-action="craft">\u5236\u4F5C\u7269\u54C1</button>
+</div>
+<div class="fairy-post-gift-status" data-gift-status hidden></div>
+<button type="button" class="fairy-post-gift-send" data-gift-action="send">\u53D1\u9001</button>`;
+    panel.addEventListener("click", onGiftPanelClick);
+    document.body.appendChild(panel);
+    state.giftPanel = panel;
+    return panel;
+  }
+  function ensureReceivedPanel() {
+    if (state.receivedGiftPanel) return state.receivedGiftPanel;
+    const panel = document.createElement("div");
+    panel.id = RECEIVED_GIFT_PANEL_ID;
+    panel.className = "fairy-post-received-gift-panel";
+    panel.hidden = true;
+    panel.innerHTML = `
+<div class="fairy-post-gift-header">
+	<span>\u63A5\u6536\u793C\u7269</span>
+	<button type="button" data-gift-close title="\u5173\u95ED">\xD7</button>
+</div>
+<div class="fairy-post-gift-status" data-received-gift-status hidden></div>
+<div class="fairy-post-received-gift-list" data-received-gift-list></div>
+<div class="fairy-post-received-gift-empty" data-received-gift-empty>\u6682\u65E0\u793C\u7269</div>`;
+    panel.addEventListener("click", onReceivedPanelClick);
+    document.body.appendChild(panel);
+    state.receivedGiftPanel = panel;
+    return panel;
+  }
+  function ensurePicker() {
+    if (state.giftPicker) return state.giftPicker;
+    const picker = document.createElement("div");
+    picker.id = GIFT_PICKER_ID;
+    picker.className = "fairy-post-gift-picker";
+    picker.hidden = true;
+    picker.innerHTML = `
+<div class="fairy-post-gift-picker-sheet">
+	<div class="fairy-post-gift-picker-header">
+		<span data-gift-picker-title></span>
+		<button type="button" data-gift-picker-close title="\u5173\u95ED">\xD7</button>
+	</div>
+	<div class="fairy-post-gift-picker-list" data-gift-picker-list></div>
+</div>`;
+    picker.addEventListener("click", onPickerClick);
+    document.body.appendChild(picker);
+    state.giftPicker = picker;
+    return picker;
+  }
+  function ensureConfirm() {
+    if (state.giftConfirm) return state.giftConfirm;
+    const modal = document.createElement("div");
+    modal.id = GIFT_CONFIRM_ID;
+    modal.className = "fairy-post-gift-confirm";
+    modal.hidden = true;
+    modal.innerHTML = `
+<div class="fairy-post-gift-confirm-box">
+	<div class="fairy-post-gift-confirm-title">\u8986\u76D6\u786E\u8BA4</div>
+	<div class="fairy-post-gift-confirm-message" data-gift-confirm-message></div>
+	<div class="fairy-post-gift-confirm-actions">
+		<button type="button" data-gift-confirm-cancel>\u53D6\u6D88</button>
+		<button type="button" data-gift-confirm-ok>\u8986\u76D6</button>
+	</div>
+</div>`;
+    modal.addEventListener("click", onConfirmClick);
+    document.body.appendChild(modal);
+    state.giftConfirm = modal;
+    return modal;
+  }
+  function applyGiftTheme(element) {
+    if (element) element.classList.add("fairy-post-gift-floating");
+  }
+  function getGiftAnchor(kind) {
+    if (state.uiMode === "embedded") {
+      return document.querySelector(`[data-v2-gift="${kind}"]`);
+    }
+    return document.getElementById(kind === "received" ? RECEIVED_GIFT_LAUNCHER_ID : GIFT_LAUNCHER_ID);
+  }
+  function positionGiftPanel(panel, kind) {
+    if (!panel || panel.hidden) return;
+    const button = getGiftAnchor(kind);
+    if (!button) {
+      panel.style.left = "8px";
+      panel.style.top = "auto";
+      panel.style.bottom = "150px";
+      panel.style.transform = "none";
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const panelWidth = panel.offsetWidth || 560;
+    const left = Math.max(8, Math.min(rect.left - panelWidth / 3, window.innerWidth - panelWidth - 8));
+    const bottom = Math.max(8, window.innerHeight - rect.top + 8);
+    panel.style.left = `${left}px`;
+    panel.style.top = "auto";
+    panel.style.bottom = `${bottom}px`;
+    panel.style.transform = "none";
+    const maxHeight = Math.max(180, rect.top - 16);
+    panel.style.maxHeight = `${kind === "received" ? Math.min(420, maxHeight) : maxHeight}px`;
+  }
+  function positionGiftPicker() {
+    const picker = state.giftPicker;
+    if (!picker || picker.hidden) return;
+    const button = getGiftAnchor(state.giftPickerAnchor || "send");
+    if (!button) {
+      picker.style.left = "8px";
+      picker.style.top = "auto";
+      picker.style.bottom = "150px";
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const pickerWidth = picker.offsetWidth || 620;
+    const left = Math.max(8, Math.min(rect.left - pickerWidth / 3, window.innerWidth - pickerWidth - 8));
+    const toolbar = document.getElementById("fairy-post-v2-toolbar");
+    const toolbarTop = state.uiMode === "embedded" && toolbar ? toolbar.getBoundingClientRect().top : rect.top;
+    const bottom = Math.max(0, window.innerHeight - toolbarTop);
+    const available = Math.max(180, toolbarTop - 8);
+    picker.style.left = `${left}px`;
+    picker.style.top = "auto";
+    picker.style.bottom = `${bottom}px`;
+    if (state.giftPickerLayout === "grid") {
+      const height = Math.min(420, available);
+      picker.style.height = `${height}px`;
+      picker.style.maxHeight = `${height}px`;
+    } else {
+      picker.style.height = "auto";
+      const cap = state.giftPickerLayout === "character" ? 320 : 360;
+      picker.style.maxHeight = `${Math.min(cap, available)}px`;
+    }
+  }
+  function positionGiftPanels() {
+    positionGiftPanel(state.giftPanel, "send");
+    positionGiftPanel(state.receivedGiftPanel, "received");
+    positionGiftPicker();
+  }
+  function openGiftPanel() {
+    closeOtherPanelsForGift();
+    closeReceivedGiftPanel();
+    closeGiftPicker(false);
+    closeGiftConfirm();
+    const panel = ensureGiftPanel();
+    applyGiftTheme(panel);
+    panel.hidden = false;
+    state.giftDraft.status = "";
+    renderGiftPanel();
+    setGiftStatus("");
+    positionGiftPanel(panel, "send");
+    requestAnimationFrame(() => positionGiftPanel(panel, "send"));
+  }
+  function closeGiftPanel() {
+    if (state.giftPanel) state.giftPanel.hidden = true;
+  }
+  function toggleGiftPanel() {
+    if (state.giftPanel && !state.giftPanel.hidden) closeGiftPanel();
+    else openGiftPanel();
+  }
+  function openReceivedGiftPanel() {
+    closeOtherPanelsForGift();
+    closeGiftPanel();
+    closeGiftPicker(false);
+    closeGiftConfirm();
+    const panel = ensureReceivedPanel();
+    applyGiftTheme(panel);
+    panel.hidden = false;
+    renderReceivedPanel();
+    setGiftStatus("");
+    positionGiftPanel(panel, "received");
+    requestAnimationFrame(() => positionGiftPanel(panel, "received"));
+  }
+  function closeReceivedGiftPanel() {
+    if (state.receivedGiftPanel) state.receivedGiftPanel.hidden = true;
+  }
+  function toggleReceivedGiftPanel() {
+    if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) closeReceivedGiftPanel();
+    else openReceivedGiftPanel();
+  }
+  function closeGiftPicker(restoreGiftPanel = true) {
+    const shouldRestore = restoreGiftPanel && state.giftPanelHiddenByPicker;
+    if (state.giftPicker) {
+      state.giftPicker.hidden = true;
+      state.giftPicker.classList.remove("is-open");
+    }
+    state.giftPickerContext = null;
+    state.giftPanelHiddenByPicker = false;
+    if (shouldRestore && state.giftPanel) {
+      state.giftPanel.hidden = false;
+      renderGiftPanel();
+      positionGiftPanel(state.giftPanel, "send");
+    }
+  }
+  function closeGiftConfirm() {
+    if (state.giftConfirm) state.giftConfirm.hidden = true;
+    state.giftConfirmContext = null;
+  }
+  function closeGiftUi() {
+    closeGiftPanel();
+    closeReceivedGiftPanel();
+    closeGiftPicker(false);
+    closeGiftConfirm();
+  }
+  function isGiftUiTarget(target) {
+    return Boolean(
+      state.giftPanel?.contains(target) || state.receivedGiftPanel?.contains(target) || state.giftPicker?.contains(target) || state.giftConfirm?.contains(target)
+    );
+  }
+  function setGiftStatus(message, error = false) {
+    state.giftDraft.status = message;
+    const element = state.giftPanel?.querySelector("[data-gift-status]");
+    if (element) {
+      element.textContent = message || "";
+      element.hidden = !message;
+      element.classList.toggle("is-error", Boolean(error));
+    }
+    const received = state.receivedGiftPanel?.querySelector("[data-received-gift-status]");
+    if (received) {
+      received.textContent = message || "";
+      received.hidden = !message;
+      received.classList.toggle("is-error", Boolean(error));
+    }
+  }
+  function renderGiftPanel() {
+    const panel = state.giftPanel;
+    if (!panel) return;
+    renderTargetPreview(panel.querySelector("[data-gift-target-preview]"), state.giftDraft.target);
+    renderItemPreview(panel.querySelector("[data-gift-item-preview]"), state.giftDraft.item);
+  }
+  function renderTargetPreview(container, character) {
+    if (!container) return;
+    container.replaceChildren();
+    const card = document.createElement("div");
+    card.className = "fairy-post-gift-preview";
+    const icon = document.createElement("div");
+    icon.className = "fairy-post-gift-preview-icon fairy-post-gift-target-icon";
+    icon.innerHTML = `<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true">
+		<circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/>
+		<path d="M4.5 20c.8-4 3.3-6 7.5-6s6.7 2 7.5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+	</svg>`;
+    const name = document.createElement("div");
+    name.className = "fairy-post-gift-preview-name";
+    name.textContent = character ? getNickname(character) : "\u672A\u9009\u62E9";
+    card.append(icon, name);
+    container.appendChild(card);
+  }
+  function renderItemPreview(container, item) {
+    if (!container) return;
+    container.replaceChildren();
+    const card = document.createElement("div");
+    card.className = "fairy-post-gift-preview";
+    const icon = document.createElement("div");
+    icon.className = "fairy-post-gift-preview-icon";
+    const name = document.createElement("div");
+    name.className = "fairy-post-gift-preview-name";
+    if (!item) {
+      showGiftNoPreview(icon);
+      name.textContent = "\u672A\u9009\u62E9";
+    } else if (item.kind === "none") {
+      showGiftNoPreview(icon);
+      name.textContent = item.name || "";
+    } else {
+      name.textContent = item.name || (item.kind === "outfit" ? "\u672A\u547D\u540D\u5957\u88C5" : "\u672A\u547D\u540D\u7269\u54C1");
+      if (item.kind === "outfit") {
+        const canvas = document.createElement("canvas");
+        canvas.className = "fairy-post-gift-outfit-canvas";
+        icon.appendChild(canvas);
+        drawOutfitPreview(canvas, item.data);
+      } else {
+        const img = document.createElement("img");
+        img.className = "fairy-post-gift-item-image";
+        img.alt = "";
+        const paths = getCraftPreviewPaths(item.data);
+        let pathIndex = 0;
+        const tryNext = () => {
+          if (pathIndex >= paths.length) {
+            showGiftNoPreview(icon);
+            return;
+          }
+          img.src = paths[pathIndex++];
+        };
+        img.addEventListener("error", tryNext);
+        tryNext();
+        icon.appendChild(img);
+      }
+    }
+    card.append(icon, name);
+    container.appendChild(card);
+  }
+  function showGiftNoPreview(icon) {
+    icon.replaceChildren();
+    icon.classList.add("is-empty");
+    icon.textContent = "\u6682\u65E0\u9884\u89C8";
+  }
+  function previewPathsForAsset(asset, fallbackGroup, fallbackName) {
+    const paths = [];
+    if (!asset) {
+      paths.push(`Assets/Female3DCG/${fallbackGroup}/Preview/${fallbackName}.png`);
+      return paths;
+    }
+    let base = "";
+    try {
+      base = typeof window.AssetGetPreviewPath === "function" ? window.AssetGetPreviewPath(asset) : `Assets/Female3DCG/${asset.DynamicGroupName || fallbackGroup}/Preview`;
+    } catch {
+      base = `Assets/Female3DCG/${asset.DynamicGroupName || fallbackGroup}/Preview`;
+    }
+    let dynamic = "";
+    try {
+      dynamic = typeof asset.DynamicPreviewImage === "function" ? asset.DynamicPreviewImage(window.Player) || "" : "";
+    } catch {
+    }
+    if (dynamic) paths.push(`${base}/${asset.Name}${dynamic}.png`);
+    paths.push(`${base}/${asset.Name}.png`);
+    return [...new Set(paths)];
+  }
+  var assetByNameCache = null;
+  var assetByNameSignature = "";
+  function findAssetByName(name) {
+    try {
+      const groups = window.AssetGroup || [];
+      const assetMapSize = window.AssetMap?.size || 0;
+      const signature = `${groups.length}:${groups.reduce((sum, group) => sum + (group?.Asset?.length || 0), 0)}:${assetMapSize}`;
+      if (!assetByNameCache || signature !== assetByNameSignature) {
+        assetByNameCache = /* @__PURE__ */ new Map();
+        assetByNameSignature = signature;
+        for (const group of groups) {
+          for (const asset of group.Asset || []) {
+            if (asset?.Name && !assetByNameCache.has(asset.Name)) {
+              assetByNameCache.set(asset.Name, asset);
+            }
+          }
+        }
+        if (window.AssetMap) {
+          for (const asset of window.AssetMap.values()) {
+            if (asset?.Name && !assetByNameCache.has(asset.Name)) {
+              assetByNameCache.set(asset.Name, asset);
+            }
+          }
+        }
+      }
+      return assetByNameCache.get(name) || null;
+    } catch {
+    }
+    return null;
+  }
+  function getCraftPreviewPaths(craft) {
+    const name = String(craft?.Item || "");
+    const asset = findAssetByName(name);
+    return previewPathsForAsset(asset, "ItemMisc", name || "Unknown");
+  }
+  function loadImage(src) {
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => resolve(null);
+      image.src = src;
+    });
+  }
+  async function loadImageFromCandidates(paths) {
+    for (const path of paths) {
+      const image = await loadImage(path);
+      if (image) return image;
+    }
+    return null;
+  }
+  async function drawOutfitPreview(canvas, outfit) {
+    const width = 144;
+    const height = 144;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      const icon = canvas.closest(".fairy-post-gift-preview-icon");
+      canvas.remove();
+      if (icon) showGiftNoPreview(icon);
+      return;
+    }
+    ctx.clearRect(0, 0, width, height);
+    const cloth = Array.isArray(outfit) ? outfit.filter((entry) => entry && entry.Name && String(entry.Group || "").startsWith("Cloth")) : [];
+    const sources = cloth.slice(0, 2).map((entry) => {
+      const asset = window.AssetGet?.("Female3DCG", "Cloth", entry.Name) || findAssetByName(entry.Name);
+      return previewPathsForAsset(asset, "Cloth", entry.Name);
+    });
+    const images = (await Promise.all(sources.map(loadImageFromCandidates))).filter(Boolean);
+    if (!images.length) {
+      const icon = canvas.closest(".fairy-post-gift-preview-icon");
+      canvas.remove();
+      if (icon) showGiftNoPreview(icon);
+      return;
+    }
+    const columns = images.length;
+    const cell = images.length === 1 ? 126 : Math.floor((144 - 12 - (columns - 1) * 4) / columns);
+    const gap = 4;
+    const rows = Math.ceil(images.length / columns);
+    const totalWidth = columns * cell + (columns - 1) * gap;
+    const totalHeight = rows * cell + (rows - 1) * gap;
+    const startX = (width - totalWidth) / 2;
+    const startY = (height - totalHeight) / 2;
+    for (let i = 0; i < images.length; i++) {
+      const image = images[i];
+      const x = startX + i % columns * (cell + gap);
+      const y = startY + Math.floor(i / columns) * (cell + gap);
+      const ratio = Math.min(cell / image.width, cell / image.height);
+      const drawW = image.width * ratio;
+      const drawH = image.height * ratio;
+      ctx.drawImage(image, x + (cell - drawW) / 2, y + (cell - drawH) / 2, drawW, drawH);
+    }
+  }
+  function pluginCharacters() {
+    const list = Array.isArray(window.ChatRoomCharacter) ? window.ChatRoomCharacter : [];
+    const self = selfMemberNumber();
+    return list.filter((character) => {
+      const member = Number(character?.MemberNumber) || 0;
+      return member && member !== self && state.presence.has(member);
+    });
+  }
+  function onGiftPanelClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest(GIFT_CLOSE_SELECTOR)) {
+      closeGiftPanel();
+      return;
+    }
+    const action = target.closest(GIFT_ACTION_SELECTOR);
+    if (!action) return;
+    const value = action.getAttribute("data-gift-action");
+    if (value === "target") openTargetPicker();
+    else if (value === "outfit") openOutfitPicker("send");
+    else if (value === "craft") openCraftPicker("send");
+    else if (value === "send") sendGift();
+  }
+  function openTargetPicker() {
+    const characters = pluginCharacters();
+    const items = characters.map((character) => {
+      const name = getNickname(character);
+      return {
+        key: String(character.MemberNumber),
+        label: name,
+        detail: `#${character.MemberNumber}`,
+        onSelect: () => {
+          state.giftDraft.target = character;
+          closeGiftPicker();
+          renderGiftPanel();
+          setGiftStatus("");
+        }
+      };
+    });
+    openPicker("\u9009\u62E9\u89D2\u8272", items, "\u6682\u65E0\u53EF\u9009\u62E9\u7684\u63D2\u4EF6\u89D2\u8272", "character", "send");
+  }
+  function openOutfitPicker(mode, gift = null) {
+    if (mode === "send") {
+      const wardrobe2 = Array.isArray(window.Player?.Wardrobe) ? window.Player.Wardrobe : [];
+      const names2 = Array.isArray(window.Player?.WardrobeCharacterNames) ? window.Player.WardrobeCharacterNames : [];
+      const items2 = [];
+      for (let slot = 0; slot < wardrobe2.length; slot++) {
+        const outfit = wardrobe2[slot];
+        if (!outfit) continue;
+        const name = names2[slot] || `\u5957\u88C5 ${slot + 1}`;
+        const displayName = `${slot + 1}.${name}`;
+        items2.push({
+          key: String(slot),
+          label: displayName,
+          detail: `\u8863\u67DC\u4F4D\u7F6E ${slot + 1}`,
+          preview: { kind: "outfit", data: outfit, name: displayName },
+          onSelect: () => {
+            state.giftDraft.item = {
+              kind: "outfit",
+              data: cloneJson(outfit),
+              name
+            };
+            closeGiftPicker();
+            renderGiftPanel();
+            setGiftStatus("");
+          }
+        });
+      }
+      openPicker("\u9009\u62E9\u8863\u67DC\u5957\u88C5", items2, "\u8863\u67DC\u4E2D\u6CA1\u6709\u5957\u88C5", "grid", "send");
+      return;
+    }
+    const wardrobe = Array.isArray(window.Player?.Wardrobe) ? window.Player.Wardrobe : [];
+    const names = Array.isArray(window.Player?.WardrobeCharacterNames) ? window.Player.WardrobeCharacterNames : [];
+    const size = Math.max(24, wardrobe.length);
+    const items = [];
+    for (let slot = 0; slot < size; slot++) {
+      const occupied = Boolean(wardrobe[slot]);
+      const name = names[slot] || "";
+      const displayName = occupied ? `${slot + 1}.${name || "\u5957\u88C5"}` : `${slot + 1}.\u7A7A\u4F4D\u7F6E`;
+      items.push({
+        key: String(slot),
+        label: displayName,
+        detail: occupied ? name || "\u5DF2\u6709\u5957\u88C5" : "\u7A7A\u4F4D\u7F6E",
+        preview: occupied ? { kind: "outfit", data: wardrobe[slot], name: displayName } : { kind: "none", name: displayName },
+        onSelect: () => {
+          closeGiftPicker();
+          acceptGiftAt(gift, "outfit", slot, occupied, name || `\u5957\u88C5 ${slot + 1}`);
+        }
+      });
+    }
+    openPicker("\u9009\u62E9\u653E\u5165\u7684\u8863\u67DC\u4F4D\u7F6E", items, "\u6CA1\u6709\u53EF\u7528\u7684\u8863\u67DC\u4F4D\u7F6E", "grid", "received");
+  }
+  function openCraftPicker(mode, gift = null) {
+    const crafting = Array.isArray(window.Player?.Crafting) ? window.Player.Crafting : [];
+    if (mode === "send") {
+      const items2 = [];
+      for (let slot = 0; slot < crafting.length; slot++) {
+        const craft = crafting[slot];
+        if (!craft) continue;
+        const name = craft.Name || craft.Item || `\u5236\u4F5C\u7269\u54C1 ${slot + 1}`;
+        const displayName = `${slot + 1}.${name}`;
+        items2.push({
+          key: String(slot),
+          label: displayName,
+          detail: `\u5236\u4F5C\u680F\u4F4D\u7F6E ${slot + 1}`,
+          preview: { kind: "craft", data: craft, name: displayName },
+          onSelect: () => {
+            state.giftDraft.item = {
+              kind: "craft",
+              data: cloneJson(craft),
+              name
+            };
+            closeGiftPicker();
+            renderGiftPanel();
+            setGiftStatus("");
+          }
+        });
+      }
+      openPicker("\u9009\u62E9\u5236\u4F5C\u7269\u54C1", items2, "\u5236\u4F5C\u680F\u4E2D\u6CA1\u6709\u7269\u54C1", "grid", "send");
+      return;
+    }
+    const items = [];
+    for (let slot = 0; slot < 200; slot++) {
+      const craft = crafting[slot];
+      const name = craft ? craft.Name || craft.Item || `\u5236\u4F5C\u7269\u54C1 ${slot + 1}` : "";
+      const displayName = craft ? `${slot + 1}.${name}` : `${slot + 1}.\u7A7A\u4F4D\u7F6E`;
+      items.push({
+        key: String(slot),
+        label: displayName,
+        detail: craft ? name : "\u7A7A\u4F4D\u7F6E",
+        preview: craft ? { kind: "craft", data: craft, name: displayName } : { kind: "none", name: displayName },
+        onSelect: () => {
+          closeGiftPicker();
+          acceptGiftAt(gift, "craft", slot, Boolean(craft), name || `\u5236\u4F5C\u7269\u54C1 ${slot + 1}`);
+        }
+      });
+    }
+    openPicker("\u9009\u62E9\u653E\u5165\u7684\u5236\u4F5C\u680F\u4F4D\u7F6E", items, "\u6CA1\u6709\u53EF\u7528\u7684\u5236\u4F5C\u680F\u4F4D\u7F6E", "grid", "received");
+  }
+  function openPicker(title, items, emptyText, layout = "list", anchor = "send") {
+    const picker = ensurePicker();
+    applyGiftTheme(picker);
+    state.giftPickerAnchor = anchor === "received" ? "received" : "send";
+    state.giftPickerLayout = layout;
+    picker.classList.toggle("is-character", layout === "character");
+    picker.classList.toggle("is-grid", layout === "grid");
+    if (state.giftPanel && !state.giftPanel.hidden) {
+      state.giftPanel.hidden = true;
+      state.giftPanelHiddenByPicker = true;
+    }
+    const titleElement = picker.querySelector("[data-gift-picker-title]");
+    const list = picker.querySelector("[data-gift-picker-list]");
+    if (titleElement) titleElement.textContent = title;
+    if (list) {
+      list.classList.toggle("is-grid", layout === "grid");
+      list.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "fairy-post-gift-picker-empty";
+        empty.textContent = emptyText;
+        list.appendChild(empty);
+      } else {
+        for (const item of items) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = layout === "grid" ? "fairy-post-gift-picker-cell" : "fairy-post-gift-picker-row";
+          button.dataset.giftPickerKey = item.key;
+          if (item.preview) {
+            const preview = document.createElement("div");
+            preview.className = "fairy-post-gift-picker-preview";
+            renderItemPreview(preview, item.preview);
+            button.appendChild(preview);
+          }
+          if (layout !== "grid") {
+            const info = document.createElement("div");
+            info.className = "fairy-post-gift-picker-info";
+            const label = document.createElement("div");
+            label.className = "fairy-post-gift-picker-label";
+            label.textContent = item.label;
+            const detail = document.createElement("div");
+            detail.className = "fairy-post-gift-picker-detail";
+            detail.textContent = item.detail || "";
+            info.append(label, detail);
+            button.appendChild(info);
+          }
+          button.addEventListener("click", () => {
+            item.onSelect();
+            closeGiftPicker();
+          });
+          list.appendChild(button);
+        }
+      }
+    }
+    picker.hidden = false;
+    positionGiftPicker();
+    requestAnimationFrame(() => {
+      if (picker.hidden) return;
+      picker.classList.add("is-open");
+      positionGiftPicker();
+    });
+    state.giftPickerContext = { title, items, emptyText };
+  }
+  function onPickerClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest("[data-gift-picker-close]")) closeGiftPicker();
+  }
+  function showConfirm(message, onConfirm) {
+    const modal = ensureConfirm();
+    applyGiftTheme(modal);
+    const messageElement = modal.querySelector("[data-gift-confirm-message]");
+    if (messageElement) messageElement.textContent = message;
+    modal.hidden = false;
+    state.giftConfirmContext = { onConfirm };
+  }
+  function onConfirmClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest("[data-gift-confirm-cancel]")) {
+      closeGiftConfirm();
+      return;
+    }
+    if (target.closest("[data-gift-confirm-ok]")) {
+      const callback = state.giftConfirmContext?.onConfirm;
+      closeGiftConfirm();
+      if (typeof callback === "function") callback();
+    }
+  }
+  function acceptGiftAt(gift, kind, slot, occupied, existingName) {
+    if (!gift || !window.Player) return;
+    const perform = () => {
+      if (kind === "outfit") {
+        if (!Array.isArray(window.Player.Wardrobe)) window.Player.Wardrobe = [];
+        if (!Array.isArray(window.Player.WardrobeCharacterNames)) window.Player.WardrobeCharacterNames = [];
+        if (typeof window.WardrobeFixLength === "function") window.WardrobeFixLength();
+        while (window.Player.Wardrobe.length <= slot) window.Player.Wardrobe.push(null);
+        while (window.Player.WardrobeCharacterNames.length <= slot) window.Player.WardrobeCharacterNames.push("");
+        window.Player.Wardrobe[slot] = cloneJson(gift.data);
+        window.Player.WardrobeCharacterNames[slot] = gift.name || `\u793C\u7269 ${slot + 1}`;
+        try {
+          if (window.ServerAccountUpdate && typeof window.CharacterCompressWardrobe === "function") {
+            window.ServerAccountUpdate.QueueData({
+              Wardrobe: window.CharacterCompressWardrobe(window.Player.Wardrobe),
+              WardrobeCharacterNames: window.Player.WardrobeCharacterNames
+            });
+          }
+        } catch {
+        }
+      } else {
+        if (!Array.isArray(window.Player.Crafting)) window.Player.Crafting = [];
+        while (window.Player.Crafting.length <= slot) window.Player.Crafting.push(null);
+        window.Player.Crafting[slot] = cloneJson(gift.data);
+        try {
+          if (typeof window.CraftingSaveServer === "function") window.CraftingSaveServer();
+        } catch {
+        }
+      }
+      removeReceivedGift(gift.id);
+      renderReceivedPanel();
+      updateGiftBadge();
+      setGiftStatus(kind === "outfit" ? `\u5DF2\u653E\u5165\u8863\u67DC\u4F4D\u7F6E ${slot + 1}` : `\u5DF2\u653E\u5165\u5236\u4F5C\u680F\u4F4D\u7F6E ${slot + 1}`);
+    };
+    if (occupied) {
+      showConfirm(
+        `\u4F4D\u7F6E ${slot + 1}${existingName ? `\uFF08${existingName}\uFF09` : ""}\u5DF2\u6709\u5185\u5BB9\uFF0C\u786E\u5B9A\u8986\u76D6\u5417\uFF1F`,
+        perform
+      );
+    } else {
+      perform();
+    }
+  }
+  function onReceivedPanelClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest(GIFT_CLOSE_SELECTOR)) {
+      closeReceivedGiftPanel();
+      return;
+    }
+    const reject = target.closest(GIFT_REJECT_SELECTOR);
+    if (reject) {
+      const row = reject.closest(`[${GIFT_ROW_ATTR}]`);
+      const id = row?.getAttribute(GIFT_ROW_ATTR);
+      if (id) {
+        removeReceivedGift(id);
+        renderReceivedPanel();
+        updateGiftBadge();
+      }
+      return;
+    }
+    const accept = target.closest(GIFT_ACCEPT_SELECTOR);
+    if (accept) {
+      const row = accept.closest(`[${GIFT_ROW_ATTR}]`);
+      const id = row?.getAttribute(GIFT_ROW_ATTR);
+      const gift = state.receivedGifts.find((entry) => entry.id === id);
+      if (!gift) return;
+      if (gift.kind === "outfit") openOutfitPicker("accept", gift);
+      else openCraftPicker("accept", gift);
+    }
+  }
+  function renderReceivedPanel() {
+    const panel = state.receivedGiftPanel;
+    if (!panel) return;
+    const list = panel.querySelector("[data-received-gift-list]");
+    const empty = panel.querySelector("[data-received-gift-empty]");
+    if (!list) return;
+    list.replaceChildren();
+    if (empty) empty.hidden = state.receivedGifts.length > 0;
+    for (const gift of state.receivedGifts) {
+      const row = document.createElement("div");
+      row.className = "fairy-post-received-gift-row";
+      row.setAttribute(GIFT_ROW_ATTR, gift.id);
+      const preview = document.createElement("div");
+      preview.className = "fairy-post-received-gift-preview";
+      renderItemPreview(preview, gift);
+      const actions = document.createElement("div");
+      actions.className = "fairy-post-received-gift-actions";
+      const accept = document.createElement("button");
+      accept.type = "button";
+      accept.setAttribute(GIFT_ACCEPT_SELECTOR.slice(1, -1), "");
+      accept.textContent = "\u63A5\u53D7";
+      const reject = document.createElement("button");
+      reject.type = "button";
+      reject.setAttribute(GIFT_REJECT_SELECTOR.slice(1, -1), "");
+      reject.textContent = "\u62D2\u7EDD";
+      actions.append(accept, reject);
+      row.append(preview, actions);
+      list.appendChild(row);
+    }
+  }
+  function removeReceivedGift(id) {
+    const index = state.receivedGifts.findIndex((gift) => gift.id === id);
+    if (index >= 0) state.receivedGifts.splice(index, 1);
+  }
+  function compressGiftPayload(payload) {
+    const json = JSON.stringify(payload);
+    try {
+      if (window.LZString && typeof window.LZString.compressToBase64 === "function") {
+        return window.LZString.compressToBase64(json);
+      }
+    } catch {
+    }
+    return btoa(unescape(encodeURIComponent(json)));
+  }
+  function decompressGiftPayload(value) {
+    if (typeof value !== "string" || !value || value.length > MAX_GIFT_B64_CHARS) return null;
+    try {
+      const json = window.LZString && typeof window.LZString.decompressFromBase64 === "function" ? window.LZString.decompressFromBase64(value) : decodeURIComponent(escape(atob(value)));
+      if (typeof json !== "string" || !json) return null;
+      return JSON.parse(json);
+    } catch {
+      return null;
+    }
+  }
+  function validGiftPayload(payload) {
+    if (!payload || typeof payload !== "object") return false;
+    if (payload.Kind !== "outfit" && payload.Kind !== "craft") return false;
+    if (typeof payload.Name !== "string" || !payload.Name.trim() || payload.Name.length > 80) return false;
+    if (payload.Kind === "outfit") {
+      if (!Array.isArray(payload.Data) || payload.Data.length < 1 || payload.Data.length > 100) return false;
+      for (const item of payload.Data) {
+        if (!item || typeof item !== "object") return false;
+        if (typeof item.Group !== "string" || typeof item.Name !== "string") return false;
+        if (item.Group.length > 40 || item.Name.length > 80) return false;
+      }
+      return true;
+    }
+    return Boolean(
+      payload.Data && typeof payload.Data === "object" && typeof payload.Data.Item === "string" && typeof payload.Data.Name === "string" && payload.Data.Item.length <= 80 && payload.Data.Name.length <= 80
+    );
+  }
+  function sendGift() {
+    const target = state.giftDraft.target;
+    const item = state.giftDraft.item;
+    if (!target) {
+      setGiftStatus("\u8BF7\u5148\u9009\u62E9\u8D60\u9001\u5BF9\u8C61", true);
+      return;
+    }
+    if (!item) {
+      setGiftStatus("\u8BF7\u5148\u9009\u62E9\u8D60\u9001\u7269\u54C1", true);
+      return;
+    }
+    if (typeof window.ServerSend !== "function" || !window.ChatRoomData) {
+      setGiftStatus("\u5F53\u524D\u4E0D\u5728\u623F\u95F4\u4E2D", true);
+      return;
+    }
+    if (!window.Player) {
+      setGiftStatus("\u73A9\u5BB6\u6570\u636E\u5C1A\u672A\u52A0\u8F7D", true);
+      return;
+    }
+    const payload = {
+      Kind: item.kind,
+      Name: item.name || (item.kind === "outfit" ? "\u5957\u88C5" : "\u5236\u4F5C\u7269\u54C1"),
+      Data: item.data
+    };
+    const data = compressGiftPayload(payload);
+    if (!data || data.length > MAX_GIFT_B64_CHARS) {
+      setGiftStatus("\u793C\u7269\u6570\u636E\u8FC7\u5927\uFF0C\u65E0\u6CD5\u53D1\u9001", true);
+      return;
+    }
+    const senderName = getNickname(window.Player);
+    const targetName = getNickname(target);
+    const actionText = `${senderName} \u5411 ${targetName} \u8D60\u9001\u4E86${item.kind === "outfit" ? "\u4E00\u5957\u8863\u670D" : "\u4E00\u4EF6\u7269\u54C1"}`;
+    try {
+      window.ServerSend("ChatRoomChat", {
+        Type: "Action",
+        Content: ACTION_PLACEHOLDER,
+        Dictionary: [{ Tag: ACTION_PLACEHOLDER, Text: actionText }]
+      });
+      window.ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: GIFT_CONTENT,
+        Target: target.MemberNumber,
+        Dictionary: [{
+          Tag: GIFT_CONTENT,
+          V: PROTO,
+          MV: MOD_VERSION,
+          ID: makeGiftId(),
+          Kind: item.kind,
+          Name: payload.Name,
+          D: data
+        }]
+      });
+      state.giftDraft.target = null;
+      state.giftDraft.item = null;
+      state.giftDraft.status = "";
+      renderGiftPanel();
+      setGiftStatus("");
+      closeGiftPanel();
+    } catch (error) {
+      console.warn("[FairyPost] gift send failed", error);
+      setGiftStatus("\u53D1\u9001\u5931\u8D25", true);
+    }
+  }
+  function handleGiftPacket(data, sender) {
+    if (!data || data.Content !== GIFT_CONTENT) return false;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === GIFT_CONTENT) : null;
+    if (!entry || entry.V !== PROTO) return true;
+    const member = Number(sender?.MemberNumber) || 0;
+    if (!member || member === selfMemberNumber()) return true;
+    const payload = decompressGiftPayload(entry.D);
+    if (!validGiftPayload(payload)) return true;
+    const id = `${member}-${entry.ID || makeGiftId()}`;
+    if (state.receivedGifts.some((gift) => gift.id === id)) return true;
+    state.receivedGifts.push({
+      id,
+      kind: payload.Kind,
+      data: payload.Data,
+      name: payload.Name.trim(),
+      senderName: getNickname(sender),
+      senderNumber: member,
+      receivedAt: Date.now()
+    });
+    while (state.receivedGifts.length > MAX_RECEIVED_GIFTS) state.receivedGifts.shift();
+    updateGiftBadge();
+    if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) renderReceivedPanel();
+    return true;
+  }
+  function purgeOldGifts() {
+    const cutoff = Date.now() - GIFT_RETENTION_MS;
+    const before = state.receivedGifts.length;
+    state.receivedGifts = state.receivedGifts.filter((gift) => gift.receivedAt >= cutoff);
+    if (state.receivedGifts.length !== before) {
+      updateGiftBadge();
+      if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) renderReceivedPanel();
+    }
+  }
+  function cleanupGiftUi() {
+    closeGiftUi();
+    state.giftDraft.target = null;
+    state.giftDraft.item = null;
+    state.receivedGifts = [];
+    state.giftPanel?.remove();
+    state.receivedGiftPanel?.remove();
+    state.giftPicker?.remove();
+    state.giftConfirm?.remove();
+    state.giftPanel = null;
+    state.receivedGiftPanel = null;
+    state.giftPicker = null;
+    state.giftConfirm = null;
+    updateGiftBadge();
+  }
+
   // src/peer/icon.js
   function makeFolderIcon() {
     try {
@@ -750,7 +1760,7 @@
   var FOLDER_Y = 5;
   var FOLDER_SIZE = 35;
   var HELLO_INTERVAL_MS = 3e4;
-  function selfMemberNumber() {
+  function selfMemberNumber2() {
     return Number(window.Player?.MemberNumber) || 0;
   }
   function isInRoom() {
@@ -769,7 +1779,7 @@
   }
   function markPeer(memberNumber, version) {
     const member = Number(memberNumber) || 0;
-    if (!member || member === selfMemberNumber()) return;
+    if (!member || member === selfMemberNumber2()) return;
     const previous = state.presence.get(member);
     state.presence.set(member, {
       version: cleanVersion(version) || previous?.version || "",
@@ -807,14 +1817,14 @@
   function handlePresence(data, sender) {
     if (!data || data.Content !== PRESENCE_CONTENT) return false;
     const member = Number(sender?.MemberNumber) || 0;
-    if (!member || member === selfMemberNumber()) return true;
+    if (!member || member === selfMemberNumber2()) return true;
     const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === PRESENCE_CONTENT) : null;
     if (!entry) return true;
     markPeer(member, entry.V);
     if (entry.K === "hello") {
       sendPresence("reply", member);
     } else if (entry.K === "reply") {
-      if (Number(entry.To) === selfMemberNumber()) markPeer(member, entry.V);
+      if (Number(entry.To) === selfMemberNumber2()) markPeer(member, entry.V);
     }
     return true;
   }
@@ -869,7 +1879,7 @@
     try {
       const member = Number(C?.MemberNumber) || 0;
       if (!member) return;
-      const isSelf = member === selfMemberNumber();
+      const isSelf = member === selfMemberNumber2();
       if (!isSelf && !state.presence.has(member)) return;
       if (!iconsVisible()) return;
       const x0 = Number(charX);
@@ -1001,7 +2011,7 @@
       try {
         const C = args?.[0];
         const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
-        if (member && member !== selfMemberNumber()) sendPresence("hello", member);
+        if (member && member !== selfMemberNumber2()) sendPresence("hello", member);
       } catch {
       }
       return result;
@@ -1039,7 +2049,8 @@
     RED_PACKET_CONTENT,
     RED_PACKET_CLAIM_CONTENT,
     RED_PACKET_RESULT_CONTENT,
-    RED_PACKET_REJECT_CONTENT
+    RED_PACKET_REJECT_CONTENT,
+    GIFT_CONTENT
   ]);
   function parseModVersion(value) {
     const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value || ""));
@@ -1104,7 +2115,7 @@
       closeFilePanel();
       closeVoicePanel();
       closeRedPacketPanel();
-      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
+      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
         if (button) {
           button.style.display = "none";
           button.style.visibility = "hidden";
@@ -1148,6 +2159,18 @@
       document.body.appendChild(cacheLauncher);
     }
     state.cacheLauncher = cacheLauncher;
+    let giftLauncher = document.getElementById(GIFT_LAUNCHER_ID);
+    if (!giftLauncher) {
+      giftLauncher = createGiftLauncher("send");
+      document.body.appendChild(giftLauncher);
+    }
+    state.giftLauncher = giftLauncher;
+    let receivedGiftLauncher = document.getElementById(RECEIVED_GIFT_LAUNCHER_ID);
+    if (!receivedGiftLauncher) {
+      receivedGiftLauncher = createGiftLauncher("received");
+      document.body.appendChild(receivedGiftLauncher);
+    }
+    state.receivedGiftLauncher = receivedGiftLauncher;
     let uiSwitchLauncher = document.getElementById(UI_SWITCH_LAUNCHER_ID);
     if (!uiSwitchLauncher) {
       uiSwitchLauncher = createUiSwitchLauncher();
@@ -1158,14 +2181,15 @@
     const top = inputRect.top - 34 - 6;
     state.floatingBase = { left, top };
     positionFloatingLaunchers();
-    for (const button of [toggleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, uiSwitchLauncher]) {
+    for (const button of [toggleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, uiSwitchLauncher]) {
       installFloatingDrag(button);
     }
     applyLauncherVisibility();
+    updateGiftBadge();
   }
   function applyLauncherVisibility() {
     const show = !state.buttonsCollapsed;
-    for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
+    for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
       if (!button) continue;
       button.style.display = show ? "flex" : "none";
       button.style.visibility = show ? "visible" : "hidden";
@@ -1186,6 +2210,7 @@
       closeVoicePanel();
       closeRedPacketPanel();
       closeCacheModal();
+      closeGiftUi();
       closeMenus();
     }
     applyLauncherVisibility();
@@ -1194,9 +2219,10 @@
     state.v2Toolbar?.remove();
     state.v2Toolbar = null;
     state.v2Buttons.clear();
-    document.body.classList.remove("fairy-post-v2");
     state.toggleLauncher?.remove();
     state.uiSwitchLauncher?.remove();
+    state.giftLauncher?.remove();
+    state.receivedGiftLauncher?.remove();
     state.launcher?.remove();
     state.fileLauncher?.remove();
     state.voiceLauncher?.remove();
@@ -1204,6 +2230,8 @@
     state.cacheLauncher?.remove();
     state.toggleLauncher = null;
     state.uiSwitchLauncher = null;
+    state.giftLauncher = null;
+    state.receivedGiftLauncher = null;
     state.launcher = null;
     state.fileLauncher = null;
     state.voiceLauncher = null;
@@ -1211,12 +2239,14 @@
     state.cacheLauncher = null;
   }
   function removeLegacyLaunchers() {
-    for (const id of [LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+    for (const id of [LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
       const element = document.getElementById(id);
       if (element) element.remove();
     }
     state.toggleLauncher = null;
     state.uiSwitchLauncher = null;
+    state.giftLauncher = null;
+    state.receivedGiftLauncher = null;
     state.launcher = null;
     state.fileLauncher = null;
     state.voiceLauncher = null;
@@ -1252,8 +2282,10 @@
       [state.fileLauncher, 38],
       [state.voiceLauncher, 76],
       [state.redPacketLauncher, 114],
-      [state.cacheLauncher, 152],
-      [state.uiSwitchLauncher, 190]
+      [state.giftLauncher, 152],
+      [state.receivedGiftLauncher, 190],
+      [state.cacheLauncher, 228],
+      [state.uiSwitchLauncher, 266]
     ];
     for (const [button, offset] of items) {
       if (!button) continue;
@@ -1298,7 +2330,7 @@
       const base = state.floatingBase;
       if (!base) return;
       const minX = 4 - (base.left - 38);
-      const maxX = window.innerWidth - 4 - (base.left + 224);
+      const maxX = window.innerWidth - 4 - (base.left + 300);
       const minY = 4 - base.top;
       const maxY = window.innerHeight - 4 - (base.top + 34);
       state.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -1338,6 +2370,7 @@
     closeRedPacketPanel();
     closeCacheModal();
     closeMenus();
+    closeGiftUi();
     removeLauncher();
     state.uiMode = target;
     state.floatingDrag = null;
@@ -1396,6 +2429,13 @@
 		<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
 	</svg>
 </button>
+<button type="button" data-v2-gift="send" title="\u8D60\u9001\u793C\u7269" aria-label="\u8D60\u9001\u793C\u7269">
+	${giftIcon("send")}
+</button>
+<button type="button" data-v2-gift="received" title="\u63A5\u6536\u793C\u7269" aria-label="\u63A5\u6536\u793C\u7269">
+	${giftIcon("received")}
+	<span class="fairy-post-gift-badge" id="fairy-post-received-gift-badge" hidden>0</span>
+</button>
 <button type="button" data-v2-panel="cache" title="\u6E05\u9664\u7F13\u5B58" aria-label="\u6E05\u9664\u7F13\u5B58">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M4 7.2h16M9.2 7.2V4.8h5.6v2.4M6.6 7.2l1 12.1h8.8l1-12.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
@@ -1409,6 +2449,22 @@
 </button>`;
     toolbar.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : null;
+      const giftButton = target?.closest("[data-v2-gift]");
+      if (giftButton) {
+        event.preventDefault();
+        event.stopPropagation();
+        closePanel();
+        closeFilePanel();
+        closeVoicePanel();
+        closeRedPacketPanel();
+        closeCacheModal();
+        closeGiftPicker(false);
+        closeGiftConfirm();
+        if (giftButton.dataset.v2Gift === "received") toggleReceivedGiftPanel();
+        else toggleGiftPanel();
+        updateV2ToolbarState();
+        return;
+      }
       const switchButton = target?.closest("[data-v2-switch]");
       if (switchButton) {
         event.preventDefault();
@@ -1420,6 +2476,7 @@
       if (!button) return;
       event.preventDefault();
       event.stopPropagation();
+      closeGiftUi();
       const panel = button.dataset.v2Panel;
       if (panel !== "cache" && state.cacheModal && !state.cacheModal.hidden) {
         closeCacheModal();
@@ -1463,6 +2520,10 @@
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
     }
+    for (const button of state.v2Toolbar.querySelectorAll("[data-v2-gift]")) {
+      const active = button.dataset.v2Gift === "received" ? Boolean(state.receivedGiftPanel && !state.receivedGiftPanel.hidden) : Boolean(state.giftPanel && !state.giftPanel.hidden);
+      button.classList.toggle("is-active", active);
+    }
   }
   function hideV2Ui() {
     if (state.v2Toolbar) state.v2Toolbar.hidden = true;
@@ -1471,6 +2532,7 @@
     closeVoicePanel();
     closeRedPacketPanel();
     closeCacheModal();
+    closeGiftUi();
   }
   function ensureV2Toolbar() {
     if (!state.active) return;
@@ -1489,7 +2551,6 @@
       return;
     }
     removeLegacyLaunchers();
-    document.body.classList.add("fairy-post-v2");
     let toolbar = state.v2Toolbar || document.getElementById(V2_TOOLBAR_ID);
     let changed = false;
     if (!toolbar) {
@@ -1520,6 +2581,8 @@
     }
     if (changed) requestChatLogResize();
     updateV2ToolbarState();
+    updateGiftBadge();
+    positionGiftPanels();
   }
   function createToggleLauncher() {
     injectStyle();
@@ -1662,6 +2725,7 @@
     closeFilePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeGiftUi();
     if (!state.panel) createPanel();
     if (!state.panel) return;
     closeMenus();
@@ -1842,6 +2906,7 @@
     closePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeGiftUi();
     if (!state.filePanel) createFilePanel();
     if (!state.filePanel) return;
     closeMenus();
@@ -1979,6 +3044,7 @@
     closePanel();
     closeFilePanel();
     closeRedPacketPanel();
+    closeGiftUi();
     if (!state.voicePanel) createVoicePanel();
     if (!state.voicePanel) return;
     closeMenus();
@@ -2308,6 +3374,7 @@
     closePanel();
     closeFilePanel();
     closeVoicePanel();
+    closeGiftUi();
     if (!state.redPacketPanel) createRedPacketPanel();
     if (!state.redPacketPanel) return;
     closeMenus();
@@ -2820,7 +3887,7 @@
     modal.innerHTML = `
 <div class="fairy-post-cache-box">
 	<div class="fairy-post-cache-title">\u6E05\u9664\u7F13\u5B58</div>
-	<div class="fairy-post-cache-message">\u662F\u5426\u6E05\u9664\u6240\u6709\u8D85\u8FC72\u5206\u949F\u524D\u7684\u6D82\u9E26\u3001\u8BED\u97F3\u548C\u6587\u4EF6\u4EE5\u91CA\u653E\u7F13\u5B58\uFF1F</div>
+	<div class="fairy-post-cache-message">\u662F\u5426\u6E05\u9664\u6240\u6709\u8D85\u8FC72\u5206\u949F\u524D\u7684\u6D82\u9E26\u3001\u8BED\u97F3\u3001\u6587\u4EF6\u548C\u6536\u5230\u7684\u793C\u7269\u4EE5\u91CA\u653E\u7F13\u5B58\uFF1F</div>
 	<div class="fairy-post-cache-actions">
 		<button type="button" data-cache-action="cancel">\u53D6\u6D88</button>
 		<button type="button" data-cache-action="confirm">\u786E\u5B9A</button>
@@ -2853,6 +3920,12 @@
       cancel?.focus();
     });
   }
+  function closeOtherPanelsForGift2() {
+    closePanel();
+    closeFilePanel();
+    closeVoicePanel();
+    closeRedPacketPanel();
+  }
   function closeCacheModal() {
     if (!state.cacheModal) return;
     state.cacheModal.hidden = true;
@@ -2861,6 +3934,7 @@
   function confirmClearCache() {
     closeCacheModal();
     clearOldMedia(2 * 60 * 1e3);
+    purgeOldGifts();
   }
   function createPanel() {
     if (state.panel) return;
@@ -5199,6 +6273,10 @@
       handleRedPacketReject(data, sender);
       return true;
     }
+    if (data.Content === GIFT_CONTENT) {
+      handleGiftPacket(data, sender);
+      return true;
+    }
     if (data.Content === REQUEST_CONTENT) {
       if (sender && window.ChatRoomData) {
         void handleChunkRequest(data, sender).catch((error) => {
@@ -5224,7 +6302,10 @@
     const fileOpen = Boolean(state.filePanel && !state.filePanel.hidden);
     const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
     const redPacketOpen = Boolean(state.redPacketPanel && !state.redPacketPanel.hidden);
-    if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen) return;
+    const giftOpen = Boolean(
+      state.giftPanel && !state.giftPanel.hidden || state.receivedGiftPanel && !state.receivedGiftPanel.hidden || state.giftPicker && !state.giftPicker.hidden || state.giftConfirm && !state.giftConfirm.hidden
+    );
+    if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !giftOpen) return;
     const target = event.target;
     if (!(target instanceof Node)) return;
     if (state.activeMenu) {
@@ -5246,14 +6327,34 @@
       state.redPacketPanel?.contains(target) || state.redPacketLauncher?.contains(target)
     );
     const insideV2Toolbar = Boolean(state.v2Toolbar?.contains(target));
-    if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar) return;
+    const insideGift = Boolean(
+      isGiftUiTarget(target) || state.giftLauncher?.contains(target) || state.receivedGiftLauncher?.contains(target)
+    );
+    if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift) return;
     if (drawingOpen) closePanel();
     if (fileOpen) closeFilePanel();
     if (voiceOpen) closeVoicePanel();
     if (redPacketOpen) closeRedPacketPanel();
+    if (giftOpen) closeGiftUi();
   }
   function onDocumentKeyDown(event) {
     if (event.key !== "Escape") return;
+    if (state.giftConfirm && !state.giftConfirm.hidden) {
+      closeGiftConfirm();
+      return;
+    }
+    if (state.giftPicker && !state.giftPicker.hidden) {
+      closeGiftPicker();
+      return;
+    }
+    if (state.giftPanel && !state.giftPanel.hidden) {
+      closeGiftPanel();
+      return;
+    }
+    if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) {
+      closeReceivedGiftPanel();
+      return;
+    }
     if (state.cacheModal && !state.cacheModal.hidden) {
       closeCacheModal();
       return;
@@ -5308,8 +6409,9 @@
       closeVoicePanel();
       closeRedPacketPanel();
       closeCacheModal();
+      closeGiftUi();
       if (state.v2Toolbar) state.v2Toolbar.hidden = true;
-      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
+      for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
         if (button) {
           button.style.display = "none";
           button.style.visibility = "hidden";
@@ -5326,6 +6428,8 @@
       updateRedPacketPanel();
     }
     updateV2ToolbarState();
+    updateGiftBadge();
+    positionGiftPanels();
   }
   function clearTransferState() {
     for (const transfer of state.incomingTransfers.values()) {
@@ -5357,6 +6461,7 @@
     cleanupRedPacketPanel();
     cleanupRedPackets();
     closeCacheModal();
+    cleanupGiftUi();
     state.mediaCards.clear();
     state.cacheModal?.remove();
     state.cacheModal = null;
@@ -5420,6 +6525,7 @@
         closeRedPacketPanel();
         cleanupRedPacketPanel();
         closeCacheModal();
+        closeGiftUi();
         removeLauncher();
       }
       clearTransferState();
@@ -5434,6 +6540,7 @@
       cleanupRedPacketPanel();
       cleanupRedPackets();
       closeCacheModal();
+      cleanupGiftUi();
       removeLauncher();
       return next(args);
     });
@@ -5457,6 +6564,7 @@
     state.api = api;
     injectStyle();
     installHooks(api);
+    setGiftPanelCloseOthers(closeOtherPanelsForGift2);
     try {
       registerMessageHandler();
     } catch (error) {
