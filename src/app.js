@@ -4598,10 +4598,12 @@ import {
 				ctx.strokeRect(left, top, width, height);
 			}
 		} else if (state.tool === "circle") {
-			const radius = Math.min(width, height) / 2;
+			const centerX = (start.x + end.x) / 2;
+			const centerY = (start.y + end.y) / 2;
+			const radius = Math.hypot(end.x - start.x, end.y - start.y) / 2;
 			if (radius > 0.01) {
 				ctx.beginPath();
-				ctx.arc(left + width / 2, top + height / 2, radius, 0, Math.PI * 2);
+				ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
 				ctx.stroke();
 			}
 		}
