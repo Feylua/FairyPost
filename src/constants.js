@@ -1,6 +1,8 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.2.2";
+export const MOD_VERSION = "1.2.3";
+export const USE_V2_UI = true;
+export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
 export const PROTO = 1;
 export const CONTENT = "FairyPost";
@@ -73,6 +75,7 @@ export const LAUNCHER_ID = "fairy-post-launcher";
 export const FILE_LAUNCHER_ID = "fairy-post-file-launcher";
 export const VOICE_LAUNCHER_ID = "fairy-post-voice-launcher";
 export const RED_PACKET_LAUNCHER_ID = "fairy-post-redpacket-launcher";
+export const UI_SWITCH_LAUNCHER_ID = "fairy-post-ui-switch-launcher";
 export const CACHE_LAUNCHER_ID = "fairy-post-cache-launcher";
 export const RED_PACKET_PANEL_ID = "fairy-post-redpacket-panel";
 export const RED_PACKET_TOTAL_ID = "fairy-post-redpacket-total";

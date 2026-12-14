@@ -1,5 +1,5 @@
 import {
-	MOD_NAME, MOD_FULL_NAME, MOD_VERSION, PROTO, CONTENT, REQUEST_CONTENT,
+	MOD_NAME, MOD_FULL_NAME, MOD_VERSION, USE_V2_UI, V2_TOOLBAR_ID, PROTO, CONTENT, REQUEST_CONTENT,
 	ACTION_PLACEHOLDER, MAX_BOARD_W, MAX_BOARD_H, MIN_BOARD_W, MIN_BOARD_H,
 	DEFAULT_BOARD_W, DEFAULT_BOARD_H, DEFAULT_BRUSH_WIDTH, DEFAULT_BRUSH_COLOR,
 	BRUSH_SIZES, TEXT_SIZES, DEFAULT_TEXT_SIZE, TEXT_PAD, BRUSH_COLORS, TOOL_DEFS,
@@ -10,7 +10,7 @@ import {
 	MAX_IMAGE_FILE_BYTES, MAX_IMAGE_PIXELS, IMAGE_FILE_ACCEPT, IMAGE_URL_ID, IMAGE_URL_LOAD_ID, STAGE_PAD,
 	HANDLE_RADIUS, CROP_MIN_SIZE, MAX_CROP_DIMENSION,
 	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID,
-	RED_PACKET_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
+	RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
 	VOICE_PANEL_ID, VOICE_PREVIEW_ID, VOICE_AUDIO_ID, VOICE_TIME_ID,
 	VOICE_RECORD_ID, VOICE_CLEAR_ID, VOICE_SEND_ID, VOICE_STATUS_ID,
 	RED_PACKET_CONTENT, RED_PACKET_CLAIM_CONTENT, RED_PACKET_RESULT_CONTENT,
@@ -122,11 +122,16 @@ import {
 
 	function ensureLauncher() {
 		if (!state.active) return;
+		if (state.uiMode === "embedded") {
+			ensureV2Toolbar();
+			return;
+		}
 		const chatDiv = document.getElementById("chat-room-div");
 		const chatLog = document.getElementById("TextAreaChatLog");
 		const input = document.getElementById("InputChat");
 
 		if (!window.ChatRoomData || !chatDiv || !chatLog || !input) {
+			if (state.uiMode === "floating") return;
 			closeVoicePanel();
 			removeLauncher();
 			return;
@@ -136,11 +141,12 @@ import {
 
 		// 聊天框隐藏/尚未布局时不要创建按钮，否则它会出现在输入框下方。
 		if (inputRect.width <= 0 || inputRect.height <= 0) {
+			if (state.uiMode === "floating") return;
 			closePanel();
 			closeFilePanel();
 			closeVoicePanel();
 			closeRedPacketPanel();
-			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
+			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -192,34 +198,29 @@ import {
 		}
 		state.cacheLauncher = cacheLauncher;
 
+		let uiSwitchLauncher = document.getElementById(UI_SWITCH_LAUNCHER_ID);
+		if (!uiSwitchLauncher) {
+			uiSwitchLauncher = createUiSwitchLauncher();
+			document.body.appendChild(uiSwitchLauncher);
+		}
+		state.uiSwitchLauncher = uiSwitchLauncher;
+
 		// 按钮放在聊天输入框上方，左边缘与输入框对齐；文件夹与缓存按钮依次在右侧。
 		const left = inputRect.left + 4;
 		const top = inputRect.top - 34 - 6;
+		state.floatingBase = { left, top };
+		positionFloatingLaunchers();
 
-		toggleLauncher.style.left = `${Math.max(0, left - 34 - 4)}px`;
-		toggleLauncher.style.top = `${Math.max(0, top)}px`;
-
-		launcher.style.left = `${Math.max(0, left)}px`;
-		launcher.style.top = `${Math.max(0, top)}px`;
-
-		fileLauncher.style.left = `${Math.max(0, left + 34 + 4)}px`;
-		fileLauncher.style.top = `${Math.max(0, top)}px`;
-
-		voiceLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4)}px`;
-		voiceLauncher.style.top = `${Math.max(0, top)}px`;
-
-		redPacketLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4)}px`;
-		redPacketLauncher.style.top = `${Math.max(0, top)}px`;
-
-		cacheLauncher.style.left = `${Math.max(0, left + 34 + 4 + 34 + 4 + 34 + 4 + 34 + 4)}px`;
-		cacheLauncher.style.top = `${Math.max(0, top)}px`;
+		for (const button of [toggleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, uiSwitchLauncher]) {
+			installFloatingDrag(button);
+		}
 
 		applyLauncherVisibility();
 	}
 
 	function applyLauncherVisibility() {
 		const show = !state.buttonsCollapsed;
-		for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
+		for (const button of [state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
 			if (!button) continue;
 			button.style.display = show ? "flex" : "none";
 			button.style.visibility = show ? "visible" : "hidden";
@@ -247,18 +248,365 @@ import {
 	}
 
 	function removeLauncher() {
+		state.v2Toolbar?.remove();
+		state.v2Toolbar = null;
+		state.v2Buttons.clear();
+		document.body.classList.remove("fairy-post-v2");
 		state.toggleLauncher?.remove();
+		state.uiSwitchLauncher?.remove();
 		state.launcher?.remove();
 		state.fileLauncher?.remove();
 		state.voiceLauncher?.remove();
 		state.redPacketLauncher?.remove();
 		state.cacheLauncher?.remove();
 		state.toggleLauncher = null;
+		state.uiSwitchLauncher = null;
 		state.launcher = null;
 		state.fileLauncher = null;
 		state.voiceLauncher = null;
 		state.redPacketLauncher = null;
 		state.cacheLauncher = null;
+	}
+
+	function removeLegacyLaunchers() {
+		for (const id of [LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+			const element = document.getElementById(id);
+			if (element) element.remove();
+		}
+		state.toggleLauncher = null;
+		state.uiSwitchLauncher = null;
+		state.launcher = null;
+		state.fileLauncher = null;
+		state.voiceLauncher = null;
+		state.redPacketLauncher = null;
+		state.cacheLauncher = null;
+	}
+
+	function createUiSwitchLauncher() {
+		injectStyle();
+		const button = document.createElement("button");
+		button.type = "button";
+		button.id = UI_SWITCH_LAUNCHER_ID;
+		button.title = "切换到嵌入UI";
+		button.setAttribute("aria-label", "切换到嵌入UI");
+		button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M4 7h12M13 4l3 3-3 3M20 17H8M11 14l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+		button.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			switchUiMode("embedded");
+		});
+		return button;
+	}
+
+	function positionFloatingLaunchers() {
+		const base = state.floatingBase;
+		if (!base) return;
+		const ox = state.floatingOffset.x;
+		const oy = state.floatingOffset.y;
+		const items = [
+			[state.toggleLauncher, -38],
+			[state.launcher, 0],
+			[state.fileLauncher, 38],
+			[state.voiceLauncher, 76],
+			[state.redPacketLauncher, 114],
+			[state.cacheLauncher, 152],
+			[state.uiSwitchLauncher, 190],
+		];
+		for (const [button, offset] of items) {
+			if (!button) continue;
+			button.style.left = `${Math.max(0, base.left + offset + ox)}px`;
+			button.style.top = `${Math.max(0, base.top + oy)}px`;
+		}
+	}
+
+	function installFloatingDrag(button) {
+		if (!button || button.dataset.fairyPostDrag === "1") return;
+		button.dataset.fairyPostDrag = "1";
+
+		button.addEventListener("pointerdown", (event) => {
+			if (event.pointerType === "mouse" && event.button !== 0) return;
+			state.floatingDrag = {
+				startX: event.clientX,
+				startY: event.clientY,
+				originX: state.floatingOffset.x,
+				originY: state.floatingOffset.y,
+				moved: false,
+				pointerId: event.pointerId,
+			};
+			try {
+				button.setPointerCapture(event.pointerId);
+			} catch {
+				/* ignore */
+			}
+		});
+
+		button.addEventListener("pointermove", (event) => {
+			const drag = state.floatingDrag;
+			if (!drag || drag.pointerId !== event.pointerId) return;
+			const dx = event.clientX - drag.startX;
+			const dy = event.clientY - drag.startY;
+			if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+			if (!drag.moved) {
+				drag.moved = true;
+				closePanel();
+				closeFilePanel();
+				closeVoicePanel();
+				closeRedPacketPanel();
+				closeCacheModal();
+			}
+			event.preventDefault();
+			event.stopPropagation();
+
+			const base = state.floatingBase;
+			if (!base) return;
+			const minX = 4 - (base.left - 38);
+			const maxX = window.innerWidth - 4 - (base.left + 224);
+			const minY = 4 - base.top;
+			const maxY = window.innerHeight - 4 - (base.top + 34);
+			state.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
+			state.floatingOffset.y = Math.max(minY, Math.min(maxY, drag.originY + dy));
+			positionFloatingLaunchers();
+		});
+
+		const finishDrag = (event) => {
+			const drag = state.floatingDrag;
+			if (!drag || drag.pointerId !== event.pointerId) return;
+			if (drag.moved) {
+				state.suppressFloatingClick = true;
+				setTimeout(() => {
+					state.suppressFloatingClick = false;
+				}, 300);
+			}
+			state.floatingDrag = null;
+			try {
+				button.releasePointerCapture(event.pointerId);
+			} catch {
+				/* ignore */
+			}
+		};
+		button.addEventListener("pointerup", finishDrag);
+		button.addEventListener("pointercancel", finishDrag);
+		button.addEventListener("click", (event) => {
+			if (!state.suppressFloatingClick) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			state.suppressFloatingClick = false;
+		}, true);
+	}
+
+	function switchUiMode(mode) {
+		const target = mode === "floating" ? "floating" : "embedded";
+		if (state.uiMode === target) return;
+		closePanel();
+		closeFilePanel();
+		closeVoicePanel();
+		closeRedPacketPanel();
+		closeCacheModal();
+		closeMenus();
+
+		removeLauncher();
+		state.uiMode = target;
+		state.floatingDrag = null;
+		state.suppressFloatingClick = false;
+		if (target === "floating") state.buttonsCollapsed = false;
+		state.lastTick = 0;
+		ensureLauncher();
+		// 嵌入工具栏移除/加入后重新计算聊天记录高度，避免切换时留下空白或挤压。
+		requestChatLogResize();
+	}
+
+	function requestChatLogResize() {
+		requestAnimationFrame(() => {
+			const input = document.getElementById("InputChat");
+			if (input && typeof ChatRoomInputResize === "function") {
+				try {
+					ChatRoomInputResize(input);
+				} catch {
+					/* ignore */
+				}
+			}
+		});
+	}
+
+	function createV2Toolbar() {
+		injectStyle();
+		const toolbar = document.createElement("div");
+		toolbar.id = V2_TOOLBAR_ID;
+		toolbar.className = "fairy-post-v2-toolbar";
+		toolbar.setAttribute("role", "toolbar");
+		toolbar.setAttribute("aria-label", "FairyPost 工具栏");
+		toolbar.innerHTML = `
+<button type="button" data-v2-panel="doodle" title="FairyPost 涂鸦板" aria-label="FairyPost 涂鸦板">
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<path d="M12 2.8a9.2 9.2 0 1 0 0 18.4c1.1 0 2-.9 2-2 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h1.6a5.4 5.4 0 0 0 5.4-5.4C22 5.5 17.5 2.8 12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+		<circle cx="7.4" cy="10.2" r="1.4" fill="#ff5d5d" stroke="none"/>
+		<circle cx="10.2" cy="6.8" r="1.4" fill="#ffd166" stroke="none"/>
+		<circle cx="14.4" cy="7.2" r="1.4" fill="#4cd964" stroke="none"/>
+		<circle cx="17.2" cy="10.8" r="1.4" fill="#5b9dff" stroke="none"/>
+	</svg>
+</button>
+<button type="button" data-v2-panel="file" title="FairyPost 文件传输" aria-label="FairyPost 文件传输">
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<path d="M3.2 6.4h6.2l1.7 2h9.7v9.2a1.8 1.8 0 0 1-1.8 1.8H3.2a1.8 1.8 0 0 1-1.8-1.8V8.2a1.8 1.8 0 0 1 1.8-1.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+		<path d="M1.8 9.4h18.2" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.75"/>
+		<path d="M13.5 12.1v4.2M11.4 14.2h4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+	</svg>
+</button>
+<button type="button" data-v2-panel="voice" title="FairyPost 语音" aria-label="FairyPost 语音">
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<rect x="9" y="3" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+		<path d="M6.5 11a5.5 5.5 0 0 0 11 0M12 16.5v3M8.5 20h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+		<path d="M12 5.5v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+	</svg>
+</button>
+<button type="button" data-v2-panel="redpacket" title="FairyPost 红包" aria-label="FairyPost 红包">
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+		<path d="m4.5 6.2 7.5 5.8 7.5-5.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+		<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+	</svg>
+</button>
+<button type="button" data-v2-panel="cache" title="清除缓存" aria-label="清除缓存">
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<path d="M4 7.2h16M9.2 7.2V4.8h5.6v2.4M6.6 7.2l1 12.1h8.8l1-12.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+		<path d="M10 10.4v5.6M14 10.4v5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+	</svg>
+</button>
+<button type="button" data-v2-switch="floating" title="切换到悬浮UI" aria-label="切换到悬浮UI">
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<path d="M4 7h12M13 4l3 3-3 3M20 17H8M11 14l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+	</svg>
+</button>`;
+
+		toolbar.addEventListener("click", (event) => {
+			const target = event.target instanceof Element ? event.target : null;
+			const switchButton = target?.closest("[data-v2-switch]");
+			if (switchButton) {
+				event.preventDefault();
+				event.stopPropagation();
+				switchUiMode("floating");
+				return;
+			}
+			const button = target?.closest("[data-v2-panel]");
+			if (!button) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const panel = button.dataset.v2Panel;
+			if (panel !== "cache" && state.cacheModal && !state.cacheModal.hidden) {
+				closeCacheModal();
+			}
+			if (panel === "doodle") {
+				if (state.panel && !state.panel.hidden) closePanel();
+				else openPanel();
+			} else if (panel === "file") {
+				toggleFilePanel();
+			} else if (panel === "voice") {
+				toggleVoicePanel();
+			} else if (panel === "redpacket") {
+				toggleRedPacketPanel();
+			} else if (panel === "cache") {
+				closePanel();
+				closeFilePanel();
+				closeVoicePanel();
+				closeRedPacketPanel();
+				if (state.cacheModal && !state.cacheModal.hidden) closeCacheModal();
+				else openCacheModal();
+			}
+			updateV2ToolbarState();
+		});
+
+		state.v2Buttons.clear();
+		for (const button of toolbar.querySelectorAll("[data-v2-panel]")) {
+			state.v2Buttons.set(button.dataset.v2Panel, button);
+		}
+		return toolbar;
+	}
+
+	function updateV2ToolbarState() {
+		if (!state.v2Toolbar) return;
+		const states = {
+			doodle: Boolean(state.panel && !state.panel.hidden),
+			file: Boolean(state.filePanel && !state.filePanel.hidden),
+			voice: Boolean(state.voicePanel && !state.voicePanel.hidden),
+			redpacket: Boolean(state.redPacketPanel && !state.redPacketPanel.hidden),
+			cache: Boolean(state.cacheModal && !state.cacheModal.hidden),
+		};
+		for (const [name, button] of state.v2Buttons) {
+			const active = Boolean(states[name]);
+			button.classList.toggle("is-active", active);
+			button.setAttribute("aria-pressed", active ? "true" : "false");
+		}
+	}
+
+	function hideV2Ui() {
+		if (state.v2Toolbar) state.v2Toolbar.hidden = true;
+		closePanel();
+		closeFilePanel();
+		closeVoicePanel();
+		closeRedPacketPanel();
+		closeCacheModal();
+	}
+
+	function ensureV2Toolbar() {
+		if (!state.active) return;
+		const chatDiv = document.getElementById("chat-room-div");
+		const chatLog = document.getElementById("TextAreaChatLog");
+		const input = document.getElementById("InputChat");
+		const wrapper = document.getElementById("chat-room-wrapper");
+		const visible = Boolean(window.ChatRoomData && chatDiv && chatLog && input && wrapper)
+			&& !wrapper.hasAttribute("hidden")
+			&& !chatDiv.hasAttribute("hidden")
+			&& !chatLog.hasAttribute("hidden");
+
+		if (!visible) {
+			hideV2Ui();
+			return;
+		}
+
+		const inputRect = input.getBoundingClientRect();
+		if (inputRect.width <= 0 || inputRect.height <= 0) {
+			hideV2Ui();
+			return;
+		}
+
+		removeLegacyLaunchers();
+		document.body.classList.add("fairy-post-v2");
+
+		let toolbar = state.v2Toolbar || document.getElementById(V2_TOOLBAR_ID);
+		let changed = false;
+		if (!toolbar) {
+			toolbar = createV2Toolbar();
+			state.v2Toolbar = toolbar;
+			changed = true;
+		} else if (state.v2Toolbar !== toolbar) {
+			state.v2Toolbar = toolbar;
+			if (!state.v2Buttons.size) {
+				for (const button of toolbar.querySelectorAll("[data-v2-panel]")) {
+					state.v2Buttons.set(button.dataset.v2Panel, button);
+				}
+			}
+		}
+
+		const bot = document.getElementById("chat-room-bot");
+		if (bot) {
+			if (toolbar.parentElement !== chatDiv || toolbar.nextElementSibling !== bot) {
+				chatDiv.insertBefore(toolbar, bot);
+				changed = true;
+			}
+		} else if (toolbar.parentElement !== chatDiv) {
+			chatDiv.appendChild(toolbar);
+			changed = true;
+		}
+
+		if (toolbar.hidden) {
+			toolbar.hidden = false;
+			changed = true;
+		}
+		if (changed) requestChatLogResize();
+		updateV2ToolbarState();
 	}
 
 	function createToggleLauncher() {
@@ -448,9 +796,10 @@ import {
 	}
 
 	function positionPanel() {
-		if (!state.panel || state.panel.hidden || !state.launcher) return;
+		const anchor = state.uiMode === "embedded" ? state.v2Buttons.get("doodle") : state.launcher;
+		if (!state.panel || state.panel.hidden || !anchor) return;
 
-		const rect = state.launcher.getBoundingClientRect();
+		const rect = anchor.getBoundingClientRect();
 		const width = state.panel.offsetWidth || 600;
 		const height = state.panel.offsetHeight || 412;
 
@@ -600,9 +949,10 @@ import {
 	}
 
 	function positionFilePanel() {
-		if (!state.filePanel || state.filePanel.hidden || !state.fileLauncher) return;
+		const anchor = state.uiMode === "embedded" ? state.v2Buttons.get("file") : state.fileLauncher;
+		if (!state.filePanel || state.filePanel.hidden || !anchor) return;
 
-		const rect = state.fileLauncher.getBoundingClientRect();
+		const rect = anchor.getBoundingClientRect();
 		const width = state.filePanel.offsetWidth || 460;
 		const height = state.filePanel.offsetHeight || 180;
 
@@ -759,9 +1109,10 @@ import {
 	}
 
 	function positionVoicePanel() {
-		if (!state.voicePanel || state.voicePanel.hidden || !state.voiceLauncher) return;
+		const anchor = state.uiMode === "embedded" ? state.v2Buttons.get("voice") : state.voiceLauncher;
+		if (!state.voicePanel || state.voicePanel.hidden || !anchor) return;
 
-		const rect = state.voiceLauncher.getBoundingClientRect();
+		const rect = anchor.getBoundingClientRect();
 		const width = state.voicePanel.offsetWidth || 420;
 		const height = state.voicePanel.offsetHeight || 190;
 
@@ -1143,9 +1494,10 @@ import {
 	}
 
 	function positionRedPacketPanel() {
-		if (!state.redPacketPanel || state.redPacketPanel.hidden || !state.redPacketLauncher) return;
+		const anchor = state.uiMode === "embedded" ? state.v2Buttons.get("redpacket") : state.redPacketLauncher;
+		if (!state.redPacketPanel || state.redPacketPanel.hidden || !anchor) return;
 
-		const rect = state.redPacketLauncher.getBoundingClientRect();
+		const rect = anchor.getBoundingClientRect();
 		const width = state.redPacketPanel.offsetWidth || 360;
 		const height = state.redPacketPanel.offsetHeight || 190;
 		let left = rect.left;
@@ -4654,8 +5006,9 @@ import {
 		const insideRedPacket = Boolean(
 			state.redPacketPanel?.contains(target) || state.redPacketLauncher?.contains(target)
 		);
+		const insideV2Toolbar = Boolean(state.v2Toolbar?.contains(target));
 
-		if (insideDrawing || insideFile || insideVoice || insideRedPacket) return;
+		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar) return;
 
 		if (drawingOpen) closePanel();
 		if (fileOpen) closeFilePanel();
@@ -4722,12 +5075,14 @@ import {
 		const chatDiv = document.getElementById("chat-room-div");
 		if (!wrapper || wrapper.hasAttribute("hidden")
 			|| !chatDiv || chatDiv.hasAttribute("hidden")) {
+			if (state.uiMode === "floating") return;
 			closePanel();
 			closeFilePanel();
 			closeVoicePanel();
 			closeRedPacketPanel();
 			closeCacheModal();
-			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher]) {
+			if (state.v2Toolbar) state.v2Toolbar.hidden = true;
+			for (const button of [state.toggleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -4744,6 +5099,7 @@ import {
 			positionRedPacketPanel();
 			updateRedPacketPanel();
 		}
+		updateV2ToolbarState();
 	}
 
 	function clearTransferState() {
@@ -4842,22 +5198,30 @@ import {
 		});
 
 		hook("ChatRoomUnload", 10, (args, next) => {
+			if (state.uiMode === "embedded") {
+				closePanel();
+				closeFilePanel();
+				closeVoicePanel();
+				cleanupVoicePanel();
+				closeRedPacketPanel();
+				cleanupRedPacketPanel();
+				closeCacheModal();
+				removeLauncher();
+			}
+			clearTransferState();
+			return next(args);
+		});
+
+		hook("ChatRoomLeave", 5, (args, next) => {
 			closePanel();
 			closeFilePanel();
 			closeVoicePanel();
 			cleanupVoicePanel();
 			closeRedPacketPanel();
 			cleanupRedPacketPanel();
-			closeCacheModal();
-			clearTransferState();
-			removeLauncher();
-			return next(args);
-		});
-
-		hook("ChatRoomLeave", 5, (args, next) => {
-			closeRedPacketPanel();
-			cleanupRedPacketPanel();
 			cleanupRedPackets();
+			closeCacheModal();
+			removeLauncher();
 			return next(args);
 		});
 

@@ -4,6 +4,7 @@ import {
 	DEFAULT_BRUSH_WIDTH,
 	DEFAULT_BRUSH_COLOR,
 	DEFAULT_TEXT_SIZE,
+	USE_V2_UI,
 } from "../constants.js";
 
 export const state = {
@@ -11,8 +12,16 @@ export const state = {
 	mod: null,
 	api: null,
 	toggleLauncher: null,
-	buttonsCollapsed: true,
+	buttonsCollapsed: false,
+	uiMode: USE_V2_UI ? "embedded" : "floating",
+	floatingOffset: { x: 0, y: 0 },
+	floatingBase: null,
+	floatingDrag: null,
+	suppressFloatingClick: false,
+	uiSwitchLauncher: null,
 	launcher: null,
+	v2Toolbar: null,
+	v2Buttons: new Map(),
 	fileLauncher: null,
 	voiceLauncher: null,
 	redPacketLauncher: null,

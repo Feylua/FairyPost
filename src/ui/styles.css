@@ -3,6 +3,7 @@
 #fairy-post-file-launcher,
 #fairy-post-voice-launcher,
 #fairy-post-redpacket-launcher,
+#fairy-post-ui-switch-launcher,
 #fairy-post-cache-launcher {
 	position: fixed;
 	left: 0;
@@ -30,6 +31,7 @@
 #fairy-post-file-launcher:hover,
 #fairy-post-voice-launcher:hover,
 #fairy-post-redpacket-launcher:hover,
+#fairy-post-ui-switch-launcher:hover,
 #fairy-post-cache-launcher:hover {
 	background: #3a3a46;
 	opacity: 1;
@@ -48,6 +50,7 @@
 #fairy-post-file-launcher svg,
 #fairy-post-voice-launcher svg,
 #fairy-post-redpacket-launcher svg,
+#fairy-post-ui-switch-launcher svg,
 #fairy-post-cache-launcher svg {
 	display: block;
 	width: 22px;
@@ -1128,4 +1131,276 @@
 #fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {
 	border-color: #fff;
 	box-shadow: 0 0 0 2px #3d6df0;
+}
+
+/* New v1.2.3 toolbar */
+#fairy-post-v2-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	height: 38px;
+	padding: 2px 4px;
+	box-sizing: border-box;
+	background: #fff;
+	border: none;
+	color: #111;
+	font: 12px/1 Arial, Helvetica, sans-serif;
+	overflow-x: auto;
+	overflow-y: hidden;
+	pointer-events: auto;
+	z-index: 5;
+}
+#fairy-post-v2-toolbar[hidden] {
+	display: none !important;
+}
+#fairy-post-v2-toolbar button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	color: #111;
+	cursor: pointer;
+	font: 12px/1 Arial, Helvetica, sans-serif;
+	white-space: nowrap;
+}
+#fairy-post-v2-toolbar button:hover {
+	background: #eee;
+}
+#fairy-post-v2-toolbar button.is-active {
+	background: #e5e5e5;
+	color: #111;
+}
+#fairy-post-v2-toolbar button svg {
+	width: 30px;
+	height: 30px;
+	stroke: currentColor;
+	stroke-width: 1.7;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	pointer-events: none;
+}
+
+/* New v1.2.3 white/black theme, applied over the retained panel renderers */
+body.fairy-post-v2 #fairy-post-panel {
+	background: #fff;
+	border: 1px solid #111;
+	padding: 8px;
+	box-sizing: border-box;
+	color: #111;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+body.fairy-post-v2 #fairy-post-toolbar {
+	background: #fff;
+	border: 1px solid #111;
+	color: #111;
+	box-shadow: none;
+}
+body.fairy-post-v2 #fairy-post-toolbar button {
+	background: #fff;
+	border: 1px solid #111;
+	border-radius: 0;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-toolbar button:hover {
+	background: #eee;
+}
+body.fairy-post-v2 #fairy-post-toolbar button[data-action="send"],
+body.fairy-post-v2 #fairy-post-toolbar button[data-menu][aria-expanded="true"] {
+	background: #111;
+	border-color: #111;
+	color: #fff;
+}
+body.fairy-post-v2 #fairy-post-toolbar button[data-action="send"]:hover,
+body.fairy-post-v2 #fairy-post-toolbar button[data-menu][aria-expanded="true"]:hover {
+	background: #333;
+}
+body.fairy-post-v2 #fairy-post-canvas {
+	box-shadow: 0 0 0 1px #111;
+	border-radius: 0;
+}
+body.fairy-post-v2 #fairy-post-stage {
+	border-radius: 0;
+}
+body.fairy-post-v2 #fairy-post-resize-handle {
+	background: linear-gradient(135deg, transparent 0%, transparent 52%, #111 53%, #111 100%);
+	border-radius: 0;
+}
+body.fairy-post-v2 #fairy-post-resize-handle::after {
+	border-color: #fff;
+}
+body.fairy-post-v2 #fairy-post-text-overlay {
+	border-color: #111;
+	background: rgba(255, 255, 255, 0.15);
+}
+body.fairy-post-v2 #fairy-post-text-drag,
+body.fairy-post-v2 #fairy-post-text-rotate {
+	background: #fff;
+	border-color: #111;
+	border-radius: 0;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-size-track {
+	background: #fff;
+	border-color: #111;
+}
+body.fairy-post-v2 #fairy-post-size-fill {
+	background: #111;
+}
+body.fairy-post-v2 #fairy-post-size-text {
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-status > span {
+	background: #fff;
+	border-color: #111;
+	color: #a00000;
+}
+body.fairy-post-v2 #fairy-post-placement-bar {
+	background: #fff;
+	border-color: #111;
+	color: #111;
+	box-shadow: none;
+}
+body.fairy-post-v2 #fairy-post-placement-bar button {
+	background: #fff;
+	border-color: #111;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-placement-bar button:hover {
+	background: #eee;
+}
+body.fairy-post-v2 #fairy-post-placement-bar button[data-place-action="confirm"] {
+	background: #111;
+	border-color: #111;
+	color: #fff;
+}
+body.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu {
+	background: #fff;
+	border-color: #111;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+body.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button {
+	background: #fff;
+	color: #111;
+	border-color: transparent;
+}
+body.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button:hover {
+	background: #eee;
+	border-color: #111;
+}
+body.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button.is-active,
+body.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button[aria-pressed="true"] {
+	background: #111;
+	color: #fff;
+	border-color: #111;
+}
+body.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {
+	background: var(--swatch, #000) !important;
+	border-color: #111;
+}
+body.fairy-post-v2 #fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {
+	border-color: #111;
+	box-shadow: 0 0 0 2px #111;
+}
+body.fairy-post-v2 #fairy-post-toolbar .fairy-post-image-url input {
+	background: #fff;
+	border-color: #111;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-file-panel,
+body.fairy-post-v2 #fairy-post-voice-panel,
+body.fairy-post-v2 #fairy-post-redpacket-panel {
+	background: #fff;
+	border-color: #111;
+	border-radius: 0;
+	color: #111;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+body.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-header,
+body.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-header,
+body.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-header {
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-close,
+body.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-close,
+body.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-close {
+	background: #fff;
+	border-color: #111;
+	border-radius: 0;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-preview,
+body.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-preview {
+	background: #fff;
+	border-color: #111;
+	border-radius: 0;
+}
+body.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-name {
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-meta,
+body.fairy-post-v2 #fairy-post-voice-panel #fairy-post-voice-time,
+body.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-available {
+	color: #444;
+}
+body.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-actions button,
+body.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-actions button {
+	background: #fff;
+	border-color: #111;
+	border-radius: 0;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-file-panel .fairy-post-file-actions button:hover,
+body.fairy-post-v2 #fairy-post-voice-panel .fairy-post-voice-actions button:hover {
+	background: #eee;
+}
+body.fairy-post-v2 #fairy-post-file-panel #fairy-post-file-send,
+body.fairy-post-v2 #fairy-post-voice-panel #fairy-post-voice-send,
+body.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-send {
+	background: #111;
+	border-color: #111;
+	color: #fff;
+}
+body.fairy-post-v2 #fairy-post-file-panel #fairy-post-file-send:hover,
+body.fairy-post-v2 #fairy-post-voice-panel #fairy-post-voice-send:hover,
+body.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {
+	background: #333;
+}
+body.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-field {
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-redpacket-panel .fairy-post-redpacket-field input {
+	background: #fff;
+	border-color: #111;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-box {
+	background: #fff;
+	border-color: #111;
+	border-radius: 0;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-title,
+body.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-message {
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-actions button {
+	background: #fff;
+	border-color: #111;
+	border-radius: 0;
+	color: #111;
+}
+body.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-actions button:hover {
+	background: #eee;
+}
+body.fairy-post-v2 #fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {
+	background: #111;
+	border-color: #111;
+	color: #fff;
 }
