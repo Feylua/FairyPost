@@ -51,6 +51,7 @@ function sendPresence(kind, target = 0) {
 		Tag: PRESENCE_CONTENT,
 		K: kind,
 		V: MOD_VERSION,
+		MV: MOD_VERSION,
 	};
 	const message = {
 		Type: "Hidden",

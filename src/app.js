@@ -49,6 +49,46 @@ import {
 	 * 0. 常量
 	 * ================================================================== */
 
+	const PLUGIN_HIDDEN_CONTENTS = new Set([
+		CONTENT,
+		REQUEST_CONTENT,
+		PRESENCE_CONTENT,
+		RED_PACKET_CONTENT,
+		RED_PACKET_CLAIM_CONTENT,
+		RED_PACKET_RESULT_CONTENT,
+		RED_PACKET_REJECT_CONTENT,
+	]);
+
+	function parseModVersion(value) {
+		const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value || ""));
+		if (!match) return null;
+		return {
+			major: Number(match[1]),
+			minor: Number(match[2]),
+			patch: Number(match[3]),
+		};
+	}
+
+	const CURRENT_MOD_VERSION = parseModVersion(MOD_VERSION);
+
+	function isSameMinorVersion(value) {
+		const version = parseModVersion(value);
+		if (!version || !CURRENT_MOD_VERSION) return false;
+		return version.major === CURRENT_MOD_VERSION.major
+			&& version.minor === CURRENT_MOD_VERSION.minor;
+	}
+
+	function findPluginEntry(data) {
+		if (!data || !Array.isArray(data.Dictionary)) return null;
+		return data.Dictionary.find((item) => item && item.Tag === data.Content) || null;
+	}
+
+	function shouldIgnorePluginPacket(data) {
+		if (!data || !PLUGIN_HIDDEN_CONTENTS.has(data.Content)) return false;
+		const entry = findPluginEntry(data);
+		return !entry || !isSameMinorVersion(entry.MV);
+	}
+
 
 
 	function localToast(text) {
@@ -1157,43 +1197,71 @@ import {
 		}
 	}
 
+	function randomNormal() {
+		let u = 0;
+		let v = 0;
+		while (u === 0) u = Math.random();
+		while (v === 0) v = Math.random();
+		return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+	}
+
+	function randomTruncatedNormal(mean, std, upper) {
+		if (!(mean > 0) || !(std > 0)) return 0;
+		for (let i = 0; i < 100; i++) {
+			const value = mean + std * randomNormal();
+			if (value >= 0 && value <= upper) return value;
+		}
+		return Math.max(0, Math.min(upper, mean));
+	}
+
 	function splitRedPacket(total, count) {
 		if (count <= 1) return [total];
 
-		const extra = total - count;
-		if (extra <= 0) return new Array(count).fill(1);
+		const available = Math.max(0, total - count);
+		const unit = Math.floor(available / count);
+		const x = [];
 
-		const cuts = Array.from({ length: count - 1 }, () => Math.random() * extra)
-			.sort((a, b) => a - b);
-		const points = [0, ...cuts, extra];
-		const amounts = [];
-		let used = 0;
+		if (unit > 0) {
+			for (let i = 0; i < count; i++) {
+				x.push(randomTruncatedNormal(unit / 2, unit / 6, unit));
+			}
+		} else {
+			for (let i = 0; i < count; i++) x.push(0);
+		}
+
+		let xTotal = x.reduce((sum, value) => sum + value, 0);
+		if (xTotal > available) {
+			const scale = available / xTotal;
+			for (let i = 0; i < x.length; i++) x[i] *= scale;
+			xTotal = available;
+		}
+		const yTotal = Math.max(0, available - xTotal);
+		const cuts = yTotal > 0
+			? Array.from({ length: count - 1 }, () => Math.random() * yTotal).sort((a, b) => a - b)
+			: [];
+		const points = [0, ...cuts, yTotal];
+		const raw = [];
 
 		for (let i = 0; i < count; i++) {
-			const gap = points[i + 1] - points[i];
-			const base = Math.floor(gap);
-			amounts.push(base);
-			used += base;
+			raw.push(1 + x[i] + (points[i + 1] - points[i]));
 		}
 
-		const remainder = extra - used;
-		const fractions = amounts
-			.map((base, index) => ({
-				index,
-				fraction: points[index + 1] - points[index] - base,
-			}))
+		const amounts = raw.map((value) => Math.floor(value));
+		let used = amounts.reduce((sum, value) => sum + value, 0);
+		const fractions = raw
+			.map((value, index) => ({ index, fraction: value - Math.floor(value) }))
 			.sort((a, b) => b.fraction - a.fraction);
 
-		for (let i = 0; i < remainder; i++) {
+		for (let i = 0; used < total; i++) {
 			amounts[fractions[i % count].index] += 1;
+			used += 1;
 		}
 
-		const result = amounts.map((amount) => amount + 1);
-		for (let i = result.length - 1; i > 0; i--) {
+		for (let i = amounts.length - 1; i > 0; i--) {
 			const j = Math.floor(Math.random() * (i + 1));
-			[result[i], result[j]] = [result[j], result[i]];
+			[amounts[i], amounts[j]] = [amounts[j], amounts[i]];
 		}
-		return result;
+		return amounts;
 	}
 
 	async function sendRedPacket() {
@@ -1251,6 +1319,7 @@ import {
 				Dictionary: [{
 					Tag: RED_PACKET_CONTENT,
 					V: PROTO,
+					MV: MOD_VERSION,
 					ID: id,
 					N: count,
 					Total: total,
@@ -1300,11 +1369,12 @@ import {
 			ServerSend("ChatRoomChat", {
 				Type: "Hidden",
 				Content: RED_PACKET_REJECT_CONTENT,
-				Target: member,
 				Dictionary: [{
 					Tag: RED_PACKET_REJECT_CONTENT,
 					V: PROTO,
+					MV: MOD_VERSION,
 					ID: id,
+					To: member,
 					R: reason,
 				}],
 			});
@@ -1387,11 +1457,12 @@ import {
 		ServerSend("ChatRoomChat", {
 			Type: "Hidden",
 			Content: RED_PACKET_CLAIM_CONTENT,
-			Target: packet.senderMemberNumber,
 			Dictionary: [{
 				Tag: RED_PACKET_CLAIM_CONTENT,
 				V: PROTO,
+				MV: MOD_VERSION,
 				ID: packet.id,
+				To: packet.senderMemberNumber,
 			}],
 		});
 	}
@@ -1532,11 +1603,12 @@ import {
 			ServerSend("ChatRoomChat", {
 				Type: "Hidden",
 				Content: RED_PACKET_RESULT_CONTENT,
-				Target: member,
 				Dictionary: [{
 					Tag: RED_PACKET_RESULT_CONTENT,
 					V: PROTO,
+					MV: MOD_VERSION,
 					ID: id,
+					To: member,
 					I: index,
 					N: count,
 					A: amount,
@@ -1556,6 +1628,7 @@ import {
 			? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_CLAIM_CONTENT)
 			: null;
 		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+		if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
 
 		const packet = state.outgoingRedPackets.get(entry.ID);
 		if (!packet) return;
@@ -1635,6 +1708,7 @@ import {
 			? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_RESULT_CONTENT)
 			: null;
 		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+		if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
 
 		const packet = state.incomingRedPackets.get(entry.ID);
 		if (!packet || packet.senderMemberNumber !== member) return;
@@ -1656,6 +1730,7 @@ import {
 			? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_REJECT_CONTENT)
 			: null;
 		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+		if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
 
 		const packet = state.incomingRedPackets.get(entry.ID);
 		if (!packet || packet.senderMemberNumber !== member || packet.claimed || packet.rejected) return;
@@ -4431,6 +4506,7 @@ import {
 				Dictionary: [{
 					Tag: REQUEST_CONTENT,
 					V: PROTO,
+					MV: MOD_VERSION,
 					ID: transfer.id,
 					Total: transfer.total,
 					N: transfer.count,
@@ -4491,6 +4567,7 @@ import {
 	function onHiddenMessage(data, sender) {
 		if (!state.active) return false;
 		if (!data || data.Type !== "Hidden") return false;
+		if (shouldIgnorePluginPacket(data)) return true;
 
 		if (data.Content === PRESENCE_CONTENT) {
 			handlePresence(data, sender);
@@ -4771,10 +4848,16 @@ import {
 			cleanupVoicePanel();
 			closeRedPacketPanel();
 			cleanupRedPacketPanel();
-			cleanupRedPackets();
 			closeCacheModal();
 			clearTransferState();
 			removeLauncher();
+			return next(args);
+		});
+
+		hook("ChatRoomLeave", 5, (args, next) => {
+			closeRedPacketPanel();
+			cleanupRedPacketPanel();
+			cleanupRedPackets();
 			return next(args);
 		});
 

@@ -1,6 +1,7 @@
 import {
 	PROTO,
 	CONTENT,
+	MOD_VERSION,
 	ACTION_PLACEHOLDER,
 	MAX_BOARD_W,
 	MAX_BOARD_H,
@@ -43,6 +44,7 @@ export function buildChunkPayload(record, index) {
 	const payload = {
 		Tag: CONTENT,
 		V: PROTO,
+		MV: MOD_VERSION,
 		ID: record.id,
 		I: index,
 		N: record.count,

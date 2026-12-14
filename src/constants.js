@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.2.1";
+export const MOD_VERSION = "1.2.2";
 
 export const PROTO = 1;
 export const CONTENT = "FairyPost";
