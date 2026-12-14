@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.2.0";
+export const MOD_VERSION = "1.2.1";
 
 export const PROTO = 1;
 export const CONTENT = "FairyPost";
@@ -116,4 +116,5 @@ export const SIZE_TRACK_ID = "fairy-post-size-track";
 export const SIZE_FILL_ID = "fairy-post-size-fill";
 export const SIZE_TEXT_ID = "fairy-post-size-text";
 export const STATUS_ID = "fairy-post-status";
+export const UNDO_ID = "fairy-post-undo";
 export const SEND_ID = "fairy-post-send";

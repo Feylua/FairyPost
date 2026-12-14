@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.2.0
+// @version      1.2.1
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -22,7 +22,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.2.0";
+  var MOD_VERSION = "1.2.1";
   var PROTO = 1;
   var CONTENT = "FairyPost";
   var REQUEST_CONTENT = "FairyPostRequest";
@@ -73,7 +73,6 @@
   var CHUNK_B64_CHARS = 120 * 1024;
   var MAX_CHUNKS = Math.ceil(MAX_FILE_B64_CHARS / CHUNK_B64_CHARS);
   var MAX_INCOMING_TRANSFERS = 16;
-  var TRANSFER_TIMEOUT_MS = 1e4;
   var TRANSFER_RETENTION_MS = 5 * 60 * 1e3;
   var CHUNK_SEND_INTERVAL_MS = 120;
   var BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -131,6 +130,7 @@
   var SIZE_FILL_ID = "fairy-post-size-fill";
   var SIZE_TEXT_ID = "fairy-post-size-text";
   var STATUS_ID = "fairy-post-status";
+  var UNDO_ID = "fairy-post-undo";
   var SEND_ID = "fairy-post-send";
 
   // src/core/state.js
@@ -174,6 +174,9 @@
     placement: null,
     textPlacement: null,
     sendBtn: null,
+    undoBtn: null,
+    history: [],
+    historyLimit: 3,
     drawing: false,
     dirty: false,
     sending: false,
@@ -1961,24 +1964,33 @@
     }
   }
   function splitRedPacket(total, count) {
+    if (count <= 1) return [total];
+    const extra = total - count;
+    if (extra <= 0) return new Array(count).fill(1);
+    const cuts = Array.from({ length: count - 1 }, () => Math.random() * extra).sort((a, b) => a - b);
+    const points = [0, ...cuts, extra];
     const amounts = [];
-    let remaining = total;
+    let used = 0;
     for (let i = 0; i < count; i++) {
-      const left = count - i;
-      if (left === 1) {
-        amounts.push(remaining);
-        break;
-      }
-      const max = remaining - (left - 1);
-      const amount = 1 + Math.floor(Math.random() * Math.max(1, max));
-      amounts.push(amount);
-      remaining -= amount;
+      const gap = points[i + 1] - points[i];
+      const base = Math.floor(gap);
+      amounts.push(base);
+      used += base;
     }
-    for (let i = amounts.length - 1; i > 0; i--) {
+    const remainder = extra - used;
+    const fractions = amounts.map((base, index) => ({
+      index,
+      fraction: points[index + 1] - points[index] - base
+    })).sort((a, b) => b.fraction - a.fraction);
+    for (let i = 0; i < remainder; i++) {
+      amounts[fractions[i % count].index] += 1;
+    }
+    const result = amounts.map((amount) => amount + 1);
+    for (let i = result.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [amounts[i], amounts[j]] = [amounts[j], amounts[i]];
+      [result[i], result[j]] = [result[j], result[i]];
     }
-    return amounts;
+    return result;
   }
   async function sendRedPacket() {
     if (state.sending) return;
@@ -2035,6 +2047,18 @@
           Total: total
         }]
       });
+      const selfMember = Number(window.Player?.MemberNumber) || 0;
+      const ownPacket = {
+        id,
+        total,
+        count,
+        sender: window.Player,
+        senderMemberNumber: selfMember,
+        senderName,
+        settled: /* @__PURE__ */ new Map()
+      };
+      state.incomingRedPackets.set(id, ownPacket);
+      createRedPacketCard(ownPacket);
       if (state.redPacketPanel) {
         const totalInput = state.redPacketPanel.querySelector(`#${RED_PACKET_TOTAL_ID}`);
         const countInput = state.redPacketPanel.querySelector(`#${RED_PACKET_COUNT_ID}`);
@@ -2175,6 +2199,35 @@
   function claimRedPacket(entry) {
     if (!entry || entry.claimed || entry.rejected || entry.claiming) return;
     if (!window.ChatRoomData || typeof ServerSend !== "function") return;
+    if (entry.senderMemberNumber === Number(window.Player?.MemberNumber)) {
+      const outgoing = state.outgoingRedPackets.get(entry.id);
+      if (!outgoing) {
+        if (entry.button) {
+          entry.button.disabled = true;
+          entry.button.textContent = "\u5DF2\u8FC7\u671F";
+        }
+        if (entry.note) {
+          entry.note.hidden = false;
+          entry.note.textContent = "\u7EA2\u5305\u8BB0\u5F55\u5DF2\u5931\u6548";
+        }
+        return;
+      }
+      const share = assignRedPacketShare(outgoing, entry.senderMemberNumber);
+      if (!share) {
+        entry.rejected = true;
+        if (entry.button) {
+          entry.button.disabled = true;
+          entry.button.textContent = "\u5DF2\u62A2\u5B8C";
+        }
+        if (entry.note) {
+          entry.note.hidden = false;
+          entry.note.textContent = "\u7EA2\u5305\u5DF2\u7ECF\u62A2\u5B8C";
+        }
+        return;
+      }
+      settleRedPacketClaim(entry, share.index, entry.count, share.amount);
+      return;
+    }
     entry.claiming = true;
     if (entry.button) {
       entry.button.disabled = true;
@@ -2218,6 +2271,18 @@
     state.incomingRedPackets.set(packet.id, packet);
     createRedPacketCard(packet);
   }
+  function assignRedPacketShare(packet, member) {
+    if (!packet) return null;
+    const previous = packet.claimed.get(member);
+    if (previous) return previous;
+    if (packet.claimCount >= packet.count) return null;
+    const index = packet.claimCount + 1;
+    const amount = packet.amounts[index - 1];
+    if (!Number.isInteger(amount) || amount < 1) return null;
+    packet.claimed.set(member, { index, amount });
+    packet.claimCount += 1;
+    return { index, amount };
+  }
   function sendRedPacketResult(member, id, index, count, amount) {
     try {
       ServerSend("ChatRoomChat", {
@@ -2245,40 +2310,20 @@
     if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
     const packet = state.outgoingRedPackets.get(entry.ID);
     if (!packet) return;
-    const previous = packet.claimed.get(member);
-    if (previous) {
-      sendRedPacketResult(member, entry.ID, previous.index, packet.count, previous.amount);
-      return;
-    }
-    if (packet.claimCount >= packet.count) {
+    const share = assignRedPacketShare(packet, member);
+    if (!share) {
       sendRedPacketReject(member, entry.ID, "finished");
       return;
     }
-    const index = packet.claimCount + 1;
-    const amount = packet.amounts[index - 1];
-    if (!Number.isInteger(amount) || amount < 1) return;
-    packet.claimed.set(member, { index, amount });
-    packet.claimCount += 1;
-    sendRedPacketResult(member, entry.ID, index, packet.count, amount);
+    sendRedPacketResult(member, entry.ID, share.index, packet.count, share.amount);
     setTimeout(() => {
       if (state.outgoingRedPackets.get(entry.ID) === packet) {
-        sendRedPacketResult(member, entry.ID, index, packet.count, amount);
+        sendRedPacketResult(member, entry.ID, share.index, packet.count, share.amount);
       }
     }, 300);
   }
-  function handleRedPacketResult(data, sender) {
-    if (!sender || !window.ChatRoomData) return;
-    const member = Number(sender.MemberNumber) || 0;
-    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_RESULT_CONTENT) : null;
-    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
-    const packet = state.incomingRedPackets.get(entry.ID);
-    if (!packet || packet.senderMemberNumber !== member) return;
-    const index = Number(entry.I);
-    const count = Number(entry.N);
-    const amount = Number(entry.A);
-    if (!Number.isInteger(index) || !Number.isInteger(count) || !Number.isInteger(amount)) return;
-    if (index < 1 || index > count || count !== packet.count || amount < 1) return;
-    const settledKey = `${entry.ID}:${index}`;
+  function settleRedPacketClaim(packet, index, count, amount) {
+    const settledKey = `${packet.id}:${index}`;
     if (!packet.settled) packet.settled = /* @__PURE__ */ new Map();
     if (packet.settled.has(settledKey)) {
       clearRedPacketTimer(packet);
@@ -2323,6 +2368,20 @@
     } catch (error) {
       console.warn("[FairyPost] red packet action failed", error);
     }
+  }
+  function handleRedPacketResult(data, sender) {
+    if (!sender || !window.ChatRoomData) return;
+    const member = Number(sender.MemberNumber) || 0;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === RED_PACKET_RESULT_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    const packet = state.incomingRedPackets.get(entry.ID);
+    if (!packet || packet.senderMemberNumber !== member) return;
+    const index = Number(entry.I);
+    const count = Number(entry.N);
+    const amount = Number(entry.A);
+    if (!Number.isInteger(index) || !Number.isInteger(count) || !Number.isInteger(amount)) return;
+    if (index < 1 || index > count || count !== packet.count || amount < 1) return;
+    settleRedPacketClaim(packet, index, count, amount);
   }
   function handleRedPacketReject(data, sender) {
     if (!sender) return;
@@ -2425,7 +2484,6 @@
 </div>
 <div id="${TOOLBAR_ID}">
 	<button type="button" data-action="close" title="\u5173\u95ED\u753B\u677F">\xD7</button>
-	<button type="button" data-action="clear" title="\u6E05\u7A7A\u753B\u677F">\u6E05\u7A7A</button>
 	<button type="button" data-action="image" data-menu="image" aria-expanded="false" title="\u63D2\u5165\u56FE\u7247">
 		<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
 			<rect x="3" y="4" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
@@ -2441,6 +2499,8 @@
 		<div id="${SIZE_TRACK_ID}"><div id="${SIZE_FILL_ID}"></div></div>
 		<div id="${SIZE_TEXT_ID}">0.0KB/${(MAX_B64_CHARS / 1024).toFixed(1)}KB</div>
 	</div>
+	<button type="button" id="${UNDO_ID}" data-action="undo" disabled title="\u64A4\u9500\u4E0A\u4E00\u6B65">\u64A4\u9500 0/3</button>
+	<button type="button" data-action="clear" title="\u6E05\u7A7A\u753B\u677F">\u6E05\u7A7A</button>
 	<button type="button" id="${SEND_ID}" data-action="send" disabled title="\u53D1\u9001\u6D82\u9E26">\u53D1\u9001</button>
 
 	<div class="fairy-post-menu" data-menu-panel="tool" hidden>
@@ -2487,7 +2547,9 @@
     state.stage = stage;
     state.stageCtx = stageCtx;
     state.sendBtn = panel.querySelector(`#${SEND_ID}`);
+    state.undoBtn = panel.querySelector(`#${UNDO_ID}`);
     state.imageInput = panel.querySelector(`#${IMAGE_INPUT_ID}`);
+    updateUndoButton();
     const board = panel.querySelector(`#${BOARD_ID}`);
     if (board) {
       board.style.width = `${state.boardW}px`;
@@ -2584,6 +2646,9 @@
       switch (button.dataset.action) {
         case "close":
           closePanel();
+          break;
+        case "undo":
+          undoCanvas();
           break;
         case "clear":
           resetCanvas();
@@ -2686,6 +2751,7 @@
     event.stopPropagation();
     clearStatus();
     closeMenus();
+    pushHistory();
     const board = state.panel.querySelector(`#${BOARD_ID}`);
     const rect = board?.getBoundingClientRect();
     if (!rect || !rect.width || !rect.height) return;
@@ -2790,7 +2856,7 @@
     content.textContent = "";
     content.contentEditable = "true";
     drag.hidden = false;
-    rotate.hidden = true;
+    rotate.hidden = false;
     measureTextPlacement(state.textPlacement);
     updateTextOverlayGeometry(state.textPlacement);
     showTextUI();
@@ -2849,7 +2915,7 @@
     overlay.style.width = `${placement.boxW * scale}px`;
     overlay.style.height = `${placement.boxH * scale}px`;
     overlay.style.transform = `rotate(${placement.rotation}deg)`;
-    overlay.classList.toggle("stage2", placement.stage === 2);
+    overlay.classList.remove("stage2");
     content.style.fontFamily = placement.fontFamily;
     content.style.fontSize = `${placement.fontSize * scale}px`;
     content.style.lineHeight = `${placement.lineHeight * scale}px`;
@@ -2859,7 +2925,7 @@
     const editable = placement.stage === 1 ? "true" : "false";
     if (content.contentEditable !== editable) content.contentEditable = editable;
     drag.hidden = false;
-    rotate.hidden = placement.stage !== 2;
+    rotate.hidden = false;
   }
   function onTextInput(event) {
     event.stopPropagation();
@@ -2934,10 +3000,13 @@
   }
   function beginTextRotate(event) {
     const placement = state.textPlacement;
-    if (!placement || placement.stage !== 2) return;
+    if (!placement) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const { overlay } = getTextOverlayParts();
     if (!overlay) return;
+    const { content, drag } = getTextOverlayParts();
+    const target = event.target;
+    if (target === content || drag && target instanceof Node && drag.contains(target)) return;
     event.preventDefault();
     event.stopPropagation();
     const rect = overlay.getBoundingClientRect();
@@ -2995,16 +3064,11 @@
       return;
     }
     clearStatus();
-    placement.stage = 2;
-    placement.rotation = 0;
-    placement.stageChangedAt = Date.now();
     placement.drag = null;
     placement.rotate = null;
     const { content } = getTextOverlayParts();
     content?.blur();
-    updateTextOverlayGeometry(placement);
-    updateTextBar();
-    positionPanel();
+    confirmTextStage2();
   }
   function drawTextPlacement(ctx, placement) {
     if (!ctx || !placement) return;
@@ -3026,7 +3090,7 @@
   }
   function confirmTextStage2() {
     const placement = state.textPlacement;
-    if (!placement || placement.stage !== 2) return;
+    if (!placement) return;
     const output = document.createElement("canvas");
     output.width = state.boardW;
     output.height = state.boardH;
@@ -3043,6 +3107,7 @@
       localToast("\u6587\u5B57\u5904\u7406\u5931\u8D25");
       return;
     }
+    pushHistory();
     state.ctx.clearRect(0, 0, state.boardW, state.boardH);
     state.ctx.drawImage(output, 0, 0);
     finishTextPlacement();
@@ -3099,12 +3164,12 @@
     const back = bar.querySelector('[data-place-action="back"]');
     const cancel = bar.querySelector('[data-place-action="cancel"]');
     const confirm = bar.querySelector('[data-place-action="confirm"]');
-    if (step) step.textContent = placement.stage === 1 ? "1/2 \u8F93\u5165\u4E0E\u79FB\u52A8" : "2/2 \u79FB\u52A8\u4E0E\u65CB\u8F6C";
+    if (step) step.textContent = "1/1 \u8F93\u5165\u3001\u79FB\u52A8\u4E0E\u65CB\u8F6C";
     if (back) back.hidden = true;
     if (cancel) cancel.title = "\u53D6\u6D88\u6587\u5B57";
     if (confirm) {
-      confirm.textContent = placement.stage === 1 ? "\u4E0B\u4E00\u6B65" : "\u786E\u5B9A\u6587\u5B57";
-      confirm.title = placement.stage === 1 ? "\u786E\u8BA4\u6587\u5B57\u5E76\u8FDB\u5165\u79FB\u52A8\u4E0E\u65CB\u8F6C" : "\u5C06\u6587\u5B57\u6805\u683C\u5316";
+      confirm.textContent = "\u786E\u5B9A\u6587\u5B57";
+      confirm.title = "\u5C06\u6587\u5B57\u6805\u683C\u5316";
     }
   }
   function getMenu(name) {
@@ -3553,11 +3618,7 @@
       if (action === "cancel") {
         cancelTextPlacement();
       } else if (action === "confirm") {
-        if (state.textPlacement.stage === 1) {
-          confirmTextStage1();
-        } else if (Date.now() - state.textPlacement.stageChangedAt > 350) {
-          confirmTextStage2();
-        }
+        confirmTextStage1();
       }
       return;
     }
@@ -3908,6 +3969,7 @@
       localToast("\u56FE\u7247\u592A\u5927\uFF0C\u8BF7\u7F29\u5C0F\u6216\u91CD\u65B0\u88C1\u526A");
       return;
     }
+    pushHistory();
     state.ctx.clearRect(0, 0, state.boardW, state.boardH);
     state.ctx.drawImage(output, 0, 0);
     finishImagePlacement();
@@ -3925,8 +3987,54 @@
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     clearStatus();
+    state.history.length = 0;
+    updateUndoButton();
     setDirty(false);
     scheduleSizeMeterUpdate();
+  }
+  function updateUndoButton() {
+    if (!state.undoBtn) return;
+    const count = state.history.length;
+    state.undoBtn.textContent = `\u64A4\u9500 ${count}/${state.historyLimit}`;
+    state.undoBtn.disabled = count === 0;
+  }
+  function pushHistory() {
+    if (!state.ctx || state.imageLoading) return;
+    try {
+      const imageData = state.ctx.getImageData(0, 0, state.boardW, state.boardH);
+      state.history.push({
+        width: state.boardW,
+        height: state.boardH,
+        imageData,
+        dirty: state.dirty
+      });
+      if (state.history.length > state.historyLimit) {
+        state.history.splice(0, state.history.length - state.historyLimit);
+      }
+      updateUndoButton();
+    } catch (error) {
+      console.warn("[FairyPost] history snapshot failed", error);
+    }
+  }
+  function undoCanvas() {
+    if (!state.ctx || state.textPlacement || state.placement || state.imageLoading) return;
+    const snapshot = state.history.pop();
+    if (!snapshot) {
+      updateUndoButton();
+      return;
+    }
+    if (snapshot.width !== state.boardW || snapshot.height !== state.boardH) {
+      applyBoardSize(snapshot.width, snapshot.height);
+    }
+    try {
+      state.ctx.putImageData(snapshot.imageData, 0, 0);
+    } catch (error) {
+      console.warn("[FairyPost] undo failed", error);
+    }
+    setDirty(snapshot.dirty);
+    clearStatus();
+    scheduleSizeMeterUpdate();
+    updateUndoButton();
   }
   function setDirty(value) {
     state.dirty = Boolean(value);
@@ -4012,6 +4120,7 @@
       return;
     }
     if (state.tool === "bucket") {
+      pushHistory();
       if (floodFill(point.x, point.y, state.color)) {
         setDirty(true);
         scheduleSizeMeterUpdate();
@@ -4024,6 +4133,7 @@
     state.lastX = point.x;
     state.lastY = point.y;
     state.dirtyAtStart = state.dirty;
+    pushHistory();
     try {
       state.canvas.setPointerCapture(event.pointerId);
     } catch {
@@ -4174,13 +4284,65 @@
       }
     }, TRANSFER_RETENTION_MS);
   }
+  function trimDoodleForSend() {
+    const source = state.canvas;
+    if (!source || !state.ctx) return source;
+    let imageData;
+    try {
+      imageData = state.ctx.getImageData(0, 0, state.boardW, state.boardH);
+    } catch {
+      return source;
+    }
+    const data = imageData.data;
+    let minX = state.boardW;
+    let minY = state.boardH;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < state.boardH; y++) {
+      for (let x = 0; x < state.boardW; x++) {
+        const index = (y * state.boardW + x) * 4;
+        if (data[index] === 255 && data[index + 1] === 255 && data[index + 2] === 255 && data[index + 3] === 255) {
+          continue;
+        }
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX < minX || maxY < minY) return source;
+    const contentW = maxX - minX + 1;
+    const contentH = maxY - minY + 1;
+    const outW = Math.max(MIN_BOARD_W, Math.min(MAX_BOARD_W, contentW + 40));
+    const outH = Math.max(MIN_BOARD_H, Math.min(MAX_BOARD_H, contentH + 40));
+    const output = document.createElement("canvas");
+    output.width = outW;
+    output.height = outH;
+    const ctx = output.getContext("2d");
+    if (!ctx) return source;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(
+      source,
+      minX,
+      minY,
+      contentW,
+      contentH,
+      Math.floor((outW - contentW) / 2),
+      Math.floor((outH - contentH) / 2),
+      contentW,
+      contentH
+    );
+    return output;
+  }
   async function sendDoodle() {
     if (!state.dirty || state.sending || state.textPlacement || state.placement) return;
     if (!window.ChatRoomData || typeof ServerSend !== "function") {
       localToast("\u5F53\u524D\u4E0D\u5728\u804A\u5929\u5BA4");
       return;
     }
-    const dataUrl = state.canvas?.toDataURL("image/png");
+    const output = trimDoodleForSend();
+    const dataUrl = output?.toDataURL("image/png");
     const prefix = "data:image/png;base64,";
     const base64 = typeof dataUrl === "string" ? dataUrl.startsWith(prefix) ? dataUrl.slice(prefix.length) : dataUrl.split(",")[1] || "" : "";
     if (!base64) {
@@ -4202,8 +4364,8 @@
       chunks,
       total: base64.length,
       count: chunks.length,
-      width: state.boardW,
-      height: state.boardH,
+      width: output.width,
+      height: output.height,
       createdAt: Date.now(),
       lastResendAt: 0
     };
@@ -4308,13 +4470,32 @@
     if (kind === "file") return "\u6587\u4EF6";
     return "\u56FE\u7247";
   }
+  function scheduleIncomingRetry(transfer, attempt) {
+    if (!transfer || transfer.expired || transfer.failed) return;
+    clearTimeout(transfer.timeout);
+    const delays = [500, 1e3, 2e3, 4e3];
+    const delay = delays[attempt];
+    if (!Number.isFinite(delay)) {
+      transfer.timeout = setTimeout(() => {
+        if (transfer.expired || transfer.failed) return;
+        const noun = transferNoun(transfer.kind);
+        failIncomingTransfer(transfer, `${noun}\u63A5\u6536\u5931\u8D25\uFF08\u81EA\u52A8\u8865\u7247\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u5237\u65B0\u91CD\u8BD5\uFF09`);
+      }, 4e3);
+      return;
+    }
+    transfer.timeout = setTimeout(() => {
+      if (transfer.expired || transfer.failed) return;
+      if (transfer.received >= transfer.count) return;
+      requestMissingChunks(transfer);
+      scheduleIncomingRetry(transfer, attempt + 1);
+    }, delay);
+  }
   function handleIncomingChunk(info, sender) {
     const key = `${sender.MemberNumber}:${info.id}`;
     if (state.completedTransfers.has(key)) return;
     let transfer = state.incomingTransfers.get(key);
     if (!transfer) {
       if (state.incomingTransfers.size >= MAX_INCOMING_TRANSFERS) return;
-      const noun = transferNoun(info.kind);
       transfer = {
         key,
         id: info.id,
@@ -4339,10 +4520,8 @@
         timeout: null,
         cleanupTimer: null
       };
-      transfer.timeout = setTimeout(() => {
-        failIncomingTransfer(transfer, `${noun}\u63A5\u6536\u5931\u8D25\uFF0810 \u79D2\u5185\u672A\u6536\u9F50\uFF09`);
-      }, TRANSFER_TIMEOUT_MS);
       state.incomingTransfers.set(key, transfer);
+      scheduleIncomingRetry(transfer, 0);
     }
     if (transfer.count !== info.count || transfer.total !== info.total) return;
     if (transfer.kind !== info.kind) return;
@@ -4356,6 +4535,9 @@
     } else {
       transfer.parts[info.index] = info.chunk;
       transfer.received += 1;
+      if (transfer.received < transfer.count) {
+        scheduleIncomingRetry(transfer, 0);
+      }
     }
     if (transfer.failed) updateTransferFailure(transfer);
     if (transfer.received === transfer.count) {
@@ -4782,6 +4964,8 @@
     state.stageCtx = null;
     state.imageInput = null;
     state.sendBtn = null;
+    state.undoBtn = null;
+    state.history.length = 0;
     state.resizing = null;
     removeLauncher();
     state.style?.remove();
