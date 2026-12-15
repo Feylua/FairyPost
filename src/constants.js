@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.3.2";
+export const MOD_VERSION = "1.3.3";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -77,6 +77,7 @@ export const MAX_CROP_DIMENSION = 4096;
 export const TOGGLE_LAUNCHER_ID = "fairy-post-toggle-launcher";
 export const LAUNCHER_ID = "fairy-post-launcher";
 export const EMOJI_LAUNCHER_ID = "fairy-post-emoji-launcher";
+export const BUBBLE_LAUNCHER_ID = "fairy-post-bubble-launcher";
 export const FILE_LAUNCHER_ID = "fairy-post-file-launcher";
 export const VOICE_LAUNCHER_ID = "fairy-post-voice-launcher";
 export const RED_PACKET_LAUNCHER_ID = "fairy-post-redpacket-launcher";
@@ -92,6 +93,10 @@ export const RED_PACKET_SEND_ID = "fairy-post-redpacket-send";
 export const RED_PACKET_STATUS_ID = "fairy-post-redpacket-status";
 export const CACHE_MODAL_ID = "fairy-post-cache-modal";
 export const EMOJI_PANEL_ID = "fairy-post-emoji-panel";
+export const BUBBLE_PANEL_ID = "fairy-post-bubble-panel";
+export const BUBBLE_SIZE_LIMIT = 120 * 1024;
+export const BUBBLE_CONTENT = "FairyPostBubble";
+export const BUBBLE_SETTINGS_CONTENT = "FairyPostBubbleSettings";
 export const EMOJI_GRID_ID = "fairy-post-emoji-grid";
 export const EMOJI_STATUS_ID = "fairy-post-emoji-status";
 export const GIFT_PANEL_ID = "fairy-post-gift-panel";

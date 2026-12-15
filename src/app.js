@@ -9,7 +9,7 @@ import {
 	TRANSFER_TIMEOUT_MS, TRANSFER_RETENTION_MS, CHUNK_SEND_INTERVAL_MS, BASE64_RE,
 	MAX_IMAGE_FILE_BYTES, MAX_IMAGE_PIXELS, IMAGE_FILE_ACCEPT, IMAGE_URL_ID, IMAGE_URL_LOAD_ID, STAGE_PAD,
 	HANDLE_RADIUS, CROP_MIN_SIZE, MAX_CROP_DIMENSION,
-	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, EMOJI_LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID,
+	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID,
 	RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
 	EMOJI_PANEL_ID, EMOJI_GRID_ID, EMOJI_STATUS_ID,
 	GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, SHARE_TEXT, GIFT_CONTENT,
@@ -25,8 +25,10 @@ import {
 	TEXT_CONTENT_ID, TEXT_DRAG_ID, TEXT_ROTATE_ID, TOOLBAR_ID, PLACEMENT_BAR_ID,
 	IMAGE_INPUT_ID, SIZE_METER_ID, SIZE_TRACK_ID, SIZE_FILL_ID, SIZE_TEXT_ID,
 	STATUS_ID, UNDO_ID, SEND_ID,
+	BUBBLE_CONTENT, BUBBLE_SETTINGS_CONTENT,
 } from "./constants.js";
 import { state } from "./core/state.js";
+import { decodeImageSource } from "./core/image.js";
 import {
 	sleep, clamp, getNickname, getChatTime, appendChatCard,
 	formatFileSize, getFileExtension, sanitizeDownloadName,
@@ -61,6 +63,21 @@ import {
 	setGiftPanelCloseOthers,
 } from "./gift/gift.js";
 import {
+	bubbleIcon,
+	createBubbleLauncher,
+	toggleBubblePanel,
+	closeBubbleUi,
+	isBubblePanelOpen,
+	isBubbleUiTarget,
+	cleanupBubbleUi,
+	positionBubblePanelUi,
+	setBubblePanelCloseOthers,
+	handleBubblePacket,
+	handleBubbleSettingsPacket,
+	cleanupBubbleImageCache,
+	installBubbleHooks,
+} from "./bubble/bubble.js";
+import {
 	PRESENCE_CONTENT,
 	handlePresence,
 	installPeerHooks,
@@ -80,6 +97,8 @@ import {
 		RED_PACKET_RESULT_CONTENT,
 		RED_PACKET_REJECT_CONTENT,
 		GIFT_CONTENT,
+		BUBBLE_CONTENT,
+		BUBBLE_SETTINGS_CONTENT,
 	]);
 
 	const EMOJI_REPO = "Feylua/FairyPost";
@@ -257,7 +276,7 @@ import {
 			closeFilePanel();
 			closeVoicePanel();
 			closeRedPacketPanel();
-			for (const button of [state.toggleLauncher, state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+			for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -287,6 +306,13 @@ import {
 			document.body.appendChild(emojiLauncher);
 		}
 		state.emojiLauncher = emojiLauncher;
+
+		let bubbleLauncher = document.getElementById(BUBBLE_LAUNCHER_ID);
+		if (!bubbleLauncher) {
+			bubbleLauncher = createBubbleLauncher();
+			document.body.appendChild(bubbleLauncher);
+		}
+		state.bubbleLauncher = bubbleLauncher;
 
 		let fileLauncher = document.getElementById(FILE_LAUNCHER_ID);
 		if (!fileLauncher) {
@@ -350,7 +376,7 @@ import {
 		state.floatingBase = { left, top };
 		positionFloatingLaunchers();
 
-		for (const button of [toggleLauncher, emojiLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
+		for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
 			installFloatingDrag(button);
 		}
 
@@ -360,7 +386,7 @@ import {
 
 	function applyLauncherVisibility() {
 		const show = !state.buttonsCollapsed;
-		for (const button of [state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+		for (const button of [state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 			if (!button) continue;
 			button.style.display = show ? "flex" : "none";
 			button.style.visibility = show ? "visible" : "hidden";
@@ -384,6 +410,7 @@ import {
 			closeCacheModal();
 			closeGiftUi();
 			closeEmojiPanel();
+			closeBubbleUi();
 			closeMenus();
 		}
 		applyLauncherVisibility();
@@ -395,6 +422,7 @@ import {
 		state.v2Buttons.clear();
 		state.toggleLauncher?.remove();
 		state.emojiLauncher?.remove();
+		state.bubbleLauncher?.remove();
 		state.uiSwitchLauncher?.remove();
 		state.giftLauncher?.remove();
 		state.receivedGiftLauncher?.remove();
@@ -406,6 +434,7 @@ import {
 		state.cacheLauncher?.remove();
 		state.toggleLauncher = null;
 		state.emojiLauncher = null;
+		state.bubbleLauncher = null;
 		state.uiSwitchLauncher = null;
 		state.giftLauncher = null;
 		state.receivedGiftLauncher = null;
@@ -418,12 +447,13 @@ import {
 	}
 
 	function removeLegacyLaunchers() {
-		for (const id of [EMOJI_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+		for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
 			const element = document.getElementById(id);
 			if (element) element.remove();
 		}
 		state.toggleLauncher = null;
 		state.emojiLauncher = null;
+		state.bubbleLauncher = null;
 		state.uiSwitchLauncher = null;
 		state.giftLauncher = null;
 		state.receivedGiftLauncher = null;
@@ -462,15 +492,16 @@ import {
 		const items = [
 			[state.toggleLauncher, -38],
 			[state.emojiLauncher, 0],
-			[state.launcher, 38],
-			[state.fileLauncher, 76],
-			[state.voiceLauncher, 114],
-			[state.redPacketLauncher, 152],
-			[state.giftLauncher, 190],
-			[state.receivedGiftLauncher, 228],
-			[state.shareLauncher, 266],
-			[state.cacheLauncher, 304],
-			[state.uiSwitchLauncher, 342],
+			[state.bubbleLauncher, 38],
+			[state.launcher, 76],
+			[state.fileLauncher, 114],
+			[state.voiceLauncher, 152],
+			[state.redPacketLauncher, 190],
+			[state.giftLauncher, 228],
+			[state.receivedGiftLauncher, 266],
+			[state.shareLauncher, 304],
+			[state.cacheLauncher, 342],
+			[state.uiSwitchLauncher, 380],
 		];
 		for (const [button, offset] of items) {
 			if (!button) continue;
@@ -514,6 +545,7 @@ import {
 				closeRedPacketPanel();
 				closeCacheModal();
 				closeEmojiPanel();
+				closeBubbleUi();
 			}
 			event.preventDefault();
 			event.stopPropagation();
@@ -521,7 +553,7 @@ import {
 			const base = state.floatingBase;
 			if (!base) return;
 			const minX = 4 - (base.left - 38);
-			const maxX = window.innerWidth - 4 - (base.left + 376);
+			const maxX = window.innerWidth - 4 - (base.left + 414);
 			const minY = 4 - base.top;
 			const maxY = window.innerHeight - 4 - (base.top + 34);
 			state.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -566,6 +598,7 @@ import {
 		closeMenus();
 		closeGiftUi();
 		closeEmojiPanel();
+		closeBubbleUi();
 
 		removeLauncher();
 		state.uiMode = target;
@@ -606,6 +639,9 @@ import {
 		<circle cx="15.3" cy="10.2" r="1.1" fill="currentColor"/>
 		<path d="M8 14.2c1.2 1.5 2.5 2.2 4 2.2s2.8-.7 4-2.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
 	</svg>
+</button>
+<button type="button" data-v2-panel="bubble" title="FairyPost气泡" aria-label="FairyPost气泡">
+	${bubbleIcon()}
 </button>
 <button type="button" data-v2-panel="doodle" title="FairyPost 涂鸦板" aria-label="FairyPost 涂鸦板">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
@@ -708,6 +744,8 @@ import {
 				else openPanel();
 			} else if (panel === "emoji") {
 				toggleEmojiPanel();
+			} else if (panel === "bubble") {
+				toggleBubblePanel();
 			} else if (panel === "file") {
 				toggleFilePanel();
 			} else if (panel === "voice") {
@@ -737,6 +775,7 @@ import {
 		const states = {
 			doodle: Boolean(state.panel && !state.panel.hidden),
 			emoji: Boolean(state.emojiPanel && !state.emojiPanel.hidden),
+			bubble: isBubblePanelOpen(),
 			file: Boolean(state.filePanel && !state.filePanel.hidden),
 			voice: Boolean(state.voicePanel && !state.voicePanel.hidden),
 			redpacket: Boolean(state.redPacketPanel && !state.redPacketPanel.hidden),
@@ -764,6 +803,7 @@ import {
 		closeCacheModal();
 		closeGiftUi();
 		closeEmojiPanel();
+		closeBubbleUi();
 	}
 
 	function ensureV2Toolbar() {
@@ -825,6 +865,7 @@ import {
 		updateGiftBadge();
 		positionGiftPanels();
 		positionEmojiPanel();
+		positionBubblePanelUi();
 	}
 
 	function emojiCdnUrl(name, revision = EMOJI_BRANCH) {
@@ -1039,6 +1080,7 @@ import {
 		closeVoicePanel();
 		closeRedPacketPanel();
 		closeGiftUi();
+		closeBubbleUi();
 		const panel = ensureEmojiPanel();
 		panel.hidden = false;
 		if (!state.emojiLoaded) void loadEmojiItems();
@@ -1082,19 +1124,7 @@ import {
 				const response = await fetch(url, { cache: "no-store" });
 				if (!response.ok) continue;
 				const blob = await response.blob();
-				if (typeof createImageBitmap === "function") {
-					try {
-						return { source: await createImageBitmap(blob), cleanup: null };
-					} catch {
-						/* fall through to HTMLImageElement */
-					}
-				}
-				const objectUrl = URL.createObjectURL(blob);
-				const image = new Image();
-				image.decoding = "async";
-				image.src = objectUrl;
-				await image.decode();
-				return { source: image, cleanup: () => URL.revokeObjectURL(objectUrl) };
+				return await decodeImageSource(blob);
 			} catch {
 				/* try next URL */
 			}
@@ -1189,13 +1219,6 @@ import {
 			setEmojiStatus("发送失败");
 		} finally {
 			loaded?.cleanup?.();
-			if (typeof loaded?.source?.close === "function") {
-				try {
-					loaded.source.close();
-				} catch {
-					/* ignore */
-				}
-			}
 			state.sending = false;
 			state.emojiSending = false;
 			updateFilePanelState();
@@ -1395,6 +1418,7 @@ import {
 		closeRedPacketPanel();
 		closeGiftUi();
 		closeEmojiPanel();
+		closeBubbleUi();
 		if (!state.panel) createPanel();
 		if (!state.panel) return;
 
@@ -1613,6 +1637,7 @@ import {
 		closeRedPacketPanel();
 		closeGiftUi();
 		closeEmojiPanel();
+		closeBubbleUi();
 		if (!state.filePanel) createFilePanel();
 		if (!state.filePanel) return;
 
@@ -1775,6 +1800,7 @@ import {
 		closeRedPacketPanel();
 		closeGiftUi();
 		closeEmojiPanel();
+		closeBubbleUi();
 		if (!state.voicePanel) createVoicePanel();
 		if (!state.voicePanel) return;
 
@@ -2161,6 +2187,7 @@ import {
 		closeVoicePanel();
 		closeGiftUi();
 		closeEmojiPanel();
+		closeBubbleUi();
 		if (!state.redPacketPanel) createRedPacketPanel();
 		if (!state.redPacketPanel) return;
 
@@ -2761,7 +2788,7 @@ import {
 		modal.innerHTML = `
 <div class="fairy-post-cache-box">
 	<div class="fairy-post-cache-title">清除缓存</div>
-	<div class="fairy-post-cache-message">是否清除所有超过2分钟前的涂鸦、语音、文件和收到的礼物以释放缓存？</div>
+	<div class="fairy-post-cache-message">是否清除所有超过2分钟前的涂鸦、语音、文件和收到的礼物，并清理其他角色的气泡图片缓存？</div>
 	<div class="fairy-post-cache-actions">
 		<button type="button" data-cache-action="cancel">取消</button>
 		<button type="button" data-cache-action="confirm">确定</button>
@@ -2807,6 +2834,16 @@ import {
 		closeVoicePanel();
 		closeRedPacketPanel();
 		closeEmojiPanel();
+		closeBubbleUi();
+	}
+
+	function closeOtherPanelsForBubble() {
+		closePanel();
+		closeFilePanel();
+		closeVoicePanel();
+		closeRedPacketPanel();
+		closeGiftUi();
+		closeEmojiPanel();
 	}
 
 	function closeCacheModal() {
@@ -2819,6 +2856,7 @@ import {
 		closeCacheModal();
 		clearOldMedia(2 * 60 * 1000);
 		purgeOldGifts();
+		cleanupBubbleImageCache();
 	}
 
 	function createPanel() {
@@ -3702,6 +3740,7 @@ import {
 
 		const toolbar = state.panel.querySelector(`#${TOOLBAR_ID}`);
 		if (toolbar) {
+			menu.style.right = "auto";
 			const maxLeft = Math.max(6, toolbar.clientWidth - menu.offsetWidth - 6);
 			menu.style.left = `${Math.max(6, Math.min(button.offsetLeft, maxLeft))}px`;
 		}
@@ -4033,32 +4072,16 @@ import {
 		closeMenus();
 
 		let source = null;
-		let objectUrl = null;
+		let cleanup = null;
 
 		try {
-			if (typeof createImageBitmap === "function") {
-				try {
-					source = await createImageBitmap(file, { imageOrientation: "from-image" });
-				} catch {
-					source = await createImageBitmap(file);
-				}
-			} else {
-				objectUrl = URL.createObjectURL(file);
-				const image = new Image();
-				await new Promise((resolve, reject) => {
-					image.onload = resolve;
-					image.onerror = reject;
-					image.src = objectUrl;
-				});
-				if (typeof image.decode === "function") {
-					await image.decode().catch(() => {});
-				}
-				source = image;
-			}
+			const decoded = await decodeImageSource(file);
+			source = decoded.source;
+			cleanup = decoded.cleanup;
 		} catch (error) {
 			state.imageLoading = false;
 			state.canvas.style.pointerEvents = "";
-			if (objectUrl) URL.revokeObjectURL(objectUrl);
+			cleanup?.();
 			console.warn("[FairyPost] image decode failed", error);
 			localToast("图片解码失败");
 			return;
@@ -4068,8 +4091,7 @@ import {
 			|| !state.panel || state.panel.hidden) {
 			state.imageLoading = false;
 			state.canvas.style.pointerEvents = "";
-			source?.close?.();
-			if (objectUrl) URL.revokeObjectURL(objectUrl);
+			cleanup?.();
 			return;
 		}
 
@@ -4079,8 +4101,7 @@ import {
 		if (!sourceWidth || !sourceHeight) {
 			state.imageLoading = false;
 			state.canvas.style.pointerEvents = "";
-			source.close?.();
-			if (objectUrl) URL.revokeObjectURL(objectUrl);
+			cleanup?.();
 			localToast("图片尺寸无效");
 			return;
 		}
@@ -4088,8 +4109,7 @@ import {
 		if (sourceWidth * sourceHeight > MAX_IMAGE_PIXELS) {
 			state.imageLoading = false;
 			state.canvas.style.pointerEvents = "";
-			source.close?.();
-			if (objectUrl) URL.revokeObjectURL(objectUrl);
+			cleanup?.();
 			localToast("图片像素尺寸太大");
 			return;
 		}
@@ -4104,7 +4124,7 @@ import {
 		state.imageLoading = false;
 		state.placement = {
 			source,
-			objectUrl,
+			cleanup,
 			sourceW: sourceWidth,
 			sourceH: sourceHeight,
 			stage: 1,
@@ -4131,14 +4151,11 @@ import {
 	function disposePlacementSource(placement) {
 		if (!placement) return;
 		try {
-			placement.source?.close?.();
+			placement.cleanup?.();
 		} catch {
 			/* ignore */
 		}
-		if (placement.objectUrl) {
-			URL.revokeObjectURL(placement.objectUrl);
-			placement.objectUrl = null;
-		}
+		placement.cleanup = null;
 		placement.source = null;
 		placement.croppedCanvas = null;
 	}
@@ -5601,6 +5618,14 @@ import {
 			handleGiftPacket(data, sender);
 			return true;
 		}
+		if (data.Content === BUBBLE_CONTENT) {
+			handleBubblePacket(data, sender);
+			return true;
+		}
+		if (data.Content === BUBBLE_SETTINGS_CONTENT) {
+			handleBubbleSettingsPacket(data, sender);
+			return true;
+		}
 
 		if (data.Content === REQUEST_CONTENT) {
 			if (sender && window.ChatRoomData) {
@@ -5640,13 +5665,14 @@ import {
 		const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
 		const redPacketOpen = Boolean(state.redPacketPanel && !state.redPacketPanel.hidden);
 		const emojiOpen = Boolean(state.emojiPanel && !state.emojiPanel.hidden);
+		const bubbleOpen = isBubblePanelOpen();
 		const giftOpen = Boolean(
 			(state.giftPanel && !state.giftPanel.hidden)
 			|| (state.receivedGiftPanel && !state.receivedGiftPanel.hidden)
 			|| (state.giftPicker && !state.giftPicker.hidden)
 			|| (state.giftConfirm && !state.giftConfirm.hidden)
 		);
-		if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !giftOpen && !emojiOpen) return;
+		if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !giftOpen && !emojiOpen && !bubbleOpen) return;
 
 		const target = event.target;
 		if (!(target instanceof Node)) return;
@@ -5682,8 +5708,9 @@ import {
 			state.emojiPanel?.contains(target) || state.emojiLauncher?.contains(target)
 		);
 		const insideShare = Boolean(state.shareLauncher?.contains(target));
+		const insideBubble = isBubbleUiTarget(target);
 
-		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift || insideEmoji || insideShare) return;
+		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift || insideEmoji || insideShare || insideBubble) return;
 
 		if (drawingOpen) closePanel();
 		if (fileOpen) closeFilePanel();
@@ -5691,6 +5718,7 @@ import {
 		if (redPacketOpen) closeRedPacketPanel();
 		if (giftOpen) closeGiftUi();
 		if (emojiOpen) closeEmojiPanel();
+		if (bubbleOpen) closeBubbleUi();
 	}
 
 	function onDocumentKeyDown(event) {
@@ -5714,6 +5742,10 @@ import {
 		}
 		if (state.emojiPanel && !state.emojiPanel.hidden) {
 			closeEmojiPanel();
+			return;
+		}
+		if (isBubblePanelOpen()) {
+			closeBubbleUi();
 			return;
 		}
 
@@ -5761,6 +5793,7 @@ import {
 		if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
 		if (state.redPacketPanel && !state.redPacketPanel.hidden) positionRedPacketPanel();
 		positionEmojiPanel();
+		positionBubblePanelUi();
 		if (state.textPlacement) updateTextOverlayGeometry(state.textPlacement);
 	}
 
@@ -5782,8 +5815,9 @@ import {
 			closeCacheModal();
 			closeGiftUi();
 			closeEmojiPanel();
+			closeBubbleUi();
 			if (state.v2Toolbar) state.v2Toolbar.hidden = true;
-			for (const button of [state.toggleLauncher, state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+			for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -5804,6 +5838,7 @@ import {
 		updateGiftBadge();
 		positionGiftPanels();
 		positionEmojiPanel();
+		positionBubblePanelUi();
 	}
 
 	function clearTransferState() {
@@ -5840,6 +5875,7 @@ import {
 		closeCacheModal();
 		cleanupGiftUi();
 		cleanupEmojiPanel();
+		cleanupBubbleUi();
 		clearTimeout(shareToastTimer);
 		shareToastTimer = null;
 		document.getElementById("fairy-post-share-toast")?.remove();
@@ -5921,6 +5957,7 @@ import {
 				closeCacheModal();
 				closeGiftUi();
 				closeEmojiPanel();
+				closeBubbleUi();
 				removeLauncher();
 			}
 			clearTransferState();
@@ -5938,11 +5975,13 @@ import {
 			closeCacheModal();
 			cleanupGiftUi();
 			cleanupEmojiPanel();
+			cleanupBubbleUi();
 			removeLauncher();
 			return next(args);
 		});
 
 		installPeerHooks(api);
+		installBubbleHooks(api);
 	}
 
 	function registerMessageHandler() {
@@ -5968,6 +6007,7 @@ import {
 		injectStyle();
 		installHooks(api);
 		setGiftPanelCloseOthers(closeOtherPanelsForGift);
+		setBubblePanelCloseOthers(closeOtherPanelsForBubble);
 
 		try {
 			registerMessageHandler();

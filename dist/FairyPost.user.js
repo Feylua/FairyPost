@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.3.2
+// @version      1.3.3
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -22,7 +22,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.3.2";
+  var MOD_VERSION = "1.3.3";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -92,6 +92,7 @@
   var TOGGLE_LAUNCHER_ID = "fairy-post-toggle-launcher";
   var LAUNCHER_ID = "fairy-post-launcher";
   var EMOJI_LAUNCHER_ID = "fairy-post-emoji-launcher";
+  var BUBBLE_LAUNCHER_ID = "fairy-post-bubble-launcher";
   var FILE_LAUNCHER_ID = "fairy-post-file-launcher";
   var VOICE_LAUNCHER_ID = "fairy-post-voice-launcher";
   var RED_PACKET_LAUNCHER_ID = "fairy-post-redpacket-launcher";
@@ -107,6 +108,10 @@
   var RED_PACKET_STATUS_ID = "fairy-post-redpacket-status";
   var CACHE_MODAL_ID = "fairy-post-cache-modal";
   var EMOJI_PANEL_ID = "fairy-post-emoji-panel";
+  var BUBBLE_PANEL_ID = "fairy-post-bubble-panel";
+  var BUBBLE_SIZE_LIMIT = 120 * 1024;
+  var BUBBLE_CONTENT = "FairyPostBubble";
+  var BUBBLE_SETTINGS_CONTENT = "FairyPostBubbleSettings";
   var EMOJI_GRID_ID = "fairy-post-emoji-grid";
   var EMOJI_STATUS_ID = "fairy-post-emoji-status";
   var GIFT_PANEL_ID = "fairy-post-gift-panel";
@@ -169,6 +174,7 @@
     uiSwitchLauncher: null,
     launcher: null,
     emojiLauncher: null,
+    bubbleLauncher: null,
     emojiPanel: null,
     emojiItems: [],
     emojiRevision: "",
@@ -266,6 +272,59 @@
     focusHandler: null,
     resizeHandler: null
   };
+
+  // src/core/image.js
+  async function decodeImageSource(blob) {
+    if (typeof createImageBitmap === "function") {
+      try {
+        const source = await createImageBitmap(blob, { imageOrientation: "from-image" });
+        return {
+          source,
+          cleanup: () => {
+            try {
+              source.close?.();
+            } catch {
+            }
+          }
+        };
+      } catch {
+      }
+      try {
+        const source = await createImageBitmap(blob);
+        return {
+          source,
+          cleanup: () => {
+            try {
+              source.close?.();
+            } catch {
+            }
+          }
+        };
+      } catch {
+      }
+    }
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const image = new Image();
+      image.decoding = "async";
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = reject;
+        image.src = objectUrl;
+      });
+      if (typeof image.decode === "function") {
+        await image.decode().catch(() => {
+        });
+      }
+      return {
+        source: image,
+        cleanup: () => URL.revokeObjectURL(objectUrl)
+      };
+    } catch (error) {
+      URL.revokeObjectURL(objectUrl);
+      throw error;
+    }
+  }
 
   // src/core/utils.js
   var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -478,7 +537,7 @@
   }
 
   // src/ui/styles.css
-  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-emoji-launcher,\n#fairy-post-share-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-redpacket-launcher,\n#fairy-post-gift-launcher,\n#fairy-post-received-gift-launcher,\n#fairy-post-ui-switch-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-emoji-launcher:hover,\n#fairy-post-share-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-redpacket-launcher:hover,\n#fairy-post-gift-launcher:hover,\n#fairy-post-received-gift-launcher:hover,\n#fairy-post-ui-switch-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-redpacket-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-emoji-launcher svg,\n#fairy-post-share-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-redpacket-launcher svg,\n#fairy-post-gift-launcher svg,\n#fairy-post-received-gift-launcher svg,\n#fairy-post-ui-switch-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-redpacket-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 360px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #8a3434;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-redpacket-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #ffd9d9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #6b3a3a;\n	border-radius: 4px;\n	background: #3a2a2a;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 7px;\n	font-size: 12px;\n	color: #ddd;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field label {\n	flex: 0 0 68px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid #5a4242;\n	border-radius: 4px;\n	background: #222229;\n	color: #fff;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-available {\n	margin-top: 8px;\n	font-size: 11px;\n	color: #b9b9b9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send {\n	margin-left: auto;\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {\n	background: #c94646;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status[hidden] {\n	display: none !important;\n}\n.fairy-post-redpacket-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-redpacket-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: linear-gradient(145deg, #b93434, #7f1f1f);\n	color: #ffd9a0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 17px;\n	font-weight: bold;\n	box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.35);\n}\n.fairy-post-redpacket-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-redpacket-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #ffd9a0;\n}\n.fairy-post-redpacket-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-redpacket-claim {\n	flex: 0 0 auto;\n	height: 28px;\n	padding: 0 11px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n.fairy-post-redpacket-claim:hover:not(:disabled) {\n	background: #c94646;\n}\n.fairy-post-redpacket-claim:disabled {\n	opacity: 0.6;\n	cursor: default;\n}\n.fairy-post-redpacket-note {\n	margin-top: 4px;\n	font-size: 0.82em;\n	color: #ffb3b3;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-peer-tooltip-warning {\n	margin-top: 2px;\n	color: #ff6b6b;\n	font-weight: bold;\n}\n#fairy-post-share-toast {\n	position: fixed;\n	z-index: 300000;\n	padding: 5px 9px;\n	border-radius: 4px;\n	background: rgba(0, 0, 0, 0.82);\n	color: #fff;\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	pointer-events: none;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-share-toast[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n\n/* New v1.2.3 toolbar */\n#fairy-post-v2-toolbar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 38px;\n	padding: 2px 4px;\n	box-sizing: border-box;\n	background: #fff;\n	border: none;\n	color: #111;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	overflow-x: auto;\n	overflow-y: hidden;\n	pointer-events: auto;\n	z-index: 5;\n}\n#fairy-post-v2-toolbar[hidden] {\n	display: none !important;\n}\n#fairy-post-v2-toolbar button {\n	display: inline-flex;\n	align-items: center;\n	justify-content: center;\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	border: none;\n	border-radius: 0;\n	background: transparent;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n}\n#fairy-post-v2-toolbar button:hover {\n	background: #eee;\n}\n#fairy-post-v2-toolbar button.is-active {\n	background: #e5e5e5;\n	color: #111;\n}\n#fairy-post-v2-toolbar button svg {\n	width: 30px;\n	height: 30px;\n	stroke: currentColor;\n	stroke-width: 1.7;\n	stroke-linecap: round;\n	stroke-linejoin: round;\n	pointer-events: none;\n}\n\n/* Gift UI */\n#fairy-post-v2-toolbar button {\n	position: relative;\n}\n.fairy-post-gift-badge {\n	position: absolute;\n	top: 0;\n	right: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	min-width: 15px;\n	height: 15px;\n	padding: 0 3px;\n	box-sizing: border-box;\n	border-radius: 8px;\n	background: #d32f2f;\n	color: #fff;\n	font: bold 9px/1 Arial, Helvetica, sans-serif;\n	pointer-events: none;\n	z-index: 2;\n}\n.fairy-post-gift-badge[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-panel,\n#fairy-post-received-gift-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	transform: none;\n	width: 560px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 10px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	gap: 10px;\n	background: #fff;\n	border: 1px solid #111;\n	border-radius: 0;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	overflow-x: hidden;\n	overflow-y: auto;\n}\n#fairy-post-gift-panel[hidden],\n#fairy-post-received-gift-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-received-gift-panel {\n	width: 216px;\n	padding: 8px;\n	gap: 8px;\n}\n.fairy-post-gift-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 14px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-previews {\n	display: flex;\n	gap: 12px;\n	justify-content: center;\n}\n.fairy-post-gift-preview-block {\n	display: flex;\n	flex-direction: column;\n	gap: 5px;\n	align-items: center;\n}\n.fairy-post-gift-preview-title {\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-preview {\n	width: 170px;\n	height: 122px;\n	padding: 6px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	justify-content: center;\n	gap: 4px;\n	background: #fff;\n	border: 1px solid #111;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon {\n	width: 76px;\n	height: 76px;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: #fff;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-preview-icon img {\n	width: 76px;\n	height: 76px;\n	object-fit: contain;\n}\n.fairy-post-gift-preview-icon canvas {\n	position: static;\n	top: auto;\n	bottom: auto;\n	left: auto;\n	right: auto;\n	margin: 0;\n}\n.fairy-post-gift-preview-icon.is-empty {\n	font-size: 11px;\n	color: #888;\n	background: transparent;\n	border: 0;\n	text-align: center;\n	white-space: nowrap;\n}\n.fairy-post-gift-target-icon svg {\n	width: 54px;\n	height: 54px;\n}\n.fairy-post-gift-preview-name {\n	width: 100%;\n	text-align: center;\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-buttons {\n	display: flex;\n	gap: 8px;\n	justify-content: center;\n}\n.fairy-post-gift-buttons button,\n.fairy-post-gift-send {\n	height: 30px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-buttons button:hover {\n	background: #eee;\n}\n.fairy-post-gift-send {\n	align-self: flex-end;\n	background: #111;\n	color: #fff;\n	font-weight: bold;\n}\n.fairy-post-gift-send:hover {\n	background: #333;\n}\n.fairy-post-gift-status {\n	min-height: 15px;\n	font-size: 11px;\n	color: #555;\n	text-align: center;\n}\n.fairy-post-gift-status.is-error {\n	color: #a00000;\n}\n.fairy-post-gift-status[hidden] {\n	display: none !important;\n}\n\n.fairy-post-received-gift-list {\n	display: flex;\n	flex-direction: column;\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n}\n.fairy-post-received-gift-row {\n	display: flex;\n	align-items: center;\n	gap: 2px;\n	padding: 0;\n	border: 0;\n	background: transparent;\n}\n.fairy-post-received-gift-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 86px;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon img {\n	width: 52px;\n	height: 52px;\n}\n.fairy-post-received-gift-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-received-gift-sender {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-received-gift-kind {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-received-gift-actions {\n	display: flex;\n	flex-direction: column;\n	flex: 0 0 auto;\n	gap: 4px;\n}\n.fairy-post-received-gift-actions button {\n	width: 48px;\n	min-width: 0;\n	padding: 0 2px 0 4px;\n	height: 28px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #111;\n	color: #fff;\n}\n.fairy-post-received-gift-actions button:hover {\n	background: #eee;\n	color: #111;\n}\n.fairy-post-received-gift-empty {\n	padding: 24px 0;\n	text-align: center;\n	font-size: 12px;\n	color: #666;\n}\n.fairy-post-received-gift-empty[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-picker {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 620px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	z-index: 100020;\n	pointer-events: none;\n}\n#fairy-post-gift-picker[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-picker-sheet {\n	position: relative;\n	width: 100%;\n	max-height: 100%;\n	display: flex;\n	flex-direction: column;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);\n	transform: translateY(18px);\n	opacity: 0;\n	transition: transform 0.16s ease, opacity 0.16s ease;\n	pointer-events: auto;\n}\n#fairy-post-gift-picker.is-open .fairy-post-gift-picker-sheet {\n	transform: translateY(0);\n	opacity: 1;\n}\n#fairy-post-gift-picker.is-grid .fairy-post-gift-picker-sheet {\n	height: 100%;\n}\n#fairy-post-gift-picker.is-character {\n	width: calc(11em + 32px);\n	font-size: 12px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row {\n	padding: 6px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-label {\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-detail {\n	display: block;\n	margin-top: 2px;\n	font-size: 10px;\n	color: #888;\n}\n.fairy-post-gift-picker-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	padding: 8px 10px;\n	border-bottom: 1px solid #111;\n	font-size: 13px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-picker-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-picker-list {\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n	padding: 6px;\n}\n.fairy-post-gift-picker-list.is-grid {\n	display: grid;\n	grid-template-columns: repeat(4, minmax(0, 1fr));\n	gap: 8px;\n	align-content: start;\n}\n.fairy-post-gift-picker-list.is-grid .fairy-post-gift-picker-empty {\n	grid-column: 1 / -1;\n}\n.fairy-post-gift-picker-cell {\n	min-width: 0;\n	padding: 0;\n	border: 0;\n	background: transparent;\n	cursor: pointer;\n}\n.fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	border-color: #555;\n	background: #f4f4f4;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview {\n	width: 100%;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 100%;\n	height: 122px;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 64px;\n	height: 64px;\n}\n.fairy-post-gift-picker-row {\n	width: 100%;\n	display: flex;\n	align-items: center;\n	gap: 10px;\n	padding: 6px;\n	border: 1px solid transparent;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	text-align: left;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-picker-row:hover {\n	border-color: #111;\n	background: #f2f2f2;\n}\n.fairy-post-gift-picker-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 82px;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 48px;\n	height: 48px;\n}\n.fairy-post-gift-picker-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-gift-picker-label {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-picker-detail {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-gift-picker-empty {\n	padding: 28px 0;\n	text-align: center;\n	color: #666;\n	font-size: 12px;\n}\n\n#fairy-post-gift-confirm {\n	position: fixed;\n	inset: 0;\n	z-index: 100030;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.35);\n}\n#fairy-post-gift-confirm[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-confirm-box {\n	width: 360px;\n	max-width: calc(100vw - 24px);\n	padding: 14px;\n	box-sizing: border-box;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font: 12px/1.4 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-title {\n	font-size: 14px;\n	font-weight: bold;\n	margin-bottom: 8px;\n}\n.fairy-post-gift-confirm-message {\n	color: #333;\n}\n.fairy-post-gift-confirm-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 14px;\n}\n.fairy-post-gift-confirm-actions button {\n	height: 28px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #111;\n	color: #fff;\n}\n\n/* Floating UI gift theme, matching the v1.2.2 floating panels */\n#fairy-post-gift-panel.fairy-post-gift-floating,\n#fairy-post-received-gift-panel.fairy-post-gift-floating {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-header {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview {\n	background: #222229;\n	border-color: #444;\n	border-radius: 5px;\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon {\n	background: transparent;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon.is-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-name {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button:hover {\n	background: #4a4a58;\n}\n.fairy-post-gift-floating .fairy-post-gift-send {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	border-radius: 4px;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-send:hover {\n	background: #4f7df5;\n}\n.fairy-post-gift-floating .fairy-post-gift-status {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-status.is-error {\n	color: #ffb3b3;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-row {\n	background: transparent;\n	border-color: transparent;\n	border-radius: 0;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-sender {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-kind,\n.fairy-post-gift-floating .fairy-post-received-gift-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button:hover {\n	background: #4a4a58;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept]:hover {\n	background: #4f7df5;\n}\n\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-sheet {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px 8px 0 0;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header {\n	border-bottom-color: #555;\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row {\n	background: #2b2b34;\n	color: #ddd;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row:hover {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-label {\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-detail,\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-empty {\n	color: #aaa;\n}\n\n#fairy-post-gift-confirm.fairy-post-gift-floating .fairy-post-gift-confirm-box {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-message {\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n\n/* Emoji panel */\n#fairy-post-emoji-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 544px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 6px;\n	box-sizing: border-box;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	display: flex;\n	flex-direction: column;\n	overflow: hidden;\n}\n#fairy-post-emoji-panel[hidden] {\n	display: none !important;\n}\n.fairy-post-emoji-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	gap: 8px;\n	padding: 2px 4px 6px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n.fairy-post-emoji-header > span:first-child {\n	flex: 0 0 auto;\n}\n.fairy-post-emoji-status {\n	flex: 1 1 auto;\n	min-width: 0;\n	overflow: hidden;\n	text-align: right;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n	font-size: 10px;\n	font-weight: normal;\n	color: #aaa;\n}\n.fairy-post-emoji-status[hidden] {\n	display: none !important;\n}\n.fairy-post-emoji-header button {\n	flex: 0 0 auto;\n	margin-left: auto;\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-emoji-grid {\n	display: grid;\n	grid-template-columns: repeat(4, 120px);\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	max-height: 376px;\n	overflow-x: hidden;\n	overflow-y: auto;\n	padding: 0 2px 2px;\n}\n.fairy-post-emoji-cell {\n	width: 120px;\n	height: 120px;\n	padding: 0;\n	box-sizing: border-box;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #aaa;\n	cursor: pointer;\n	overflow: hidden;\n	font: 10px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-emoji-cell:hover {\n	border-color: #7a9cff;\n	background: #30303a;\n}\n.fairy-post-emoji-cell img {\n	display: block;\n	max-width: 100%;\n	max-height: 100%;\n	width: auto;\n	height: auto;\n	object-fit: contain;\n	pointer-events: none;\n}\n.fairy-post-emoji-cell.is-error {\n	padding: 6px;\n	word-break: break-all;\n	text-align: center;\n}\n';
+  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-emoji-launcher,\n#fairy-post-bubble-launcher,\n#fairy-post-share-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-redpacket-launcher,\n#fairy-post-gift-launcher,\n#fairy-post-received-gift-launcher,\n#fairy-post-ui-switch-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-emoji-launcher:hover,\n#fairy-post-bubble-launcher:hover,\n#fairy-post-share-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-redpacket-launcher:hover,\n#fairy-post-gift-launcher:hover,\n#fairy-post-received-gift-launcher:hover,\n#fairy-post-ui-switch-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-redpacket-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-emoji-launcher svg,\n#fairy-post-bubble-launcher svg,\n#fairy-post-share-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-redpacket-launcher svg,\n#fairy-post-gift-launcher svg,\n#fairy-post-received-gift-launcher svg,\n#fairy-post-ui-switch-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-redpacket-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 360px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #8a3434;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-redpacket-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #ffd9d9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #6b3a3a;\n	border-radius: 4px;\n	background: #3a2a2a;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 7px;\n	font-size: 12px;\n	color: #ddd;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field label {\n	flex: 0 0 68px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid #5a4242;\n	border-radius: 4px;\n	background: #222229;\n	color: #fff;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-available {\n	margin-top: 8px;\n	font-size: 11px;\n	color: #b9b9b9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send {\n	margin-left: auto;\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {\n	background: #c94646;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status[hidden] {\n	display: none !important;\n}\n.fairy-post-redpacket-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-redpacket-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: linear-gradient(145deg, #b93434, #7f1f1f);\n	color: #ffd9a0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 17px;\n	font-weight: bold;\n	box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.35);\n}\n.fairy-post-redpacket-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-redpacket-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #ffd9a0;\n}\n.fairy-post-redpacket-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-redpacket-claim {\n	flex: 0 0 auto;\n	height: 28px;\n	padding: 0 11px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n.fairy-post-redpacket-claim:hover:not(:disabled) {\n	background: #c94646;\n}\n.fairy-post-redpacket-claim:disabled {\n	opacity: 0.6;\n	cursor: default;\n}\n.fairy-post-redpacket-note {\n	margin-top: 4px;\n	font-size: 0.82em;\n	color: #ffb3b3;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-peer-tooltip-warning {\n	margin-top: 2px;\n	color: #ff6b6b;\n	font-weight: bold;\n}\n#fairy-post-share-toast {\n	position: fixed;\n	z-index: 300000;\n	padding: 5px 9px;\n	border-radius: 4px;\n	background: rgba(0, 0, 0, 0.82);\n	color: #fff;\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	pointer-events: none;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-share-toast[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n\n/* New v1.2.3 toolbar */\n#fairy-post-v2-toolbar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 38px;\n	padding: 2px 4px;\n	box-sizing: border-box;\n	background: #fff;\n	border: none;\n	color: #111;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	overflow-x: auto;\n	overflow-y: hidden;\n	pointer-events: auto;\n	z-index: 5;\n}\n#fairy-post-v2-toolbar[hidden] {\n	display: none !important;\n}\n#fairy-post-v2-toolbar button {\n	display: inline-flex;\n	align-items: center;\n	justify-content: center;\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	border: none;\n	border-radius: 0;\n	background: transparent;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n}\n#fairy-post-v2-toolbar button:hover {\n	background: #eee;\n}\n#fairy-post-v2-toolbar button.is-active {\n	background: #e5e5e5;\n	color: #111;\n}\n#fairy-post-v2-toolbar button svg {\n	width: 30px;\n	height: 30px;\n	stroke: currentColor;\n	stroke-width: 1.7;\n	stroke-linecap: round;\n	stroke-linejoin: round;\n	pointer-events: none;\n}\n\n/* Gift UI */\n#fairy-post-v2-toolbar button {\n	position: relative;\n}\n.fairy-post-gift-badge {\n	position: absolute;\n	top: 0;\n	right: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	min-width: 15px;\n	height: 15px;\n	padding: 0 3px;\n	box-sizing: border-box;\n	border-radius: 8px;\n	background: #d32f2f;\n	color: #fff;\n	font: bold 9px/1 Arial, Helvetica, sans-serif;\n	pointer-events: none;\n	z-index: 2;\n}\n.fairy-post-gift-badge[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-panel,\n#fairy-post-received-gift-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	transform: none;\n	width: 560px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 10px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	gap: 10px;\n	background: #fff;\n	border: 1px solid #111;\n	border-radius: 0;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	overflow-x: hidden;\n	overflow-y: auto;\n}\n#fairy-post-gift-panel[hidden],\n#fairy-post-received-gift-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-received-gift-panel {\n	width: 216px;\n	padding: 8px;\n	gap: 8px;\n}\n.fairy-post-gift-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 14px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-previews {\n	display: flex;\n	gap: 12px;\n	justify-content: center;\n}\n.fairy-post-gift-preview-block {\n	display: flex;\n	flex-direction: column;\n	gap: 5px;\n	align-items: center;\n}\n.fairy-post-gift-preview-title {\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-preview {\n	width: 170px;\n	height: 122px;\n	padding: 6px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	justify-content: center;\n	gap: 4px;\n	background: #fff;\n	border: 1px solid #111;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon {\n	width: 76px;\n	height: 76px;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: #fff;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-preview-icon img {\n	width: 76px;\n	height: 76px;\n	object-fit: contain;\n}\n.fairy-post-gift-preview-icon canvas {\n	position: static;\n	top: auto;\n	bottom: auto;\n	left: auto;\n	right: auto;\n	margin: 0;\n}\n.fairy-post-gift-preview-icon.is-empty {\n	font-size: 11px;\n	color: #888;\n	background: transparent;\n	border: 0;\n	text-align: center;\n	white-space: nowrap;\n}\n.fairy-post-gift-target-icon svg {\n	width: 54px;\n	height: 54px;\n}\n.fairy-post-gift-preview-name {\n	width: 100%;\n	text-align: center;\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-buttons {\n	display: flex;\n	gap: 8px;\n	justify-content: center;\n}\n.fairy-post-gift-buttons button,\n.fairy-post-gift-send {\n	height: 30px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-buttons button:hover {\n	background: #eee;\n}\n.fairy-post-gift-send {\n	align-self: flex-end;\n	background: #111;\n	color: #fff;\n	font-weight: bold;\n}\n.fairy-post-gift-send:hover {\n	background: #333;\n}\n.fairy-post-gift-status {\n	min-height: 15px;\n	font-size: 11px;\n	color: #555;\n	text-align: center;\n}\n.fairy-post-gift-status.is-error {\n	color: #a00000;\n}\n.fairy-post-gift-status[hidden] {\n	display: none !important;\n}\n\n.fairy-post-received-gift-list {\n	display: flex;\n	flex-direction: column;\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n}\n.fairy-post-received-gift-row {\n	display: flex;\n	align-items: center;\n	gap: 2px;\n	padding: 0;\n	border: 0;\n	background: transparent;\n}\n.fairy-post-received-gift-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 86px;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon img {\n	width: 52px;\n	height: 52px;\n}\n.fairy-post-received-gift-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-received-gift-sender {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-received-gift-kind {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-received-gift-actions {\n	display: flex;\n	flex-direction: column;\n	flex: 0 0 auto;\n	gap: 4px;\n}\n.fairy-post-received-gift-actions button {\n	width: 48px;\n	min-width: 0;\n	padding: 0 2px 0 4px;\n	height: 28px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #111;\n	color: #fff;\n}\n.fairy-post-received-gift-actions button:hover {\n	background: #eee;\n	color: #111;\n}\n.fairy-post-received-gift-empty {\n	padding: 24px 0;\n	text-align: center;\n	font-size: 12px;\n	color: #666;\n}\n.fairy-post-received-gift-empty[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-picker {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 620px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	z-index: 100020;\n	pointer-events: none;\n}\n#fairy-post-gift-picker[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-picker-sheet {\n	position: relative;\n	width: 100%;\n	max-height: 100%;\n	display: flex;\n	flex-direction: column;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);\n	transform: translateY(18px);\n	opacity: 0;\n	transition: transform 0.16s ease, opacity 0.16s ease;\n	pointer-events: auto;\n}\n#fairy-post-gift-picker.is-open .fairy-post-gift-picker-sheet {\n	transform: translateY(0);\n	opacity: 1;\n}\n#fairy-post-gift-picker.is-grid .fairy-post-gift-picker-sheet {\n	height: 100%;\n}\n#fairy-post-gift-picker.is-character {\n	width: calc(11em + 32px);\n	font-size: 12px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row {\n	padding: 6px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-label {\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-detail {\n	display: block;\n	margin-top: 2px;\n	font-size: 10px;\n	color: #888;\n}\n.fairy-post-gift-picker-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	padding: 8px 10px;\n	border-bottom: 1px solid #111;\n	font-size: 13px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-picker-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-picker-list {\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n	padding: 6px;\n}\n.fairy-post-gift-picker-list.is-grid {\n	display: grid;\n	grid-template-columns: repeat(4, minmax(0, 1fr));\n	gap: 8px;\n	align-content: start;\n}\n.fairy-post-gift-picker-list.is-grid .fairy-post-gift-picker-empty {\n	grid-column: 1 / -1;\n}\n.fairy-post-gift-picker-cell {\n	min-width: 0;\n	padding: 0;\n	border: 0;\n	background: transparent;\n	cursor: pointer;\n}\n.fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	border-color: #555;\n	background: #f4f4f4;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview {\n	width: 100%;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 100%;\n	height: 122px;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 64px;\n	height: 64px;\n}\n.fairy-post-gift-picker-row {\n	width: 100%;\n	display: flex;\n	align-items: center;\n	gap: 10px;\n	padding: 6px;\n	border: 1px solid transparent;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	text-align: left;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-picker-row:hover {\n	border-color: #111;\n	background: #f2f2f2;\n}\n.fairy-post-gift-picker-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 82px;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 48px;\n	height: 48px;\n}\n.fairy-post-gift-picker-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-gift-picker-label {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-picker-detail {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-gift-picker-empty {\n	padding: 28px 0;\n	text-align: center;\n	color: #666;\n	font-size: 12px;\n}\n\n#fairy-post-gift-confirm {\n	position: fixed;\n	inset: 0;\n	z-index: 100030;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.35);\n}\n#fairy-post-gift-confirm[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-confirm-box {\n	width: 360px;\n	max-width: calc(100vw - 24px);\n	padding: 14px;\n	box-sizing: border-box;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font: 12px/1.4 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-title {\n	font-size: 14px;\n	font-weight: bold;\n	margin-bottom: 8px;\n}\n.fairy-post-gift-confirm-message {\n	color: #333;\n}\n.fairy-post-gift-confirm-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 14px;\n}\n.fairy-post-gift-confirm-actions button {\n	height: 28px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #111;\n	color: #fff;\n}\n\n/* Floating UI gift theme, matching the v1.2.2 floating panels */\n#fairy-post-gift-panel.fairy-post-gift-floating,\n#fairy-post-received-gift-panel.fairy-post-gift-floating {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-header {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview {\n	background: #222229;\n	border-color: #444;\n	border-radius: 5px;\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon {\n	background: transparent;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon.is-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-name {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button:hover {\n	background: #4a4a58;\n}\n.fairy-post-gift-floating .fairy-post-gift-send {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	border-radius: 4px;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-send:hover {\n	background: #4f7df5;\n}\n.fairy-post-gift-floating .fairy-post-gift-status {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-status.is-error {\n	color: #ffb3b3;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-row {\n	background: transparent;\n	border-color: transparent;\n	border-radius: 0;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-sender {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-kind,\n.fairy-post-gift-floating .fairy-post-received-gift-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button:hover {\n	background: #4a4a58;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept]:hover {\n	background: #4f7df5;\n}\n\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-sheet {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px 8px 0 0;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header {\n	border-bottom-color: #555;\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row {\n	background: #2b2b34;\n	color: #ddd;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row:hover {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-label {\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-detail,\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-empty {\n	color: #aaa;\n}\n\n#fairy-post-gift-confirm.fairy-post-gift-floating .fairy-post-gift-confirm-box {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-message {\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n\n/* Emoji panel */\n#fairy-post-emoji-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 544px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 6px;\n	box-sizing: border-box;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	display: flex;\n	flex-direction: column;\n	overflow: hidden;\n}\n#fairy-post-emoji-panel[hidden] {\n	display: none !important;\n}\n.fairy-post-emoji-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	gap: 8px;\n	padding: 2px 4px 6px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n.fairy-post-emoji-header > span:first-child {\n	flex: 0 0 auto;\n}\n.fairy-post-emoji-status {\n	flex: 1 1 auto;\n	min-width: 0;\n	overflow: hidden;\n	text-align: right;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n	font-size: 10px;\n	font-weight: normal;\n	color: #aaa;\n}\n.fairy-post-emoji-status[hidden] {\n	display: none !important;\n}\n.fairy-post-emoji-header button {\n	flex: 0 0 auto;\n	margin-left: auto;\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-emoji-grid {\n	display: grid;\n	grid-template-columns: repeat(4, 120px);\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	max-height: 376px;\n	overflow-x: hidden;\n	overflow-y: auto;\n	padding: 0 2px 2px;\n}\n.fairy-post-emoji-cell {\n	width: 120px;\n	height: 120px;\n	padding: 0;\n	box-sizing: border-box;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #aaa;\n	cursor: pointer;\n	overflow: hidden;\n	font: 10px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-emoji-cell:hover {\n	border-color: #7a9cff;\n	background: #30303a;\n}\n.fairy-post-emoji-cell img {\n	display: block;\n	max-width: 100%;\n	max-height: 100%;\n	width: auto;\n	height: auto;\n	object-fit: contain;\n	pointer-events: none;\n}\n.fairy-post-emoji-cell.is-error {\n	padding: 6px;\n	word-break: break-all;\n	text-align: center;\n}\n\n/* Bubble panel */\n#fairy-post-bubble-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 668px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 8px;\n	box-sizing: border-box;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	overflow: auto;\n}\n#fairy-post-bubble-panel[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-content {\n	display: flex;\n	flex-wrap: nowrap;\n	align-items: flex-start;\n	justify-content: flex-start;\n	gap: 10px;\n}\n.fairy-post-bubble-column {\n	display: flex;\n	flex-direction: column;\n	gap: 6px;\n	flex: 0 0 auto;\n}\n.fairy-post-bubble-title {\n	height: 16px;\n	line-height: 16px;\n	font-size: 12px;\n	font-weight: bold;\n	color: #cfd6e6;\n	text-align: left;\n}\n.fairy-post-bubble-board {\n	position: relative;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	isolation: isolate;\n}\n#fairy-post-bubble-canvas {\n	display: block;\n	position: static;\n	top: auto;\n	right: auto;\n	bottom: auto;\n	left: auto;\n	margin: 0;\n	transform: none;\n	width: 256px;\n	height: 256px;\n	background-color: #e8e8e8;\n	background-image:\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%),\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%);\n	background-size: 16px 16px;\n	background-position: 0 0, 8px 8px;\n	cursor: crosshair;\n	touch-action: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666;\n}\n.fairy-post-bubble-guide {\n	position: absolute;\n	left: 0;\n	top: 0;\n	display: block;\n	width: 256px;\n	height: 256px;\n	box-sizing: border-box;\n	pointer-events: none;\n	z-index: 10;\n	overflow: visible;\n}\n.fairy-post-bubble-guide path {\n	fill: rgba(61, 109, 240, 0.1);\n	stroke: #3d6df0;\n	stroke-width: 2;\n	stroke-dasharray: 6 4;\n	stroke-linejoin: round;\n	vector-effect: non-scaling-stroke;\n}\n#fairy-post-bubble-preview {\n	display: block;\n	position: static;\n	top: auto;\n	right: auto;\n	bottom: auto;\n	left: auto;\n	margin: 0;\n	transform: none;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	background-color: transparent;\n	border-radius: 6px;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-preview[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-preview-slot {\n	position: relative;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	overflow: hidden;\n	background: #1b1b21;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666;\n	color: #888;\n	font-size: 14px;\n}\n.fairy-post-bubble-actions {\n	display: flex;\n	flex-direction: column;\n	gap: 6px;\n	width: 116px;\n	flex: 0 0 auto;\n	margin-top: 22px;\n}\n.fairy-post-bubble-actions button {\n	height: 32px;\n	padding: 0 6px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-actions button:hover {\n	background: #4a4a58;\n}\n.fairy-post-bubble-actions button:disabled {\n	opacity: 0.45;\n	cursor: not-allowed;\n}\n.fairy-post-bubble-actions button.fairy-post-bubble-delete {\n	background: #a83232;\n	border-color: #d14a4a;\n	color: #fff;\n}\n.fairy-post-bubble-actions button.fairy-post-bubble-delete:hover {\n	background: #c0392b;\n}\n.fairy-post-bubble-settings {\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	margin-top: 2px;\n}\n.fairy-post-bubble-setting-title {\n	margin-top: 4px;\n	color: #cfd6e6;\n	font-size: 11px;\n	font-weight: bold;\n	line-height: 14px;\n}\n.fairy-post-bubble-setting-row {\n	display: flex;\n	align-items: center;\n	gap: 4px;\n	color: #cfd6e6;\n	font-size: 11px;\n	line-height: 24px;\n}\n.fairy-post-bubble-setting-row > span:first-child {\n	width: 10px;\n	flex: 0 0 10px;\n}\n.fairy-post-bubble-setting-row input {\n	width: 60px;\n	height: 24px;\n	padding: 0 4px;\n	box-sizing: border-box;\n	background: #1e1e25;\n	border: 1px solid #555;\n	border-radius: 3px;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-setting-row input:focus {\n	outline: 1px solid #5b84ff;\n	outline-offset: 0;\n}\n.fairy-post-bubble-setting-row input::-webkit-outer-spin-button,\n.fairy-post-bubble-setting-row input::-webkit-inner-spin-button {\n	margin: 0;\n	-webkit-appearance: none;\n}\n.fairy-post-bubble-setting-unit {\n	width: 14px;\n	flex: 0 0 14px;\n	color: #9da5b5;\n}\n#fairy-post-bubble-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-bubble-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-bubble-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-bubble-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="save"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="save"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-bubble-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n.fairy-post-bubble-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n.fairy-post-bubble-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n#fairy-post-bubble-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-status[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font-size: 12px;\n}\n#fairy-post-bubble-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n.fairy-post-bubble-stage {\n	position: absolute;\n	left: 0;\n	top: 0;\n	display: block;\n	width: 256px;\n	height: 256px;\n	z-index: 20;\n	touch-action: none;\n	border-radius: 6px;\n	background: transparent;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-stage[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-panel.is-placing .fairy-post-bubble-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n.fairy-post-bubble-placement {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	margin-top: 6px;\n	padding: 4px 6px;\n	background: #222229;\n	border: 1px solid #555;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-placement[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-placement-step {\n	flex: 1 1 auto;\n	text-align: center;\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-bubble-placement button {\n	height: 28px;\n	padding: 0 9px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-placement button[data-bubble-place="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n.fairy-post-bubble-text-overlay {\n	position: absolute;\n	z-index: 30;\n	border: 1px dashed #7a9cff;\n	border-radius: 3px;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-text-content {\n	display: block;\n	width: 100%;\n	height: 100%;\n	padding: 6px;\n	border: none;\n	border-radius: 3px;\n	background: transparent;\n	color: inherit;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n.fairy-post-bubble-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	line-height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/18px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n.fairy-post-bubble-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	user-select: none;\n}\n';
 
   // src/ui/media.js
   function registerMediaEntry(entry) {
@@ -1725,6 +1784,2071 @@
     updateGiftBadge();
   }
 
+  // src/bubble/bubble-mask.js
+  var BUBBLE_MASK_PATH = "M 103.0 12.0 C 107.5 11.2 113.5 11.7 117.0 12.0 C 120.5 12.3 121.3 12.8 124.0 14.0 C 126.7 15.2 130.0 16.3 133.0 19.0 C 136.0 21.7 139.7 28.2 142.0 30.0 C 144.3 31.8 145.2 30.7 147.0 30.0 C 148.8 29.3 150.8 27.0 153.0 26.0 C 155.2 25.0 156.7 24.3 160.0 24.0 C 163.3 23.7 168.7 23.2 173.0 24.0 C 177.3 24.8 182.7 27.2 186.0 29.0 C 189.3 30.8 191.8 33.7 193.0 35.0 C 194.2 36.3 192.5 36.3 193.0 37.0 C 193.5 37.7 195.0 37.7 196.0 39.0 C 197.0 40.3 198.2 42.7 199.0 45.0 C 199.8 47.3 200.7 49.3 201.0 53.0 C 201.3 56.7 198.2 63.7 201.0 67.0 C 203.8 70.3 214.8 71.5 218.0 73.0 C 221.2 74.5 219.0 75.2 220.0 76.0 C 221.0 76.8 223.3 77.3 224.0 78.0 C 224.7 78.7 223.3 79.2 224.0 80.0 C 224.7 80.8 226.8 81.5 228.0 83.0 C 229.2 84.5 230.0 85.0 231.0 89.0 C 232.0 93.0 233.8 102.3 234.0 107.0 C 234.2 111.7 233.0 114.0 232.0 117.0 C 231.0 120.0 230.2 122.2 228.0 125.0 C 225.8 127.8 221.5 132.0 219.0 134.0 C 216.5 136.0 214.7 136.5 213.0 137.0 C 211.3 137.5 210.3 136.5 209.0 137.0 C 207.7 137.5 205.7 137.2 205.0 140.0 C 204.3 142.8 205.5 150.3 205.0 154.0 C 204.5 157.7 203.7 159.2 202.0 162.0 C 200.3 164.8 196.5 169.5 195.0 171.0 C 193.5 172.5 193.7 170.5 193.0 171.0 C 192.3 171.5 192.8 172.7 191.0 174.0 C 189.2 175.3 184.7 177.8 182.0 179.0 C 179.3 180.2 178.5 180.7 175.0 181.0 C 171.5 181.3 165.5 181.8 161.0 181.0 C 156.5 180.2 150.5 177.3 148.0 176.0 C 145.5 174.7 147.2 173.5 146.0 173.0 C 144.8 172.5 142.5 172.2 141.0 173.0 C 139.5 173.8 139.7 176.2 137.0 178.0 C 134.3 179.8 130.8 182.8 125.0 184.0 C 119.2 185.2 108.2 185.8 102.0 185.0 C 95.8 184.2 91.7 181.5 88.0 179.0 C 84.3 176.5 81.8 172.8 80.0 170.0 C 78.2 167.2 78.7 163.5 77.0 162.0 C 75.3 160.5 72.8 160.8 70.0 161.0 C 67.2 161.2 64.0 163.2 60.0 163.0 C 56.0 162.8 49.8 161.3 46.0 160.0 C 42.2 158.7 39.7 157.0 37.0 155.0 C 34.3 153.0 31.8 150.3 30.0 148.0 C 28.2 145.7 27.0 143.3 26.0 141.0 C 25.0 138.7 24.3 137.3 24.0 134.0 C 23.7 130.7 23.2 125.2 24.0 121.0 C 24.8 116.8 27.0 112.0 29.0 109.0 C 31.0 106.0 34.8 105.0 36.0 103.0 C 37.2 101.0 36.7 98.7 36.0 97.0 C 35.3 95.3 33.2 95.5 32.0 93.0 C 30.8 90.5 29.3 86.2 29.0 82.0 C 28.7 77.8 29.2 71.8 30.0 68.0 C 30.8 64.2 32.0 62.0 34.0 59.0 C 36.0 56.0 39.2 52.3 42.0 50.0 C 44.8 47.7 48.0 46.2 51.0 45.0 C 54.0 43.8 56.2 43.2 60.0 43.0 C 63.8 42.8 71.3 44.3 74.0 44.0 C 76.7 43.7 75.3 43.3 76.0 41.0 C 76.7 38.7 77.3 32.0 78.0 30.0 C 78.7 28.0 79.3 30.0 80.0 29.0 C 80.7 28.0 80.3 26.0 82.0 24.0 C 83.7 22.0 86.5 19.0 90.0 17.0 C 93.5 15.0 98.5 12.8 103.0 12.0 Z";
+
+  // src/bubble/bubble.js
+  var BUBBLE_ICON_REPO = "Feylua/FairyPost";
+  var BUBBLE_ICON_BRANCH = "main";
+  var BUBBLE_ICON_PATH = "icon/bubble.png";
+  var BOARD_SIZE = 256;
+  var BUBBLE_IMAGE_SIZE = BOARD_SIZE;
+  var DEFAULT_HEAD_SETTINGS = {
+    posX: 250,
+    posY: -150,
+    scaleX: 1,
+    scaleY: 1
+  };
+  var MIN_HEAD_SCALE = 0.01;
+  var MAX_HEAD_SCALE = 10;
+  var HISTORY_LIMIT = 3;
+  var TOOLBAR_ID2 = "fairy-post-bubble-toolbar";
+  var CANVAS_ID2 = "fairy-post-bubble-canvas";
+  var PREVIEW_ID = "fairy-post-bubble-preview";
+  var IMAGE_INPUT_ID2 = "fairy-post-bubble-image-input";
+  var SIZE_METER_ID2 = "fairy-post-bubble-size-meter";
+  var SIZE_TRACK_ID2 = "fairy-post-bubble-size-track";
+  var SIZE_FILL_ID2 = "fairy-post-bubble-size-fill";
+  var SIZE_TEXT_ID2 = "fairy-post-bubble-size-text";
+  var STATUS_ID2 = "fairy-post-bubble-status";
+  var bubble = {
+    panel: null,
+    canvas: null,
+    ctx: null,
+    preview: null,
+    previewCtx: null,
+    toolbar: null,
+    imageInput: null,
+    tool: "brush",
+    size: DEFAULT_BRUSH_WIDTH,
+    color: DEFAULT_BRUSH_COLOR,
+    textSize: DEFAULT_TEXT_SIZE,
+    drawing: false,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    snapshot: null,
+    history: [],
+    dirty: false,
+    sizeTimer: null,
+    statusTimer: null,
+    textEditor: null,
+    imageLoading: false,
+    backgroundUrl: "",
+    backgroundLoadPromise: null,
+    savedContentBase64: "",
+    savedContentImage: null,
+    remoteBubbles: /* @__PURE__ */ new Map(),
+    imageCache: /* @__PURE__ */ new Map(),
+    imageSequence: 0,
+    headConfirmed: { ...DEFAULT_HEAD_SETTINGS },
+    headDraft: { ...DEFAULT_HEAD_SETTINGS },
+    headSettingsDirty: false,
+    cacheTimer: null,
+    placement: null,
+    placementDrag: null,
+    closeOthers: null,
+    documentPointerHandler: null
+  };
+  function formatKb(value) {
+    return `${(Math.max(0, value) / 1024).toFixed(1)}KB`;
+  }
+  function getBubbleFontFamily() {
+    try {
+      const family = getComputedStyle(document.body).fontFamily;
+      if (family) return family;
+    } catch {
+    }
+    return "Arial, Helvetica, sans-serif";
+  }
+  async function fetchBubbleIconRevision() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8e3);
+    try {
+      const response = await fetch(
+        `https://api.github.com/repos/${BUBBLE_ICON_REPO}/commits?sha=${BUBBLE_ICON_BRANCH}&path=${encodeURIComponent(BUBBLE_ICON_PATH)}&per_page=1`,
+        { cache: "no-store", signal: controller.signal }
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const sha = data?.[0]?.sha;
+      if (typeof sha !== "string" || !/^[0-9a-f]{40}$/i.test(sha)) {
+        throw new Error("GitHub \u672A\u8FD4\u56DE\u6709\u6548\u7248\u672C");
+      }
+      return sha;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function fetchBubbleBackground(url) {
+    const response = await fetch(url, { cache: "force-cache" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    if (blob.type && !blob.type.startsWith("image/")) {
+      throw new Error("\u6C14\u6CE1\u80CC\u666F\u4E0D\u662F\u56FE\u7247");
+    }
+    return URL.createObjectURL(blob);
+  }
+  function applyBubbleBackground() {
+    if (!bubble.preview || !bubble.backgroundUrl) return;
+    bubble.preview.style.backgroundImage = `url("${bubble.backgroundUrl}")`;
+    bubble.preview.style.backgroundSize = `${BOARD_SIZE}px ${BOARD_SIZE}px`;
+    bubble.preview.style.backgroundPosition = "center";
+    bubble.preview.style.backgroundRepeat = "no-repeat";
+    bubble.preview.style.backgroundColor = "transparent";
+  }
+  async function loadBubbleBackground() {
+    if (bubble.backgroundUrl) {
+      applyBubbleBackground();
+      return bubble.backgroundUrl;
+    }
+    if (bubble.backgroundLoadPromise) return bubble.backgroundLoadPromise;
+    bubble.backgroundLoadPromise = (async () => {
+      let revision = BUBBLE_ICON_BRANCH;
+      try {
+        revision = await fetchBubbleIconRevision();
+      } catch (error) {
+        console.warn("[FairyPost] bubble icon revision failed", error);
+      }
+      const candidates = [
+        `https://cdn.jsdelivr.net/gh/${BUBBLE_ICON_REPO}@${revision}/${BUBBLE_ICON_PATH}`,
+        `https://raw.githubusercontent.com/${BUBBLE_ICON_REPO}/${revision}/${BUBBLE_ICON_PATH}`
+      ];
+      for (const url of candidates) {
+        try {
+          const objectUrl = await fetchBubbleBackground(url);
+          bubble.backgroundUrl = objectUrl;
+          applyBubbleBackground();
+          return objectUrl;
+        } catch {
+        }
+      }
+      console.warn("[FairyPost] bubble background unavailable");
+      return "";
+    })().finally(() => {
+      bubble.backgroundLoadPromise = null;
+    });
+    return bubble.backgroundLoadPromise;
+  }
+  function selfMemberNumber2() {
+    return Number(window.Player?.MemberNumber) || 0;
+  }
+  function isInRoom() {
+    return Boolean(window.ChatRoomData) && typeof window.ServerSend === "function";
+  }
+  function sendBubbleState(target = 0) {
+    if (!isInRoom()) return false;
+    const content = bubble.savedContentBase64 || "";
+    if (content && content.length > BUBBLE_SIZE_LIMIT) return false;
+    const member = Number(target) || 0;
+    if (member && member === selfMemberNumber2()) return false;
+    const entry = {
+      Tag: BUBBLE_CONTENT,
+      V: PROTO,
+      MV: MOD_VERSION,
+      Has: Boolean(content),
+      D: content,
+      PX: bubble.headConfirmed.posX,
+      PY: bubble.headConfirmed.posY,
+      SX: bubble.headConfirmed.scaleX,
+      SY: bubble.headConfirmed.scaleY
+    };
+    const message = {
+      Type: "Hidden",
+      Content: BUBBLE_CONTENT,
+      Dictionary: [entry]
+    };
+    if (member) {
+      entry.To = member;
+      message.Target = member;
+    }
+    try {
+      window.ServerSend("ChatRoomChat", message);
+      return true;
+    } catch (error) {
+      console.warn("[FairyPost] bubble packet send failed", error);
+      return false;
+    }
+  }
+  function announceBubble() {
+    return sendBubbleState();
+  }
+  function sendBubbleHeadSettings(target = 0) {
+    if (!isInRoom()) return false;
+    const member = Number(target) || 0;
+    if (member && member === selfMemberNumber2()) return false;
+    const entry = {
+      Tag: BUBBLE_SETTINGS_CONTENT,
+      V: PROTO,
+      MV: MOD_VERSION,
+      Has: Boolean(bubble.savedContentBase64),
+      PX: bubble.headConfirmed.posX,
+      PY: bubble.headConfirmed.posY,
+      SX: bubble.headConfirmed.scaleX,
+      SY: bubble.headConfirmed.scaleY
+    };
+    const message = {
+      Type: "Hidden",
+      Content: BUBBLE_SETTINGS_CONTENT,
+      Dictionary: [entry]
+    };
+    if (member) {
+      entry.To = member;
+      message.Target = member;
+    }
+    try {
+      window.ServerSend("ChatRoomChat", message);
+      return true;
+    } catch (error) {
+      console.warn("[FairyPost] bubble settings packet send failed", error);
+      return false;
+    }
+  }
+  function parseBubbleSetting(value, fallback, min = -Infinity, max = Infinity) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return clamp(number, min, max);
+  }
+  function readBubbleHeadSettings(entry) {
+    return {
+      posX: parseBubbleSetting(entry.PX, DEFAULT_HEAD_SETTINGS.posX),
+      posY: parseBubbleSetting(entry.PY, DEFAULT_HEAD_SETTINGS.posY),
+      scaleX: parseBubbleSetting(entry.SX, DEFAULT_HEAD_SETTINGS.scaleX, MIN_HEAD_SCALE, MAX_HEAD_SCALE),
+      scaleY: parseBubbleSetting(entry.SY, DEFAULT_HEAD_SETTINGS.scaleY, MIN_HEAD_SCALE, MAX_HEAD_SCALE)
+    };
+  }
+  function removeBubbleImageKey(imageKey) {
+    const cached = bubble.imageCache.get(imageKey);
+    bubble.imageCache.delete(imageKey);
+    if (!cached?.image) return;
+    cached.image.onerror = null;
+    try {
+      cached.image.src = "";
+    } catch {
+    }
+  }
+  function removeBubbleRemote(member) {
+    const entry = bubble.remoteBubbles.get(member);
+    if (!entry) return;
+    bubble.remoteBubbles.delete(member);
+    if (entry.imageKey) removeBubbleImageKey(entry.imageKey);
+  }
+  function cleanupUnreferencedBubbleImages() {
+    const referenced = /* @__PURE__ */ new Set();
+    for (const [member, entry] of bubble.remoteBubbles) {
+      if (entry.imageKey && bubble.imageCache.has(entry.imageKey)) {
+        referenced.add(entry.imageKey);
+      } else {
+        bubble.remoteBubbles.delete(member);
+      }
+    }
+    for (const key of Array.from(bubble.imageCache.keys())) {
+      if (!referenced.has(key)) removeBubbleImageKey(key);
+    }
+  }
+  function getVisibleBubbleMembers() {
+    if (!window.ChatRoomData) return /* @__PURE__ */ new Set();
+    const list = Array.isArray(window.ChatRoomCharacter) ? window.ChatRoomCharacter : Array.isArray(window.ChatRoomCharacterDrawlist) ? window.ChatRoomCharacterDrawlist : null;
+    if (!list) return null;
+    const visible = /* @__PURE__ */ new Set();
+    for (const C of list) {
+      const member = Number(C?.MemberNumber) || 0;
+      if (member && member !== selfMemberNumber2()) visible.add(member);
+    }
+    return visible;
+  }
+  function syncBubbleRemoteVisibility(now = Date.now()) {
+    const visible = getVisibleBubbleMembers();
+    if (!visible) return;
+    for (const [member, entry] of bubble.remoteBubbles) {
+      if (visible.has(member)) {
+        entry.awaySince = null;
+      } else if (!entry.awaySince) {
+        entry.awaySince = now;
+      }
+    }
+  }
+  function markAllBubbleRemoteAway(now = Date.now()) {
+    for (const entry of bubble.remoteBubbles.values()) {
+      if (!entry.awaySince) entry.awaySince = now;
+    }
+  }
+  function pruneBubbleRemoteCache(now = Date.now()) {
+    syncBubbleRemoteVisibility(now);
+    for (const [member, entry] of Array.from(bubble.remoteBubbles)) {
+      if (entry.awaySince && now - entry.awaySince >= 6e4) {
+        removeBubbleRemote(member);
+      }
+    }
+    cleanupUnreferencedBubbleImages();
+  }
+  function cleanupBubbleImageCache() {
+    syncBubbleRemoteVisibility();
+    const visible = getVisibleBubbleMembers();
+    if (visible) {
+      for (const member of Array.from(bubble.remoteBubbles.keys())) {
+        if (!visible.has(member)) removeBubbleRemote(member);
+      }
+    }
+    cleanupUnreferencedBubbleImages();
+  }
+  function handleBubblePacket(data, sender) {
+    if (!data || data.Content !== BUBBLE_CONTENT) return false;
+    const member = Number(sender?.MemberNumber) || 0;
+    if (!member || member === selfMemberNumber2()) return true;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === BUBBLE_CONTENT) : null;
+    if (!entry || entry.V !== PROTO) return true;
+    const base64 = typeof entry.D === "string" ? entry.D : "";
+    if (!entry.Has || !base64) {
+      removeBubbleRemote(member);
+      return true;
+    }
+    if (base64.length > BUBBLE_SIZE_LIMIT || !BASE64_RE.test(base64)) return true;
+    const settings = readBubbleHeadSettings(entry);
+    removeBubbleRemote(member);
+    const imageKey = `${member}:${++bubble.imageSequence}`;
+    const image = new Image();
+    image.decoding = "async";
+    image.onerror = () => {
+      if (bubble.imageCache.get(imageKey)?.image === image) {
+        removeBubbleImageKey(imageKey);
+      }
+      if (bubble.remoteBubbles.get(member)?.imageKey === imageKey) {
+        bubble.remoteBubbles.delete(member);
+      }
+    };
+    image.src = `data:image/png;base64,${base64}`;
+    bubble.imageCache.set(imageKey, { image, receivedAt: Date.now() });
+    bubble.remoteBubbles.set(member, {
+      imageKey,
+      ...settings,
+      awaySince: null,
+      at: Date.now()
+    });
+    return true;
+  }
+  function handleBubbleSettingsPacket(data, sender) {
+    if (!data || data.Content !== BUBBLE_SETTINGS_CONTENT) return false;
+    const member = Number(sender?.MemberNumber) || 0;
+    if (!member || member === selfMemberNumber2()) return true;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === BUBBLE_SETTINGS_CONTENT) : null;
+    if (!entry || entry.V !== PROTO) return true;
+    if (!entry.Has) {
+      removeBubbleRemote(member);
+      return true;
+    }
+    const current = bubble.remoteBubbles.get(member);
+    if (!current) return true;
+    if (!bubble.imageCache.has(current.imageKey)) {
+      bubble.remoteBubbles.delete(member);
+      return true;
+    }
+    Object.assign(current, readBubbleHeadSettings(entry), { awaySince: null });
+    return true;
+  }
+  function drawBubbleOverhead(C, x, y, zoom) {
+    const member = Number(C?.MemberNumber) || 0;
+    if (!member || !bubble.backgroundUrl) return;
+    if (typeof window.DrawImageResize !== "function") return;
+    const isSelf = member === selfMemberNumber2();
+    const settings = isSelf ? bubble.headDraft : bubble.remoteBubbles.get(member);
+    const content = isSelf ? bubble.savedContentImage : bubble.imageCache.get(settings?.imageKey)?.image;
+    if (!settings || !content) return;
+    const heightRatio = Number(C?.HeightRatio) || 1;
+    let xOffset = 500 * (1 - heightRatio) / 2;
+    let yOffset = 1e3 * (1 - heightRatio) * Number(C?.HeightRatioProportion ?? 1) - (Number(C?.HeightModifier) || 0) * heightRatio;
+    try {
+      if (typeof window.CharacterAppearanceXOffset === "function") {
+        xOffset = window.CharacterAppearanceXOffset(C, heightRatio);
+      }
+      if (typeof window.CharacterAppearanceYOffset === "function") {
+        yOffset = window.CharacterAppearanceYOffset(C, heightRatio);
+      }
+    } catch {
+    }
+    const headPosX = parseBubbleSetting(settings.posX, DEFAULT_HEAD_SETTINGS.posX);
+    const headPosY = parseBubbleSetting(settings.posY, DEFAULT_HEAD_SETTINGS.posY);
+    const headScaleX = parseBubbleSetting(settings.scaleX, DEFAULT_HEAD_SETTINGS.scaleX, MIN_HEAD_SCALE, MAX_HEAD_SCALE);
+    const headScaleY = parseBubbleSetting(settings.scaleY, DEFAULT_HEAD_SETTINGS.scaleY, MIN_HEAD_SCALE, MAX_HEAD_SCALE);
+    const left = x + (xOffset + headPosX * heightRatio) * zoom;
+    const top = y + (yOffset + headPosY * heightRatio) * zoom;
+    const width = BUBBLE_IMAGE_SIZE * headScaleX * heightRatio * zoom;
+    const height = BUBBLE_IMAGE_SIZE * headScaleY * heightRatio * zoom;
+    window.DrawImageResize(bubble.backgroundUrl, left, top, width, height);
+    window.DrawImageResize(content, left, top, width, height);
+  }
+  function installBubbleHooks(api) {
+    const hook = (name, priority, handler) => {
+      try {
+        api.hookFunction(name, priority, handler);
+        return true;
+      } catch (error) {
+        console.warn(`[FairyPost] bubble hook ${name} failed`, error);
+        return false;
+      }
+    };
+    hook("ChatRoomCharacterViewDrawOverlay", 10, (args, next) => {
+      try {
+        drawBubbleOverhead(args[0], args[1], args[2], args[3]);
+      } catch (error) {
+        console.warn("[FairyPost] bubble overhead draw failed", error);
+      }
+      return next(args);
+    });
+    hook("ChatRoomSync", 5, (args, next) => {
+      const result = next(args);
+      Promise.resolve(result).then(() => {
+        syncBubbleRemoteVisibility();
+        void loadBubbleBackground();
+        announceBubble();
+      }).catch(() => {
+      });
+      return result;
+    });
+    hook("ChatRoomSyncMemberJoin", 10, (args, next) => {
+      const result = next(args);
+      try {
+        const C = args?.[0];
+        const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
+        if (member && member !== selfMemberNumber2()) {
+          const entry = bubble.remoteBubbles.get(member);
+          if (entry) entry.awaySince = null;
+          sendBubbleState(member);
+        }
+      } catch {
+      }
+      return result;
+    });
+    hook("ChatRoomSyncMemberLeave", 10, (args, next) => {
+      try {
+        const raw = args?.[0];
+        const member = Number(raw?.SourceMemberNumber || raw?.MemberNumber || raw) || 0;
+        if (member) {
+          const entry = bubble.remoteBubbles.get(member);
+          if (entry && !entry.awaySince) entry.awaySince = Date.now();
+        }
+      } catch {
+      }
+      return next(args);
+    });
+    hook("ChatRoomUnload", 10, (args, next) => {
+      markAllBubbleRemoteAway();
+      return next(args);
+    });
+    hook("ChatRoomLeave", 10, (args, next) => {
+      markAllBubbleRemoteAway();
+      return next(args);
+    });
+    if (!bubble.cacheTimer) {
+      bubble.cacheTimer = window.setInterval(() => {
+        try {
+          pruneBubbleRemoteCache();
+        } catch {
+        }
+      }, 1e4);
+    }
+    void loadBubbleBackground();
+    setTimeout(() => {
+      if (isInRoom()) announceBubble();
+    }, 1200);
+  }
+  function setBubblePanelCloseOthers(callback) {
+    bubble.closeOthers = typeof callback === "function" ? callback : null;
+  }
+  function closeOtherPanelsForBubble() {
+    try {
+      bubble.closeOthers?.();
+    } catch {
+    }
+  }
+  function bubbleIcon() {
+    return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M4.2 5.2h15.6v10.4H9.6L4.2 19V5.2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+	<path d="M8 9.2h8M8 12.2h5.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+</svg>`;
+  }
+  function createBubbleLauncher() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = BUBBLE_LAUNCHER_ID;
+    button.title = "FairyPost\u6C14\u6CE1";
+    button.setAttribute("aria-label", "FairyPost\u6C14\u6CE1");
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML = bubbleIcon();
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleBubblePanel();
+    });
+    return button;
+  }
+  function getBubbleAnchor() {
+    if (state.uiMode === "embedded") {
+      return document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-panel="bubble"]`);
+    }
+    return state.bubbleLauncher;
+  }
+  function positionBubblePanel() {
+    const panel = bubble.panel;
+    if (!panel || panel.hidden) return;
+    const anchor = getBubbleAnchor();
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const panelWidth = panel.offsetWidth || 668;
+    panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - panelWidth - 8))}px`;
+    panel.style.top = "auto";
+    panel.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 8)}px`;
+    panel.style.maxHeight = `${Math.max(180, rect.top - 16)}px`;
+  }
+  function positionBubblePanelUi() {
+    positionBubblePanel();
+  }
+  function closeBubbleMenus() {
+    if (!bubble.toolbar) return;
+    for (const menu of bubble.toolbar.querySelectorAll(".fairy-post-menu")) {
+      menu.hidden = true;
+    }
+    for (const button of bubble.toolbar.querySelectorAll("[data-bubble-menu]")) {
+      button.setAttribute("aria-expanded", "false");
+    }
+  }
+  function setBubbleStatus(text) {
+    if (!bubble.panel) return;
+    const status = bubble.panel.querySelector(`#${STATUS_ID2}`);
+    if (!status) return;
+    const content = status.querySelector("span");
+    if (content) content.textContent = text || "";
+    status.hidden = !text;
+    if (bubble.statusTimer) {
+      clearTimeout(bubble.statusTimer);
+      bubble.statusTimer = null;
+    }
+    if (text) {
+      bubble.statusTimer = setTimeout(() => {
+        if (bubble.panel && !bubble.panel.hidden) setBubbleStatus("");
+      }, 2200);
+    }
+  }
+  function updateBubbleUndoButton() {
+    if (!bubble.toolbar) return;
+    const button = bubble.toolbar.querySelector('[data-bubble-action="undo"]');
+    if (!button) return;
+    button.textContent = `\u64A4\u9500 ${bubble.history.length}/${HISTORY_LIMIT}`;
+    button.disabled = bubble.history.length === 0;
+  }
+  function updateBubbleSaveButton() {
+    if (!bubble.toolbar) return;
+    const button = bubble.toolbar.querySelector('[data-bubble-action="save"]');
+    if (button) button.disabled = !bubble.dirty;
+  }
+  function setBubbleDirty(value) {
+    bubble.dirty = Boolean(value);
+    updateBubbleSaveButton();
+  }
+  function restoreBubblePreviewContent() {
+    if (!bubble.previewCtx) return;
+    const image = bubble.savedContentImage;
+    if (!image) return;
+    const draw = () => {
+      if (!bubble.previewCtx || bubble.savedContentImage !== image) return;
+      bubble.previewCtx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+      bubble.previewCtx.drawImage(image, 0, 0);
+    };
+    if (image.complete) {
+      if (image.naturalWidth) draw();
+    } else {
+      image.addEventListener("load", draw, { once: true });
+    }
+  }
+  function applyBubbleHeadSetting(key, value) {
+    if (!(key in bubble.headDraft) || !Number.isFinite(value)) return false;
+    bubble.headDraft[key] = key.startsWith("scale") ? clamp(value, MIN_HEAD_SCALE, MAX_HEAD_SCALE) : value;
+    bubble.headSettingsDirty = true;
+    return true;
+  }
+  function isBubbleHeadSettingsChanged() {
+    const confirmed = bubble.headConfirmed;
+    const draft = bubble.headDraft;
+    return draft.posX !== confirmed.posX || draft.posY !== confirmed.posY || draft.scaleX !== confirmed.scaleX || draft.scaleY !== confirmed.scaleY;
+  }
+  function updateBubbleHeadConfirmButton() {
+    const button = bubble.panel?.querySelector('[data-bubble-action="confirm-settings"]');
+    if (button) button.disabled = !isBubbleHeadSettingsChanged();
+  }
+  function syncBubbleHeadSettingInputs() {
+    if (!bubble.panel) return;
+    for (const input of bubble.panel.querySelectorAll("[data-bubble-setting]")) {
+      const key = input.dataset.bubbleSetting;
+      if (key in bubble.headDraft) input.value = String(bubble.headDraft[key]);
+    }
+    updateBubbleHeadConfirmButton();
+  }
+  function resetBubbleHeadDraft() {
+    bubble.headDraft = { ...bubble.headConfirmed };
+    bubble.headSettingsDirty = false;
+    syncBubbleHeadSettingInputs();
+  }
+  function discardBubbleHeadDraft() {
+    if (!bubble.headSettingsDirty) return;
+    bubble.headDraft = { ...bubble.headConfirmed };
+    bubble.headSettingsDirty = false;
+    syncBubbleHeadSettingInputs();
+  }
+  function confirmBubbleHeadSettings() {
+    if (!isBubbleHeadSettingsChanged()) return;
+    bubble.headConfirmed = { ...bubble.headDraft };
+    bubble.headSettingsDirty = false;
+    syncBubbleHeadSettingInputs();
+    sendBubbleHeadSettings();
+  }
+  function onBubbleSettingsInput(event) {
+    if (!bubble.panel || bubble.panel.hidden) return;
+    const input = event.target?.closest?.("[data-bubble-setting]");
+    if (!input || !bubble.panel?.contains(input)) return;
+    const key = input.dataset.bubbleSetting;
+    if (!applyBubbleHeadSetting(key, input.valueAsNumber)) return;
+    updateBubbleHeadConfirmButton();
+  }
+  function onBubbleSettingsChange(event) {
+    if (!bubble.panel || bubble.panel.hidden) return;
+    const input = event.target?.closest?.("[data-bubble-setting]");
+    if (!input || !bubble.panel?.contains(input)) return;
+    const key = input.dataset.bubbleSetting;
+    if (!(key in bubble.headDraft)) return;
+    applyBubbleHeadSetting(key, input.valueAsNumber);
+    input.value = String(bubble.headDraft[key]);
+    updateBubbleHeadConfirmButton();
+  }
+  function pushBubbleHistory(snapshot = null, dirtyBefore = bubble.dirty) {
+    if (!bubble.ctx) return;
+    let imageData = snapshot;
+    if (!imageData) {
+      try {
+        imageData = bubble.ctx.getImageData(0, 0, BOARD_SIZE, BOARD_SIZE);
+      } catch {
+        return;
+      }
+    }
+    bubble.history.push({ imageData, dirty: Boolean(dirtyBefore) });
+    if (bubble.history.length > HISTORY_LIMIT) bubble.history.shift();
+    updateBubbleUndoButton();
+  }
+  function scheduleBubbleSizeUpdate() {
+    if (bubble.sizeTimer) return;
+    bubble.sizeTimer = setTimeout(() => {
+      bubble.sizeTimer = null;
+      updateBubbleSizeMeter();
+    }, 60);
+  }
+  function createBubbleClippedCanvas(source = bubble.canvas) {
+    if (!source) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = BOARD_SIZE;
+    canvas.height = BOARD_SIZE;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    try {
+      const mask = new Path2D(BUBBLE_MASK_PATH);
+      ctx.save();
+      ctx.clip(mask);
+      ctx.drawImage(source, 0, 0);
+      ctx.restore();
+      return canvas;
+    } catch {
+      return null;
+    }
+  }
+  function updateBubbleSizeMeter() {
+    if (!bubble.panel || !bubble.canvas) return;
+    const fillElement = bubble.panel.querySelector(`#${SIZE_FILL_ID2}`);
+    const textElement = bubble.panel.querySelector(`#${SIZE_TEXT_ID2}`);
+    const meter = bubble.panel.querySelector(`#${SIZE_METER_ID2}`);
+    if (!fillElement || !textElement || !meter) return;
+    let base64Length = 0;
+    try {
+      const clipped = createBubbleClippedCanvas();
+      if (!clipped) throw new Error("\u88C1\u526A\u5931\u8D25");
+      const dataUrl = clipped.toDataURL("image/png");
+      const comma = dataUrl.indexOf(",");
+      base64Length = comma >= 0 ? dataUrl.length - comma - 1 : 0;
+    } catch {
+      fillElement.style.width = "100%";
+      fillElement.style.background = "#e53935";
+      textElement.textContent = `--/${formatKb(BUBBLE_SIZE_LIMIT)}`;
+      return;
+    }
+    const ratio = BUBBLE_SIZE_LIMIT > 0 ? base64Length / BUBBLE_SIZE_LIMIT : 0;
+    const width = Math.max(0, Math.min(1, ratio)) * 100;
+    let color = "#43a047";
+    if (ratio >= 2 / 3) color = "#e53935";
+    else if (ratio >= 1 / 3) color = "#fdd835";
+    fillElement.style.width = `${width.toFixed(1)}%`;
+    fillElement.style.background = color;
+    textElement.textContent = `${formatKb(base64Length)}/${formatKb(BUBBLE_SIZE_LIMIT)}`;
+    meter.setAttribute("aria-valuenow", String(base64Length));
+    meter.setAttribute("aria-valuetext", textElement.textContent);
+  }
+  function updateBubbleColorButton() {
+    if (!bubble.toolbar) return;
+    const swatch = bubble.toolbar.querySelector(".fairy-post-swatch");
+    if (swatch) swatch.style.background = bubble.color;
+    for (const option of bubble.toolbar.querySelectorAll("[data-bubble-color]")) {
+      option.classList.toggle("is-active", option.dataset.bubbleColor === bubble.color);
+    }
+  }
+  function updateBubbleToolButton() {
+    if (!bubble.toolbar) return;
+    const button = bubble.toolbar.querySelector('[data-bubble-menu="tool"]');
+    if (!button) return;
+    const tool = TOOL_DEFS.find((entry) => entry.id === bubble.tool);
+    button.textContent = tool?.name || "\u753B\u7B14";
+    for (const option of bubble.toolbar.querySelectorAll("[data-bubble-tool]")) {
+      option.classList.toggle("is-active", option.dataset.bubbleTool === bubble.tool);
+    }
+  }
+  function updateBubbleSizeButton() {
+    if (!bubble.toolbar) return;
+    const button = bubble.toolbar.querySelector('[data-bubble-menu="size"]');
+    if (button) button.textContent = `${bubble.tool === "text" ? bubble.textSize : bubble.size}px`;
+  }
+  function updateBubbleSizeMenu() {
+    if (!bubble.toolbar) return;
+    const menu = bubble.toolbar.querySelector('.fairy-post-menu[data-menu-panel="size"]');
+    if (!menu) return;
+    if (bubble.tool === "text") {
+      menu.innerHTML = TEXT_SIZES.map((size) => `<button type="button" data-bubble-text-size="${size}">${size}px</button>`).join("");
+    } else {
+      menu.innerHTML = BRUSH_SIZES.map((size) => `<button type="button" data-bubble-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("");
+    }
+    for (const option of menu.querySelectorAll("[data-bubble-size]")) {
+      option.classList.toggle("is-active", Number(option.dataset.bubbleSize) === bubble.size);
+    }
+    for (const option of menu.querySelectorAll("[data-bubble-text-size]")) {
+      option.classList.toggle("is-active", Number(option.dataset.bubbleTextSize) === bubble.textSize);
+    }
+  }
+  function renderBubbleToolbarState() {
+    updateBubbleToolButton();
+    updateBubbleSizeButton();
+    updateBubbleSizeMenu();
+    updateBubbleColorButton();
+    updateBubbleUndoButton();
+    updateBubbleSaveButton();
+  }
+  function ensureBubblePanel() {
+    if (bubble.panel) return bubble.panel;
+    const panel = document.createElement("div");
+    panel.id = BUBBLE_PANEL_ID;
+    panel.className = "fairy-post-bubble-panel";
+    panel.hidden = true;
+    panel.innerHTML = `
+<div class="fairy-post-bubble-content">
+	<div class="fairy-post-bubble-column">
+		<div class="fairy-post-bubble-title">\u7ED8\u5236\u533A</div>
+		<div class="fairy-post-bubble-board">
+			<canvas id="${CANVAS_ID2}" width="${BOARD_SIZE}" height="${BOARD_SIZE}"></canvas>
+			<svg class="fairy-post-bubble-guide" viewBox="0 0 ${BOARD_SIZE} ${BOARD_SIZE}" aria-hidden="true" focusable="false">
+				<path d="${BUBBLE_MASK_PATH}"></path>
+			</svg>
+			<canvas class="fairy-post-bubble-stage" width="${BOARD_SIZE}" height="${BOARD_SIZE}" hidden></canvas>
+		</div>
+	</div>
+	<div class="fairy-post-bubble-column">
+		<div class="fairy-post-bubble-title">\u9884\u89C8\u533A</div>
+		<div class="fairy-post-bubble-preview-slot">
+			<canvas id="${PREVIEW_ID}" width="${BOARD_SIZE}" height="${BOARD_SIZE}"></canvas>
+		</div>
+	</div>
+	<div class="fairy-post-bubble-actions">
+		<div class="fairy-post-bubble-settings">
+			<div class="fairy-post-bubble-setting-title">\u4F4D\u7F6E</div>
+			<label class="fairy-post-bubble-setting-row" title="\u89D2\u8272\u753B\u5E03\u4E2D\u7684\u50CF\u7D20\u4F4D\u7F6E">
+				<span>X</span>
+				<input type="number" data-bubble-setting="posX" step="1" inputmode="decimal" value="${bubble.headDraft.posX}" aria-label="\u6C14\u6CE1\u4F4D\u7F6E X">
+				<span class="fairy-post-bubble-setting-unit">px</span>
+			</label>
+			<label class="fairy-post-bubble-setting-row" title="\u89D2\u8272\u753B\u5E03\u4E2D\u7684\u50CF\u7D20\u4F4D\u7F6E">
+				<span>Y</span>
+				<input type="number" data-bubble-setting="posY" step="1" inputmode="decimal" value="${bubble.headDraft.posY}" aria-label="\u6C14\u6CE1\u4F4D\u7F6E Y">
+				<span class="fairy-post-bubble-setting-unit">px</span>
+			</label>
+			<div class="fairy-post-bubble-setting-title">\u5927\u5C0F</div>
+			<label class="fairy-post-bubble-setting-row" title="\u76F8\u5BF9\u539F\u56FE 256\xD7256 \u7684\u6BD4\u4F8B">
+				<span>X</span>
+				<input type="number" data-bubble-setting="scaleX" step="0.0001" min="${MIN_HEAD_SCALE}" max="${MAX_HEAD_SCALE}" inputmode="decimal" value="${bubble.headDraft.scaleX}" aria-label="\u6C14\u6CE1\u5927\u5C0F X \u6BD4\u4F8B">
+				<span class="fairy-post-bubble-setting-unit">\xD7</span>
+			</label>
+			<label class="fairy-post-bubble-setting-row" title="\u76F8\u5BF9\u539F\u56FE 256\xD7256 \u7684\u6BD4\u4F8B">
+				<span>Y</span>
+				<input type="number" data-bubble-setting="scaleY" step="0.0001" min="${MIN_HEAD_SCALE}" max="${MAX_HEAD_SCALE}" inputmode="decimal" value="${bubble.headDraft.scaleY}" aria-label="\u6C14\u6CE1\u5927\u5C0F Y \u6BD4\u4F8B">
+				<span class="fairy-post-bubble-setting-unit">\xD7</span>
+			</label>
+		</div>
+		<button type="button" data-bubble-action="confirm-settings" disabled title="\u786E\u8BA4\u5E76\u53D1\u9001\u4F4D\u7F6E\u4E0E\u5927\u5C0F\u8BBE\u7F6E">\u786E\u8BA4\u66F4\u6539</button>
+		<button type="button" class="fairy-post-bubble-delete" data-bubble-action="delete" title="\u5220\u9664\u5F53\u524D\u6C14\u6CE1">\u5220\u9664\u6C14\u6CE1</button>
+	</div>
+</div>
+<div class="fairy-post-bubble-placement" hidden>
+	<button type="button" data-bubble-place="cancel" title="\u53D6\u6D88\u56FE\u7247\u653E\u7F6E">\u53D6\u6D88</button>
+	<button type="button" data-bubble-place="back" title="\u8FD4\u56DE\u88C1\u526A" hidden>\u4E0A\u4E00\u6B65</button>
+	<span class="fairy-post-bubble-placement-step">1/2 \u88C1\u526A</span>
+	<button type="button" data-bubble-place="confirm" title="\u4E0B\u4E00\u6B65">\u4E0B\u4E00\u6B65</button>
+</div>
+<div id="${TOOLBAR_ID2}" class="fairy-post-bubble-toolbar">
+	<button type="button" data-bubble-action="close" title="\u5173\u95ED\u6C14\u6CE1\u9762\u677F">\xD7</button>
+	<button type="button" data-bubble-menu="image" aria-expanded="false" title="\u63D2\u5165\u56FE\u7247">
+		<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+			<rect x="3" y="4" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+			<circle cx="7.5" cy="8.5" r="1.3" fill="currentColor"/>
+			<path d="m4 16 4-4 3 3 2-2 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+			<path d="M18 15v6M15 18h6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+		</svg>
+	</button>
+	<button type="button" data-bubble-menu="tool" aria-expanded="false" title="\u9009\u62E9\u5DE5\u5177">\u753B\u7B14</button>
+	<button type="button" data-bubble-menu="size" aria-expanded="false" title="\u7EBF\u6761\u7C97\u7EC6">3px</button>
+	<button type="button" data-bubble-menu="color" aria-expanded="false" title="\u989C\u8272"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
+	<div id="${SIZE_METER_ID2}" class="fairy-post-bubble-size-meter" title="\u88C1\u526A\u540E\u5185\u5BB9 PNG Base64 \u5927\u5C0F" role="progressbar" aria-valuemin="0" aria-valuemax="${BUBBLE_SIZE_LIMIT}" aria-valuenow="0">
+		<div id="${SIZE_TRACK_ID2}" class="fairy-post-bubble-size-track"><div id="${SIZE_FILL_ID2}" class="fairy-post-bubble-size-fill"></div></div>
+		<div id="${SIZE_TEXT_ID2}" class="fairy-post-bubble-size-text">0.0KB/${formatKb(BUBBLE_SIZE_LIMIT)}</div>
+	</div>
+	<button type="button" data-bubble-action="undo" disabled title="\u64A4\u9500\u4E0A\u4E00\u6B65">\u64A4\u9500 0/${HISTORY_LIMIT}</button>
+	<button type="button" data-bubble-action="clear" title="\u6E05\u7A7A\u753B\u677F">\u6E05\u7A7A\u753B\u677F</button>
+	<button type="button" data-bubble-action="save" disabled title="\u4FDD\u5B58\u6C14\u6CE1">\u4FDD\u5B58\u6C14\u6CE1</button>
+
+	<div class="fairy-post-menu" data-menu-panel="tool" hidden>
+		${TOOL_DEFS.map((tool) => `<button type="button" data-bubble-tool="${tool.id}">${tool.name}</button>`).join("")}
+	</div>
+	<div class="fairy-post-menu" data-menu-panel="size" hidden>
+		${BRUSH_SIZES.map((size) => `<button type="button" data-bubble-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("")}
+	</div>
+	<div class="fairy-post-menu" data-menu-panel="color" hidden>
+		${BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-bubble-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("")}
+	</div>
+	<div class="fairy-post-menu" data-menu-panel="image" hidden>
+		<button type="button" data-bubble-image-source="current">\u4ECE\u5F53\u524D\u6C14\u6CE1\u5BFC\u5165</button>
+		<button type="button" data-bubble-image-source="file">\u672C\u5730\u6587\u4EF6</button>
+		<button type="button" data-bubble-image-source="clipboard">\u526A\u8D34\u677F</button>
+		<button type="button" data-bubble-image-source="url">\u5916\u90E8\u94FE\u63A5</button>
+		<div class="fairy-post-image-url" data-bubble-image-url-box hidden>
+			<input type="url" inputmode="url" spellcheck="false" placeholder="https://example.com/image.png">
+			<button type="button" data-bubble-image-url-load>\u63D2\u5165</button>
+		</div>
+	</div>
+</div>
+<div id="${STATUS_ID2}" class="fairy-post-bubble-status" hidden><span></span></div>
+<input id="${IMAGE_INPUT_ID2}" type="file" accept="${IMAGE_FILE_ACCEPT}" tabindex="-1">`;
+    document.body.appendChild(panel);
+    bubble.panel = panel;
+    bubble.canvas = panel.querySelector(`#${CANVAS_ID2}`);
+    bubble.ctx = bubble.canvas?.getContext("2d") || null;
+    bubble.preview = panel.querySelector(`#${PREVIEW_ID}`);
+    bubble.previewCtx = bubble.preview?.getContext("2d") || null;
+    bubble.toolbar = panel.querySelector(`#${TOOLBAR_ID2}`);
+    bubble.stage = panel.querySelector(".fairy-post-bubble-stage");
+    bubble.stageCtx = bubble.stage?.getContext("2d") || null;
+    bubble.placementBar = panel.querySelector(".fairy-post-bubble-placement");
+    bubble.imageInput = panel.querySelector(`#${IMAGE_INPUT_ID2}`);
+    if (!bubble.canvas || !bubble.ctx || !bubble.preview || !bubble.previewCtx || !bubble.toolbar || !bubble.stage || !bubble.stageCtx || !bubble.placementBar) {
+      panel.remove();
+      bubble.panel = null;
+      return null;
+    }
+    bubble.ctx.imageSmoothingEnabled = true;
+    bubble.previewCtx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+    bubble.preview.style.backgroundColor = "transparent";
+    restoreBubblePreviewContent();
+    if (bubble.imageInput) {
+      bubble.imageInput.addEventListener("change", () => {
+        const file = bubble.imageInput?.files?.[0];
+        if (bubble.imageInput) bubble.imageInput.value = "";
+        if (file) void insertBubbleImageFromFile(file);
+      });
+    }
+    panel.addEventListener("click", onBubblePanelClick);
+    panel.addEventListener("input", onBubbleSettingsInput);
+    panel.addEventListener("change", onBubbleSettingsChange);
+    bubble.toolbar.addEventListener("click", onBubbleToolbarClick);
+    bubble.canvas.addEventListener("pointerdown", onBubblePointerDown);
+    bubble.canvas.addEventListener("pointermove", onBubblePointerMove);
+    bubble.canvas.addEventListener("pointerup", onBubblePointerUp);
+    bubble.canvas.addEventListener("pointercancel", onBubblePointerUp);
+    bubble.canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+    if (bubble.stage) {
+      bubble.stage.addEventListener("pointerdown", onBubbleStagePointerDown);
+      bubble.stage.addEventListener("pointermove", onBubbleStagePointerMove);
+      bubble.stage.addEventListener("pointerup", onBubbleStagePointerUp);
+      bubble.stage.addEventListener("pointercancel", onBubbleStagePointerUp);
+      bubble.stage.addEventListener("contextmenu", (event) => event.preventDefault());
+    }
+    const urlInput = panel.querySelector(".fairy-post-image-url input");
+    urlInput?.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      void insertBubbleImageFromUrl();
+    });
+    bubble.documentPointerHandler = (event) => {
+      if (!bubble.panel || bubble.panel.hidden) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (!bubble.toolbar?.contains(target)) closeBubbleMenus();
+    };
+    document.addEventListener("pointerdown", bubble.documentPointerHandler, true);
+    renderBubbleToolbarState();
+    updateBubbleSizeMeter();
+    updateBubbleHeadConfirmButton();
+    return panel;
+  }
+  function onBubblePanelClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const placeAction = target.closest("[data-bubble-place]")?.dataset.bubblePlace;
+    if (placeAction) {
+      handleBubblePlacementAction(placeAction);
+      return;
+    }
+    if (target.closest("[data-bubble-text-confirm]")) {
+      commitBubbleText();
+      return;
+    }
+    if (target.closest("[data-bubble-text-cancel]")) {
+      cancelBubbleText();
+      return;
+    }
+    const action = target.closest("[data-bubble-action]")?.dataset.bubbleAction;
+    if (action === "delete") {
+      deleteBubblePreview();
+    } else if (action === "confirm-settings") {
+      confirmBubbleHeadSettings();
+    }
+  }
+  function onBubbleToolbarClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (bubble.placement) return;
+    if (bubble.textEditor) commitBubbleText();
+    const action = target.closest("[data-bubble-action]")?.dataset.bubbleAction;
+    if (action === "close") {
+      closeBubblePanel();
+      return;
+    }
+    if (action === "undo") {
+      undoBubble();
+      return;
+    }
+    if (action === "clear") {
+      clearBubbleBoard();
+      return;
+    }
+    if (action === "save") {
+      saveBubblePreview();
+      return;
+    }
+    const menuButton = target.closest("[data-bubble-menu]");
+    if (menuButton) {
+      const name = menuButton.dataset.bubbleMenu;
+      const menu = bubble.toolbar?.querySelector(`.fairy-post-menu[data-menu-panel="${name}"]`);
+      if (!menu) return;
+      const open = menu.hidden;
+      closeBubbleMenus();
+      menu.hidden = !open;
+      menuButton.setAttribute("aria-expanded", open ? "true" : "false");
+      if (!menu.hidden && bubble.toolbar) {
+        menu.style.right = "auto";
+        const maxLeft = Math.max(6, bubble.toolbar.clientWidth - menu.offsetWidth - 6);
+        menu.style.left = `${Math.max(6, Math.min(menuButton.offsetLeft, maxLeft))}px`;
+      }
+      return;
+    }
+    const imageUrlLoad = target.closest("[data-bubble-image-url-load]");
+    if (imageUrlLoad && imageUrlLoad.closest(".fairy-post-menu")) {
+      void insertBubbleImageFromUrl();
+      return;
+    }
+    const imageSource = target.closest("[data-bubble-image-source]");
+    if (imageSource && imageSource.closest(".fairy-post-menu")) {
+      const source = imageSource.dataset.bubbleImageSource;
+      if (source === "url") {
+        const box = imageSource.closest(".fairy-post-menu")?.querySelector("[data-bubble-image-url-box]");
+        if (box) {
+          box.hidden = false;
+          box.querySelector("input")?.focus();
+        }
+        return;
+      }
+      closeBubbleMenus();
+      if (source === "current") importBubbleFromCurrent();
+      else if (source === "clipboard") void insertBubbleImageFromClipboard();
+      else if (source === "file") bubble.imageInput?.click();
+      return;
+    }
+    const toolOption = target.closest("[data-bubble-tool]");
+    if (toolOption && toolOption.closest(".fairy-post-menu")) {
+      bubble.tool = toolOption.dataset.bubbleTool || "brush";
+      closeBubbleMenus();
+      updateBubbleSizeMenu();
+      renderBubbleToolbarState();
+      return;
+    }
+    const sizeOption = target.closest("[data-bubble-size]");
+    if (sizeOption && sizeOption.closest(".fairy-post-menu")) {
+      const size = Number(sizeOption.dataset.bubbleSize);
+      if (BRUSH_SIZES.includes(size)) bubble.size = size;
+      closeBubbleMenus();
+      renderBubbleToolbarState();
+      return;
+    }
+    const textSizeOption = target.closest("[data-bubble-text-size]");
+    if (textSizeOption && textSizeOption.closest(".fairy-post-menu")) {
+      const size = Number(textSizeOption.dataset.bubbleTextSize);
+      if (TEXT_SIZES.includes(size)) bubble.textSize = size;
+      closeBubbleMenus();
+      renderBubbleToolbarState();
+      return;
+    }
+    const colorOption = target.closest("[data-bubble-color]");
+    if (colorOption && colorOption.closest(".fairy-post-menu")) {
+      bubble.color = colorOption.dataset.bubbleColor || DEFAULT_BRUSH_COLOR;
+      closeBubbleMenus();
+      updateBubbleColorButton();
+    }
+  }
+  function showBubbleTextPlacementUi() {
+    bubble.panel?.classList.add("is-placing");
+    const bar = bubble.placementBar;
+    if (!bar) return;
+    bar.hidden = false;
+    const step = bar.querySelector(".fairy-post-bubble-placement-step");
+    const back = bar.querySelector('[data-bubble-place="back"]');
+    const confirm = bar.querySelector('[data-bubble-place="confirm"]');
+    if (step) step.textContent = "\u8F93\u5165\u3001\u62D6\u52A8\u4E0E\u65CB\u8F6C";
+    if (back) back.hidden = true;
+    if (confirm) {
+      confirm.textContent = "\u786E\u5B9A\u6587\u5B57";
+      confirm.title = "\u5C06\u6587\u5B57\u5199\u5165\u753B\u677F";
+    }
+  }
+  function hideBubbleTextPlacementUi() {
+    if (bubble.placement) return;
+    bubble.panel?.classList.remove("is-placing");
+    if (bubble.placementBar) bubble.placementBar.hidden = true;
+  }
+  function updateBubbleTextGeometry(editor) {
+    if (!editor) return;
+    editor.overlay.style.left = `${editor.x}px`;
+    editor.overlay.style.top = `${editor.y}px`;
+    editor.overlay.style.width = `${editor.boxW}px`;
+    editor.overlay.style.height = `${editor.boxH}px`;
+    editor.overlay.style.transform = `rotate(${editor.rotation}deg)`;
+    editor.content.style.fontFamily = editor.fontFamily;
+    editor.content.style.fontSize = `${editor.fontSize}px`;
+    editor.content.style.color = editor.color;
+    editor.content.style.lineHeight = `${editor.lineHeight}px`;
+    editor.content.style.padding = `${TEXT_PAD}px`;
+  }
+  function measureBubbleTextEditor(editor) {
+    if (!editor || !bubble.ctx) return;
+    let raw = String(editor.content.innerText || "").replace(/\r/g, "").replace(/\u00a0/g, " ");
+    raw = raw.replace(/\n+$/, "");
+    const lines = raw.length ? raw.split("\n") : [""];
+    const ctx = bubble.ctx;
+    ctx.save();
+    ctx.font = `${editor.fontSize}px ${editor.fontFamily}`;
+    let maxWidth = 0;
+    for (const line of lines) {
+      maxWidth = Math.max(maxWidth, ctx.measureText(line).width);
+    }
+    ctx.restore();
+    editor.lineHeight = Math.round(editor.fontSize * 1.25);
+    editor.lines = lines;
+    editor.boxW = Math.min(BOARD_SIZE, Math.max(64, Math.ceil(maxWidth) + TEXT_PAD * 2));
+    editor.boxH = Math.min(BOARD_SIZE, Math.max(
+      editor.lineHeight + TEXT_PAD * 2,
+      lines.length * editor.lineHeight + TEXT_PAD * 2
+    ));
+    editor.x = clamp(editor.x, 0, Math.max(0, BOARD_SIZE - editor.boxW));
+    editor.y = clamp(editor.y, 0, Math.max(0, BOARD_SIZE - editor.boxH));
+    updateBubbleTextGeometry(editor);
+  }
+  function cancelBubbleText() {
+    if (!bubble.textEditor) return;
+    const editor = bubble.textEditor;
+    bubble.textEditor = null;
+    editor.overlay.remove();
+    hideBubbleTextPlacementUi();
+  }
+  function commitBubbleText() {
+    if (!bubble.textEditor) return;
+    const editor = bubble.textEditor;
+    bubble.textEditor = null;
+    const text = String(editor.content.innerText || "");
+    editor.overlay.remove();
+    hideBubbleTextPlacementUi();
+    if (!text.trim()) return;
+    pushBubbleHistory();
+    const ctx = bubble.ctx;
+    if (!ctx) return;
+    ctx.save();
+    ctx.translate(editor.x + editor.boxW / 2, editor.y + editor.boxH / 2);
+    ctx.rotate(editor.rotation * Math.PI / 180);
+    ctx.font = `${editor.fontSize}px ${editor.fontFamily}`;
+    ctx.fillStyle = editor.color;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const lines = editor.lines?.length ? editor.lines : text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      ctx.fillText(
+        lines[i],
+        -editor.boxW / 2 + TEXT_PAD,
+        -editor.boxH / 2 + TEXT_PAD + i * editor.lineHeight + editor.lineHeight / 2
+      );
+    }
+    ctx.restore();
+    setBubbleDirty(true);
+    scheduleBubbleSizeUpdate();
+  }
+  function startBubbleText(point) {
+    if (bubble.placement) return;
+    commitBubbleText();
+    closeBubbleMenus();
+    const board = bubble.panel?.querySelector(".fairy-post-bubble-board");
+    if (!board) return;
+    const overlay = document.createElement("div");
+    overlay.className = "fairy-post-bubble-text-overlay";
+    overlay.innerHTML = `
+<div class="fairy-post-bubble-text-drag" title="\u62D6\u52A8\u6587\u5B57">\u62D6\u52A8</div>
+<div class="fairy-post-bubble-text-content" contenteditable="true" spellcheck="false" data-placeholder="\u8F93\u5165\u6587\u5B57"></div>
+<button type="button" class="fairy-post-bubble-text-rotate" title="\u62D6\u52A8\u65CB\u8F6C\u6587\u5B57">\u21BB</button>`;
+    const content = overlay.querySelector(".fairy-post-bubble-text-content");
+    const dragHandle = overlay.querySelector(".fairy-post-bubble-text-drag");
+    const rotateHandle = overlay.querySelector(".fairy-post-bubble-text-rotate");
+    const editor = {
+      overlay,
+      content,
+      x: point.x,
+      y: point.y,
+      color: bubble.color,
+      fontSize: bubble.textSize,
+      fontFamily: getBubbleFontFamily(),
+      lines: [""],
+      rotation: 0,
+      boxW: 64,
+      boxH: 38,
+      lineHeight: Math.round(bubble.textSize * 1.25),
+      drag: null,
+      rotate: null
+    };
+    bubble.textEditor = editor;
+    overlay.style.color = bubble.color;
+    board.appendChild(overlay);
+    measureBubbleTextEditor(editor);
+    content.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        commitBubbleText();
+      }
+    });
+    content.addEventListener("input", () => measureBubbleTextEditor(editor));
+    content.addEventListener("paste", (event) => {
+      event.preventDefault();
+      const text = event.clipboardData?.getData("text/plain") || "";
+      if (!text) return;
+      try {
+        if (!document.execCommand("insertText", false, text)) {
+          const selection = window.getSelection();
+          if (selection && selection.rangeCount) {
+            selection.deleteFromDocument();
+            const range = selection.getRangeAt(0);
+            range.insertNode(document.createTextNode(text));
+            range.collapse(false);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        }
+      } catch {
+      }
+      measureBubbleTextEditor(editor);
+    });
+    dragHandle.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      editor.drag = {
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startX: editor.x,
+        startY: editor.y
+      };
+      try {
+        dragHandle.setPointerCapture(event.pointerId);
+      } catch {
+      }
+    });
+    dragHandle.addEventListener("pointermove", (event) => {
+      if (!editor.drag) return;
+      event.preventDefault();
+      event.stopPropagation();
+      editor.x = clamp(
+        editor.drag.startX + (event.clientX - editor.drag.startClientX),
+        0,
+        Math.max(0, BOARD_SIZE - editor.boxW)
+      );
+      editor.y = clamp(
+        editor.drag.startY + (event.clientY - editor.drag.startClientY),
+        0,
+        Math.max(0, BOARD_SIZE - editor.boxH)
+      );
+      updateBubbleTextGeometry(editor);
+    });
+    const endDrag = (event) => {
+      if (!editor.drag) return;
+      editor.drag = null;
+      try {
+        dragHandle.releasePointerCapture(event.pointerId);
+      } catch {
+      }
+    };
+    dragHandle.addEventListener("pointerup", endDrag);
+    dragHandle.addEventListener("pointercancel", endDrag);
+    rotateHandle.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = overlay.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      editor.rotate = {
+        centerX,
+        centerY,
+        startAngle: Math.atan2(event.clientY - centerY, event.clientX - centerX),
+        startRotation: editor.rotation
+      };
+      try {
+        rotateHandle.setPointerCapture(event.pointerId);
+      } catch {
+      }
+    });
+    rotateHandle.addEventListener("pointermove", (event) => {
+      if (!editor.rotate) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const angle = Math.atan2(
+        event.clientY - editor.rotate.centerY,
+        event.clientX - editor.rotate.centerX
+      );
+      let delta = angle - editor.rotate.startAngle;
+      while (delta > Math.PI) delta -= Math.PI * 2;
+      while (delta < -Math.PI) delta += Math.PI * 2;
+      editor.rotation = editor.rotate.startRotation + delta * 180 / Math.PI;
+      updateBubbleTextGeometry(editor);
+    });
+    const endRotate = (event) => {
+      if (!editor.rotate) return;
+      editor.rotate = null;
+      try {
+        rotateHandle.releasePointerCapture(event.pointerId);
+      } catch {
+      }
+    };
+    rotateHandle.addEventListener("pointerup", endRotate);
+    rotateHandle.addEventListener("pointercancel", endRotate);
+    showBubbleTextPlacementUi();
+    content.focus();
+  }
+  function getBubblePoint(event) {
+    const rect = bubble.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 0, y: 0 };
+    return {
+      x: clamp((event.clientX - rect.left) * BOARD_SIZE / rect.width, 0, BOARD_SIZE),
+      y: clamp((event.clientY - rect.top) * BOARD_SIZE / rect.height, 0, BOARD_SIZE)
+    };
+  }
+  function drawBubbleDot(point) {
+    const ctx = bubble.ctx;
+    if (!ctx) return;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, bubble.size / 2, 0, Math.PI * 2);
+    ctx.fillStyle = bubble.color;
+    ctx.fill();
+  }
+  function drawBubbleSegment(point) {
+    const ctx = bubble.ctx;
+    if (!ctx) return;
+    ctx.beginPath();
+    ctx.moveTo(bubble.lastX, bubble.lastY);
+    ctx.lineTo(point.x, point.y);
+    ctx.strokeStyle = bubble.color;
+    ctx.lineWidth = bubble.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    bubble.lastX = point.x;
+    bubble.lastY = point.y;
+  }
+  function drawBubbleShape(start, end) {
+    const ctx = bubble.ctx;
+    if (!ctx) return;
+    const left = Math.min(start.x, end.x);
+    const top = Math.min(start.y, end.y);
+    const width = Math.abs(end.x - start.x);
+    const height = Math.abs(end.y - start.y);
+    ctx.save();
+    ctx.strokeStyle = bubble.color;
+    ctx.fillStyle = bubble.color;
+    ctx.lineWidth = bubble.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    if (bubble.tool === "line") {
+      if (width > 0.01 || height > 0.01) {
+        ctx.beginPath();
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+        ctx.stroke();
+      }
+    } else if (bubble.tool === "rect") {
+      if (width > 0.01 || height > 0.01) ctx.strokeRect(left, top, width, height);
+    } else if (bubble.tool === "circle") {
+      const centerX = (start.x + end.x) / 2;
+      const centerY = (start.y + end.y) / 2;
+      const radius = Math.hypot(end.x - start.x, end.y - start.y) / 2;
+      if (radius > 0.01) {
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  function hexToRgba(hex) {
+    const match = /^#([0-9a-f]{6})$/i.exec(String(hex));
+    if (!match) return [0, 0, 0, 255];
+    const value = Number.parseInt(match[1], 16);
+    return [value >> 16 & 255, value >> 8 & 255, value & 255, 255];
+  }
+  function floodFillBubble(point) {
+    const ctx = bubble.ctx;
+    if (!ctx) return;
+    const imageData = ctx.getImageData(0, 0, BOARD_SIZE, BOARD_SIZE);
+    const data = imageData.data;
+    const sx = Math.floor(point.x);
+    const sy = Math.floor(point.y);
+    if (sx < 0 || sy < 0 || sx >= BOARD_SIZE || sy >= BOARD_SIZE) return;
+    const start = (sy * BOARD_SIZE + sx) * 4;
+    const target = [data[start], data[start + 1], data[start + 2], data[start + 3]];
+    const fill = hexToRgba(bubble.color);
+    if (Math.abs(target[0] - fill[0]) <= 2 && Math.abs(target[1] - fill[1]) <= 2 && Math.abs(target[2] - fill[2]) <= 2 && target[3] === 255) {
+      return;
+    }
+    const tolerance = 32;
+    const total = BOARD_SIZE * BOARD_SIZE;
+    const visited = new Uint8Array(total);
+    const stack = [sy * BOARD_SIZE + sx];
+    const matches = (pixelIndex) => {
+      const index = pixelIndex * 4;
+      return Math.abs(data[index] - target[0]) <= tolerance && Math.abs(data[index + 1] - target[1]) <= tolerance && Math.abs(data[index + 2] - target[2]) <= tolerance && Math.abs(data[index + 3] - target[3]) <= tolerance;
+    };
+    while (stack.length) {
+      const pixelIndex = stack.pop();
+      if (visited[pixelIndex]) continue;
+      const y = Math.floor(pixelIndex / BOARD_SIZE);
+      let left = pixelIndex - y * BOARD_SIZE;
+      let right = left;
+      while (left > 0 && !visited[y * BOARD_SIZE + left - 1] && matches(y * BOARD_SIZE + left - 1)) {
+        left -= 1;
+      }
+      while (right < BOARD_SIZE - 1 && !visited[y * BOARD_SIZE + right + 1] && matches(y * BOARD_SIZE + right + 1)) {
+        right += 1;
+      }
+      for (let x = left; x <= right; x++) {
+        const index = y * BOARD_SIZE + x;
+        visited[index] = 1;
+        const offset = index * 4;
+        data[offset] = fill[0];
+        data[offset + 1] = fill[1];
+        data[offset + 2] = fill[2];
+        data[offset + 3] = 255;
+      }
+      for (let x = left; x <= right; x++) {
+        if (y > 0) {
+          const above = (y - 1) * BOARD_SIZE + x;
+          if (!visited[above] && matches(above)) stack.push(above);
+        }
+        if (y < BOARD_SIZE - 1) {
+          const below = (y + 1) * BOARD_SIZE + x;
+          if (!visited[below] && matches(below)) stack.push(below);
+        }
+      }
+    }
+    ctx.putImageData(imageData, 0, 0);
+    setBubbleDirty(true);
+    scheduleBubbleSizeUpdate();
+  }
+  function onBubblePointerDown(event) {
+    if (!bubble.ctx || bubble.imageLoading) return;
+    if (bubble.placement) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeBubbleMenus();
+    if (bubble.textEditor) commitBubbleText();
+    const point = getBubblePoint(event);
+    if (bubble.tool === "text") {
+      startBubbleText(point);
+      return;
+    }
+    if (bubble.tool === "bucket") {
+      pushBubbleHistory();
+      floodFillBubble(point);
+      return;
+    }
+    try {
+      bubble.canvas.setPointerCapture?.(event.pointerId);
+    } catch {
+    }
+    bubble.drawing = true;
+    bubble.startX = point.x;
+    bubble.startY = point.y;
+    bubble.lastX = point.x;
+    bubble.lastY = point.y;
+    if (bubble.tool === "brush") {
+      pushBubbleHistory();
+      drawBubbleDot(point);
+      setBubbleDirty(true);
+      scheduleBubbleSizeUpdate();
+      return;
+    }
+    try {
+      bubble.snapshot = bubble.ctx.getImageData(0, 0, BOARD_SIZE, BOARD_SIZE);
+    } catch {
+      bubble.snapshot = null;
+      bubble.drawing = false;
+    }
+  }
+  function onBubblePointerMove(event) {
+    if (!bubble.drawing || !bubble.ctx) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const points = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : null;
+    const events = points && points.length ? points : [event];
+    if (bubble.tool === "brush") {
+      for (const item of events) drawBubbleSegment(getBubblePoint(item));
+      scheduleBubbleSizeUpdate();
+      return;
+    }
+    if (!bubble.snapshot) return;
+    const point = getBubblePoint(events[events.length - 1]);
+    bubble.ctx.putImageData(bubble.snapshot, 0, 0);
+    drawBubbleShape({ x: bubble.startX, y: bubble.startY }, point);
+  }
+  function onBubblePointerUp(event) {
+    if (!bubble.drawing) return;
+    const cancelled = event.type === "pointercancel";
+    if (bubble.tool !== "brush") {
+      if (bubble.ctx && bubble.snapshot) {
+        bubble.ctx.putImageData(bubble.snapshot, 0, 0);
+        if (!cancelled) {
+          const point = getBubblePoint(event);
+          drawBubbleShape({ x: bubble.startX, y: bubble.startY }, point);
+          const moved = Math.abs(point.x - bubble.startX) > 0.5 || Math.abs(point.y - bubble.startY) > 0.5;
+          if (moved) {
+            pushBubbleHistory(bubble.snapshot, bubble.dirty);
+            setBubbleDirty(true);
+          }
+        }
+      }
+      bubble.snapshot = null;
+    }
+    bubble.drawing = false;
+    try {
+      bubble.canvas.releasePointerCapture?.(event.pointerId);
+    } catch {
+    }
+    scheduleBubbleSizeUpdate();
+  }
+  function undoBubble() {
+    if (!bubble.ctx || bubble.textEditor) return;
+    const entry = bubble.history.pop();
+    if (!entry) {
+      updateBubbleUndoButton();
+      return;
+    }
+    try {
+      bubble.ctx.putImageData(entry.imageData, 0, 0);
+    } catch {
+    }
+    setBubbleDirty(entry.dirty);
+    updateBubbleUndoButton();
+    scheduleBubbleSizeUpdate();
+  }
+  function clearBubbleBoard() {
+    cancelBubbleText();
+    if (!bubble.ctx) return;
+    bubble.ctx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+    bubble.history.length = 0;
+    updateBubbleUndoButton();
+    setBubbleDirty(false);
+    scheduleBubbleSizeUpdate();
+  }
+  function saveBubblePreview() {
+    if (!bubble.canvas || !bubble.previewCtx) return;
+    let contentBase64 = "";
+    let clipped = null;
+    try {
+      clipped = createBubbleClippedCanvas();
+      if (!clipped) throw new Error("\u88C1\u526A\u5931\u8D25");
+      contentBase64 = clipped.toDataURL("image/png").split(",")[1] || "";
+    } catch {
+      setBubbleStatus("\u56FE\u7247\u7F16\u7801\u5931\u8D25");
+      return;
+    }
+    if (!contentBase64) {
+      setBubbleStatus("\u56FE\u7247\u7F16\u7801\u5931\u8D25");
+      return;
+    }
+    if (contentBase64.length > BUBBLE_SIZE_LIMIT) {
+      setBubbleStatus("\u6C14\u6CE1\u5185\u5BB9\u8D85\u8FC7120KB\uFF0C\u65E0\u6CD5\u4FDD\u5B58");
+      return;
+    }
+    try {
+      bubble.previewCtx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+      bubble.previewCtx.drawImage(clipped, 0, 0);
+    } catch {
+      setBubbleStatus("\u4FDD\u5B58\u5931\u8D25");
+      return;
+    }
+    const image = new Image();
+    image.decoding = "async";
+    image.src = `data:image/png;base64,${contentBase64}`;
+    bubble.savedContentBase64 = contentBase64;
+    bubble.savedContentImage = image;
+    announceBubble();
+    setBubbleStatus("");
+  }
+  function importBubbleFromCurrent() {
+    if (!bubble.ctx || !bubble.preview) return;
+    if (!bubble.savedContentBase64) {
+      setBubbleStatus("\u5F53\u524D\u6CA1\u6709\u6C14\u6CE1\u5185\u5BB9");
+      return;
+    }
+    pushBubbleHistory();
+    bubble.ctx.save();
+    try {
+      const mask = new Path2D(BUBBLE_MASK_PATH);
+      bubble.ctx.clip(mask);
+      bubble.ctx.drawImage(bubble.preview, 0, 0);
+    } catch {
+      setBubbleStatus("\u5BFC\u5165\u5931\u8D25");
+      return;
+    } finally {
+      bubble.ctx.restore();
+    }
+    setBubbleDirty(true);
+    scheduleBubbleSizeUpdate();
+    setBubbleStatus("");
+  }
+  function deleteBubblePreview() {
+    if (!bubble.previewCtx) return;
+    bubble.previewCtx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+    bubble.savedContentBase64 = "";
+    bubble.savedContentImage = null;
+    announceBubble();
+    setBubbleStatus("");
+  }
+  function fitBubbleImageRect(width, height) {
+    const pad = STAGE_PAD;
+    const available = BOARD_SIZE - pad * 2;
+    const scale = Math.min(available / width, available / height);
+    const w = Math.max(1, width * scale);
+    const h = Math.max(1, height * scale);
+    return {
+      x: (BOARD_SIZE - w) / 2,
+      y: (BOARD_SIZE - h) / 2,
+      w,
+      h
+    };
+  }
+  function getBubbleStagePoint(event) {
+    const rect = bubble.stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 0, y: 0 };
+    return {
+      x: clamp((event.clientX - rect.left) * BOARD_SIZE / rect.width, 0, BOARD_SIZE),
+      y: clamp((event.clientY - rect.top) * BOARD_SIZE / rect.height, 0, BOARD_SIZE)
+    };
+  }
+  function getBubblePlacementRect() {
+    const placement = bubble.placement;
+    if (!placement) return { x: 0, y: 0, w: 0, h: 0 };
+    return {
+      x: placement.x,
+      y: placement.y,
+      w: placement.croppedW * placement.scale,
+      h: placement.croppedH * placement.scale
+    };
+  }
+  function hitBubbleImageCorner(rect, point) {
+    const radius = 16;
+    const corners = [
+      [rect.x, rect.y, "lt"],
+      [rect.x + rect.w, rect.y, "rt"],
+      [rect.x, rect.y + rect.h, "lb"],
+      [rect.x + rect.w, rect.y + rect.h, "rb"]
+    ];
+    for (const [x, y, name] of corners) {
+      if (Math.hypot(point.x - x, point.y - y) <= radius) return name;
+    }
+    return null;
+  }
+  function drawBubbleStageHandles(ctx, rect) {
+    ctx.save();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.setLineDash([]);
+    const corners = [
+      [rect.x, rect.y],
+      [rect.x + rect.w, rect.y],
+      [rect.x, rect.y + rect.h],
+      [rect.x + rect.w, rect.y + rect.h]
+    ];
+    for (const [x, y] of corners) {
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(x - 5, y - 5, 10, 10);
+      ctx.strokeRect(x - 5.5, y - 5.5, 11, 11);
+    }
+    ctx.restore();
+  }
+  function renderBubbleStage() {
+    const placement = bubble.placement;
+    const ctx = bubble.stageCtx;
+    if (!placement || !ctx || !bubble.stage) return;
+    ctx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+    ctx.drawImage(bubble.canvas, 0, 0);
+    if (placement.stage === 1) {
+      const imageRect = placement.imageRect;
+      ctx.drawImage(
+        placement.source,
+        imageRect.x,
+        imageRect.y,
+        imageRect.w,
+        imageRect.h
+      );
+      const crop = placement.crop;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      ctx.fillRect(0, 0, BOARD_SIZE, crop.y);
+      ctx.fillRect(0, crop.y + crop.h, BOARD_SIZE, BOARD_SIZE - crop.y - crop.h);
+      ctx.fillRect(0, crop.y, crop.x, crop.h);
+      ctx.fillRect(crop.x + crop.w, crop.y, BOARD_SIZE - crop.x - crop.w, crop.h);
+      drawBubbleStageHandles(ctx, crop);
+    } else if (placement.croppedCanvas) {
+      const rect = getBubblePlacementRect();
+      ctx.drawImage(placement.croppedCanvas, rect.x, rect.y, rect.w, rect.h);
+      drawBubbleStageHandles(ctx, rect);
+    }
+  }
+  function updateBubblePlacementBar() {
+    const placement = bubble.placement;
+    const bar = bubble.placementBar;
+    if (!bar || !placement) return;
+    const step = bar.querySelector(".fairy-post-bubble-placement-step");
+    const back = bar.querySelector('[data-bubble-place="back"]');
+    const confirm = bar.querySelector('[data-bubble-place="confirm"]');
+    if (step) step.textContent = placement.stage === 1 ? "1/2 \u88C1\u526A" : "2/2 \u4F4D\u7F6E\u4E0E\u7F29\u653E";
+    if (back) back.hidden = placement.stage !== 2;
+    if (confirm) {
+      confirm.textContent = placement.stage === 1 ? "\u4E0B\u4E00\u6B65" : "\u786E\u5B9A\u653E\u7F6E";
+      confirm.title = placement.stage === 1 ? "\u786E\u8BA4\u88C1\u526A\u5E76\u8FDB\u5165\u4F4D\u7F6E\u8C03\u6574" : "\u786E\u8BA4\u653E\u7F6E";
+    }
+  }
+  function showBubblePlacementUi() {
+    bubble.panel?.classList.add("is-placing");
+    if (bubble.stage) bubble.stage.hidden = false;
+    if (bubble.placementBar) bubble.placementBar.hidden = false;
+    updateBubblePlacementBar();
+  }
+  function hideBubblePlacementUi() {
+    bubble.panel?.classList.remove("is-placing");
+    if (bubble.stage) bubble.stage.hidden = true;
+    if (bubble.placementBar) bubble.placementBar.hidden = true;
+    bubble.placementDrag = null;
+  }
+  function cancelBubbleImagePlacement() {
+    const placement = bubble.placement;
+    if (!placement) return;
+    try {
+      placement.cleanup?.();
+    } catch {
+    }
+    bubble.placement = null;
+    bubble.stageCtx?.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+    hideBubblePlacementUi();
+  }
+  function confirmBubbleCrop() {
+    const placement = bubble.placement;
+    if (!placement || placement.stage !== 1) return;
+    const imageRect = placement.imageRect;
+    const crop = placement.crop;
+    const sx = clamp((crop.x - imageRect.x) / imageRect.w * placement.sourceW, 0, placement.sourceW - 1);
+    const sy = clamp((crop.y - imageRect.y) / imageRect.h * placement.sourceH, 0, placement.sourceH - 1);
+    const sw = clamp(crop.w / imageRect.w * placement.sourceW, 1, placement.sourceW - sx);
+    const sh = clamp(crop.h / imageRect.h * placement.sourceH, 1, placement.sourceH - sy);
+    let cw = Math.max(1, Math.round(sw));
+    let ch = Math.max(1, Math.round(sh));
+    const cropScale = Math.min(1, MAX_CROP_DIMENSION / Math.max(cw, ch));
+    cw = Math.max(1, Math.round(cw * cropScale));
+    ch = Math.max(1, Math.round(ch * cropScale));
+    const cropped = document.createElement("canvas");
+    cropped.width = cw;
+    cropped.height = ch;
+    const croppedCtx = cropped.getContext("2d");
+    if (!croppedCtx) {
+      setBubbleStatus("\u88C1\u526A\u5931\u8D25");
+      return;
+    }
+    croppedCtx.drawImage(placement.source, sx, sy, sw, sh, 0, 0, cw, ch);
+    placement.croppedCanvas = cropped;
+    placement.croppedW = cw;
+    placement.croppedH = ch;
+    placement.stage = 2;
+    placement.stageChangedAt = Date.now();
+    const maxScale = Math.min(BOARD_SIZE / cw, BOARD_SIZE / ch);
+    placement.maxScale = Math.max(0.01, maxScale);
+    placement.minScale = Math.max(0.01, placement.maxScale * 0.2);
+    placement.scale = placement.maxScale * 0.8;
+    placement.x = (BOARD_SIZE - cw * placement.scale) / 2;
+    placement.y = (BOARD_SIZE - ch * placement.scale) / 2;
+    placement.drag = null;
+    updateBubblePlacementBar();
+    renderBubbleStage();
+  }
+  function backToBubbleCrop() {
+    const placement = bubble.placement;
+    if (!placement || placement.stage !== 2) return;
+    placement.stage = 1;
+    placement.croppedCanvas = null;
+    placement.croppedW = 0;
+    placement.croppedH = 0;
+    placement.drag = null;
+    placement.stageChangedAt = Date.now();
+    updateBubblePlacementBar();
+    renderBubbleStage();
+  }
+  function commitBubbleImagePlacement() {
+    const placement = bubble.placement;
+    if (!placement || placement.stage !== 2 || !placement.croppedCanvas) return;
+    const rect = getBubblePlacementRect();
+    const ctx = bubble.ctx;
+    if (!ctx) return;
+    pushBubbleHistory();
+    ctx.save();
+    ctx.drawImage(placement.croppedCanvas, rect.x, rect.y, rect.w, rect.h);
+    ctx.restore();
+    setBubbleDirty(true);
+    scheduleBubbleSizeUpdate();
+    try {
+      placement.cleanup?.();
+    } catch {
+    }
+    bubble.placement = null;
+    bubble.stageCtx?.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+    hideBubblePlacementUi();
+    setBubbleStatus("");
+  }
+  function handleBubblePlacementAction(action) {
+    if (bubble.textEditor) {
+      if (action === "cancel") cancelBubbleText();
+      else if (action === "confirm") commitBubbleText();
+      return;
+    }
+    const placement = bubble.placement;
+    if (!placement) return;
+    if (action === "cancel") {
+      cancelBubbleImagePlacement();
+    } else if (action === "back") {
+      backToBubbleCrop();
+    } else if (action === "confirm") {
+      if (placement.stage === 1) confirmBubbleCrop();
+      else commitBubbleImagePlacement();
+    }
+  }
+  function onBubbleStagePointerDown(event) {
+    const placement = bubble.placement;
+    if (!placement) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = getBubbleStagePoint(event);
+    if (placement.stage === 1) {
+      const corner = hitBubbleImageCorner(placement.crop, point);
+      if (!corner) return;
+      placement.drag = {
+        type: "crop",
+        corner,
+        startCrop: { ...placement.crop }
+      };
+    } else {
+      const rect = getBubblePlacementRect();
+      const corner = hitBubbleImageCorner(rect, point);
+      const inside = point.x >= rect.x && point.x <= rect.x + rect.w && point.y >= rect.y && point.y <= rect.y + rect.h;
+      if (corner) {
+        placement.drag = {
+          type: "scale",
+          corner,
+          startRect: { ...rect }
+        };
+      } else if (inside) {
+        placement.drag = {
+          type: "pan",
+          startX: placement.x,
+          startY: placement.y,
+          startPoint: point
+        };
+      } else {
+        return;
+      }
+    }
+    try {
+      bubble.stage.setPointerCapture?.(event.pointerId);
+    } catch {
+    }
+  }
+  function onBubbleStagePointerMove(event) {
+    const placement = bubble.placement;
+    const drag = placement?.drag;
+    if (!placement || !drag) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = getBubbleStagePoint(event);
+    if (drag.type === "crop") {
+      const imageRect = placement.imageRect;
+      const start = drag.startCrop;
+      const minW = Math.max(1, Math.min(CROP_MIN_SIZE, imageRect.w));
+      const minH = Math.max(1, Math.min(CROP_MIN_SIZE, imageRect.h));
+      let left = start.x;
+      let top = start.y;
+      let right = start.x + start.w;
+      let bottom = start.y + start.h;
+      if (drag.corner.includes("l")) left = clamp(point.x, imageRect.x, right - minW);
+      if (drag.corner.includes("r")) right = clamp(point.x, left + minW, imageRect.x + imageRect.w);
+      if (drag.corner.includes("t")) top = clamp(point.y, imageRect.y, bottom - minH);
+      if (drag.corner.includes("b")) bottom = clamp(point.y, top + minH, imageRect.y + imageRect.h);
+      placement.crop = { x: left, y: top, w: right - left, h: bottom - top };
+    } else if (drag.type === "pan") {
+      const rect = getBubblePlacementRect();
+      const maxX = Math.max(0, BOARD_SIZE - rect.w);
+      const maxY = Math.max(0, BOARD_SIZE - rect.h);
+      placement.x = clamp(drag.startX + (point.x - drag.startPoint.x), 0, maxX);
+      placement.y = clamp(drag.startY + (point.y - drag.startPoint.y), 0, maxY);
+    } else if (drag.type === "scale") {
+      const rect = drag.startRect;
+      const anchor = {
+        lt: { x: rect.x + rect.w, y: rect.y + rect.h },
+        rt: { x: rect.x, y: rect.y + rect.h },
+        lb: { x: rect.x + rect.w, y: rect.y },
+        rb: { x: rect.x, y: rect.y }
+      }[drag.corner];
+      if (anchor) {
+        const scaleX = Math.abs(point.x - anchor.x) / placement.croppedW;
+        const scaleY = Math.abs(point.y - anchor.y) / placement.croppedH;
+        const scale = clamp(Math.max(scaleX, scaleY), placement.minScale, placement.maxScale);
+        const w = placement.croppedW * scale;
+        const h = placement.croppedH * scale;
+        let x = anchor.x;
+        let y = anchor.y;
+        if (drag.corner.includes("l")) x = anchor.x - w;
+        if (drag.corner.includes("t")) y = anchor.y - h;
+        placement.scale = scale;
+        placement.x = clamp(x, 0, Math.max(0, BOARD_SIZE - w));
+        placement.y = clamp(y, 0, Math.max(0, BOARD_SIZE - h));
+      }
+    }
+    renderBubbleStage();
+  }
+  function onBubbleStagePointerUp(event) {
+    const placement = bubble.placement;
+    if (!placement || !placement.drag) return;
+    placement.drag = null;
+    try {
+      bubble.stage.releasePointerCapture?.(event.pointerId);
+    } catch {
+    }
+  }
+  async function startBubbleImagePlacement(blob) {
+    if (!blob || blob.type && !blob.type.startsWith("image/")) throw new Error("\u4E0D\u662F\u56FE\u7247\u6587\u4EF6");
+    if (blob.size > MAX_IMAGE_FILE_BYTES) throw new Error("\u56FE\u7247\u6587\u4EF6\u592A\u5927");
+    if (String(blob.type || "").toLowerCase().startsWith("image/svg") || String(blob.name || "").toLowerCase().endsWith(".svg")) {
+      throw new Error("\u6682\u4E0D\u652F\u6301 SVG \u56FE\u7247");
+    }
+    if (bubble.placement) cancelBubbleImagePlacement();
+    if (bubble.textEditor) commitBubbleText();
+    bubble.imageLoading = true;
+    let loaded = null;
+    try {
+      loaded = await decodeImageSource(blob);
+      const source = loaded.source;
+      const width = Number(source.naturalWidth || source.width) || 0;
+      const height = Number(source.naturalHeight || source.height) || 0;
+      if (!width || !height) throw new Error("\u56FE\u7247\u5C3A\u5BF8\u65E0\u6548");
+      if (width * height > MAX_IMAGE_PIXELS) throw new Error("\u56FE\u7247\u50CF\u7D20\u5C3A\u5BF8\u592A\u5927");
+      const imageRect = fitBubbleImageRect(width, height);
+      bubble.placement = {
+        source,
+        cleanup: loaded.cleanup,
+        sourceW: width,
+        sourceH: height,
+        imageRect,
+        crop: { ...imageRect },
+        croppedCanvas: null,
+        croppedW: 0,
+        croppedH: 0,
+        stage: 1,
+        x: 0,
+        y: 0,
+        scale: 1,
+        minScale: 1,
+        maxScale: 1,
+        drag: null,
+        stageChangedAt: Date.now()
+      };
+      bubble.imageLoading = false;
+      showBubblePlacementUi();
+      renderBubbleStage();
+    } catch (error) {
+      loaded?.cleanup?.();
+      throw error;
+    } finally {
+      bubble.imageLoading = false;
+    }
+  }
+  async function insertBubbleImageFromFile(file) {
+    try {
+      closeBubbleMenus();
+      await startBubbleImagePlacement(file);
+    } catch (error) {
+      console.warn("[FairyPost] bubble image file failed", error);
+      setBubbleStatus(error?.message || "\u56FE\u7247\u63D2\u5165\u5931\u8D25");
+    }
+  }
+  async function insertBubbleImageFromClipboard() {
+    try {
+      closeBubbleMenus();
+      if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+        throw new Error("\u526A\u8D34\u677F\u4E0D\u53EF\u7528");
+      }
+      const items = await navigator.clipboard.read();
+      let blob = null;
+      for (const item of items) {
+        const type = item.types.find((value) => value.startsWith("image/"));
+        if (type) {
+          blob = await item.getType(type);
+          break;
+        }
+      }
+      if (!blob) throw new Error("\u526A\u8D34\u677F\u4E2D\u6CA1\u6709\u56FE\u7247");
+      await startBubbleImagePlacement(blob);
+    } catch (error) {
+      console.warn("[FairyPost] bubble clipboard image failed", error);
+      setBubbleStatus(error?.message || "\u526A\u8D34\u677F\u56FE\u7247\u8BFB\u53D6\u5931\u8D25");
+    }
+  }
+  async function insertBubbleImageFromUrl() {
+    const input = bubble.panel?.querySelector(".fairy-post-image-url input");
+    const url = String(input?.value || "").trim();
+    if (!/^https?:\/\//i.test(url)) {
+      setBubbleStatus("\u8BF7\u8F93\u5165 http:// \u6216 https:// \u56FE\u7247\u94FE\u63A5");
+      return;
+    }
+    try {
+      closeBubbleMenus();
+      const response = await fetch(url, { mode: "cors", cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      await startBubbleImagePlacement(blob);
+    } catch (error) {
+      console.warn("[FairyPost] bubble url image failed", error);
+      setBubbleStatus(error?.message || "\u5916\u90E8\u56FE\u7247\u52A0\u8F7D\u5931\u8D25");
+    }
+  }
+  function openBubblePanel() {
+    closeOtherPanelsForBubble();
+    const panel = ensureBubblePanel();
+    if (!panel) return;
+    resetBubbleHeadDraft();
+    panel.hidden = false;
+    state.bubbleLauncher?.setAttribute("aria-expanded", "true");
+    closeBubbleMenus();
+    renderBubbleToolbarState();
+    updateBubbleSizeMeter();
+    void loadBubbleBackground();
+    positionBubblePanel();
+    requestAnimationFrame(() => {
+      if (bubble.panel && !bubble.panel.hidden) positionBubblePanel();
+    });
+  }
+  function closeBubblePanel() {
+    if (!bubble.panel) return;
+    cancelBubbleText();
+    cancelBubbleImagePlacement();
+    closeBubbleMenus();
+    discardBubbleHeadDraft();
+    bubble.panel.hidden = true;
+    state.bubbleLauncher?.setAttribute("aria-expanded", "false");
+  }
+  function toggleBubblePanel() {
+    if (bubble.panel && !bubble.panel.hidden) closeBubblePanel();
+    else openBubblePanel();
+  }
+  function closeBubbleUi() {
+    closeBubblePanel();
+  }
+  function isBubblePanelOpen() {
+    return Boolean(bubble.panel && !bubble.panel.hidden);
+  }
+  function isBubbleUiTarget(target) {
+    return Boolean(bubble.panel?.contains(target) || state.bubbleLauncher?.contains(target));
+  }
+  function cleanupBubbleUi() {
+    closeBubblePanel();
+    if (bubble.documentPointerHandler) {
+      document.removeEventListener("pointerdown", bubble.documentPointerHandler, true);
+      bubble.documentPointerHandler = null;
+    }
+    bubble.panel?.remove();
+    if (bubble.statusTimer) {
+      clearTimeout(bubble.statusTimer);
+      bubble.statusTimer = null;
+    }
+    if (bubble.sizeTimer) {
+      clearTimeout(bubble.sizeTimer);
+      bubble.sizeTimer = null;
+    }
+    bubble.panel = null;
+    bubble.canvas = null;
+    bubble.ctx = null;
+    bubble.preview = null;
+    bubble.previewCtx = null;
+    bubble.toolbar = null;
+    bubble.stage = null;
+    bubble.stageCtx = null;
+    bubble.placementBar = null;
+    bubble.placement = null;
+    bubble.placementDrag = null;
+    bubble.imageInput = null;
+    bubble.history.length = 0;
+    bubble.textEditor = null;
+    bubble.tool = "brush";
+    bubble.size = DEFAULT_BRUSH_WIDTH;
+    bubble.color = DEFAULT_BRUSH_COLOR;
+    bubble.textSize = DEFAULT_TEXT_SIZE;
+    bubble.dirty = false;
+    bubble.drawing = false;
+    markAllBubbleRemoteAway();
+  }
+
   // src/peer/icon.js
   function makeFolderIcon(incompatible) {
     try {
@@ -1780,10 +3904,10 @@
   var FOLDER_Y = 5;
   var FOLDER_SIZE = 35;
   var HELLO_INTERVAL_MS = 3e4;
-  function selfMemberNumber2() {
+  function selfMemberNumber3() {
     return Number(window.Player?.MemberNumber) || 0;
   }
-  function isInRoom() {
+  function isInRoom2() {
     return Boolean(window.ChatRoomData);
   }
   function isChatRoom() {
@@ -1814,7 +3938,7 @@
   }
   function markPeer(memberNumber, version) {
     const member = Number(memberNumber) || 0;
-    if (!member || member === selfMemberNumber2()) return;
+    if (!member || member === selfMemberNumber3()) return;
     const previous = state.presence.get(member);
     state.presence.set(member, {
       version: cleanVersion(version) || previous?.version || "",
@@ -1822,7 +3946,7 @@
     });
   }
   function sendPresence(kind, target = 0) {
-    if (!isInRoom() || typeof window.ServerSend !== "function") return;
+    if (!isInRoom2() || typeof window.ServerSend !== "function") return;
     const entry = {
       Tag: PRESENCE_CONTENT,
       K: kind,
@@ -1845,21 +3969,21 @@
     }
   }
   function announcePresence() {
-    if (!isInRoom()) return;
+    if (!isInRoom2()) return;
     state.presenceLastHelloAt = Date.now();
     sendPresence("hello");
   }
   function handlePresence(data, sender) {
     if (!data || data.Content !== PRESENCE_CONTENT) return false;
     const member = Number(sender?.MemberNumber) || 0;
-    if (!member || member === selfMemberNumber2()) return true;
+    if (!member || member === selfMemberNumber3()) return true;
     const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === PRESENCE_CONTENT) : null;
     if (!entry) return true;
     markPeer(member, entry.V);
     if (entry.K === "hello") {
       sendPresence("reply", member);
     } else if (entry.K === "reply") {
-      if (Number(entry.To) === selfMemberNumber2()) markPeer(member, entry.V);
+      if (Number(entry.To) === selfMemberNumber3()) markPeer(member, entry.V);
     }
     return true;
   }
@@ -1923,7 +4047,7 @@
     try {
       const member = Number(C?.MemberNumber) || 0;
       if (!member) return;
-      const isSelf = member === selfMemberNumber2();
+      const isSelf = member === selfMemberNumber3();
       if (!isSelf && !state.presence.has(member)) return;
       if (!iconsVisible()) return;
       const x0 = Number(charX);
@@ -2036,7 +4160,7 @@
           hidePeerTooltip();
         }
         prunePresence();
-        if (isInRoom() && Date.now() - state.presenceLastHelloAt > HELLO_INTERVAL_MS) {
+        if (isInRoom2() && Date.now() - state.presenceLastHelloAt > HELLO_INTERVAL_MS) {
           announcePresence();
         }
       } catch {
@@ -2058,7 +4182,7 @@
       try {
         const C = args?.[0];
         const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
-        if (member && member !== selfMemberNumber2()) sendPresence("hello", member);
+        if (member && member !== selfMemberNumber3()) sendPresence("hello", member);
       } catch {
       }
       return result;
@@ -2084,7 +4208,7 @@
       return next(args);
     });
     setTimeout(() => {
-      if (isInRoom()) announcePresence();
+      if (isInRoom2()) announcePresence();
     }, 1200);
   }
 
@@ -2097,7 +4221,9 @@
     RED_PACKET_CLAIM_CONTENT,
     RED_PACKET_RESULT_CONTENT,
     RED_PACKET_REJECT_CONTENT,
-    GIFT_CONTENT
+    GIFT_CONTENT,
+    BUBBLE_CONTENT,
+    BUBBLE_SETTINGS_CONTENT
   ]);
   var EMOJI_REPO = "Feylua/FairyPost";
   var EMOJI_BRANCH = "main";
@@ -2239,7 +4365,7 @@
       closeFilePanel();
       closeVoicePanel();
       closeRedPacketPanel();
-      for (const button of [state.toggleLauncher, state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+      for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
         if (button) {
           button.style.display = "none";
           button.style.visibility = "hidden";
@@ -2265,6 +4391,12 @@
       document.body.appendChild(emojiLauncher);
     }
     state.emojiLauncher = emojiLauncher;
+    let bubbleLauncher = document.getElementById(BUBBLE_LAUNCHER_ID);
+    if (!bubbleLauncher) {
+      bubbleLauncher = createBubbleLauncher();
+      document.body.appendChild(bubbleLauncher);
+    }
+    state.bubbleLauncher = bubbleLauncher;
     let fileLauncher = document.getElementById(FILE_LAUNCHER_ID);
     if (!fileLauncher) {
       fileLauncher = createFileLauncher();
@@ -2317,7 +4449,7 @@
     const top = inputRect.top - 34 - 6;
     state.floatingBase = { left, top };
     positionFloatingLaunchers();
-    for (const button of [toggleLauncher, emojiLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
+    for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
       installFloatingDrag(button);
     }
     applyLauncherVisibility();
@@ -2325,7 +4457,7 @@
   }
   function applyLauncherVisibility() {
     const show = !state.buttonsCollapsed;
-    for (const button of [state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+    for (const button of [state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
       if (!button) continue;
       button.style.display = show ? "flex" : "none";
       button.style.visibility = show ? "visible" : "hidden";
@@ -2348,6 +4480,7 @@
       closeCacheModal();
       closeGiftUi();
       closeEmojiPanel();
+      closeBubbleUi();
       closeMenus();
     }
     applyLauncherVisibility();
@@ -2358,6 +4491,7 @@
     state.v2Buttons.clear();
     state.toggleLauncher?.remove();
     state.emojiLauncher?.remove();
+    state.bubbleLauncher?.remove();
     state.uiSwitchLauncher?.remove();
     state.giftLauncher?.remove();
     state.receivedGiftLauncher?.remove();
@@ -2369,6 +4503,7 @@
     state.cacheLauncher?.remove();
     state.toggleLauncher = null;
     state.emojiLauncher = null;
+    state.bubbleLauncher = null;
     state.uiSwitchLauncher = null;
     state.giftLauncher = null;
     state.receivedGiftLauncher = null;
@@ -2380,12 +4515,13 @@
     state.cacheLauncher = null;
   }
   function removeLegacyLaunchers() {
-    for (const id of [EMOJI_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+    for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
       const element = document.getElementById(id);
       if (element) element.remove();
     }
     state.toggleLauncher = null;
     state.emojiLauncher = null;
+    state.bubbleLauncher = null;
     state.uiSwitchLauncher = null;
     state.giftLauncher = null;
     state.receivedGiftLauncher = null;
@@ -2422,15 +4558,16 @@
     const items = [
       [state.toggleLauncher, -38],
       [state.emojiLauncher, 0],
-      [state.launcher, 38],
-      [state.fileLauncher, 76],
-      [state.voiceLauncher, 114],
-      [state.redPacketLauncher, 152],
-      [state.giftLauncher, 190],
-      [state.receivedGiftLauncher, 228],
-      [state.shareLauncher, 266],
-      [state.cacheLauncher, 304],
-      [state.uiSwitchLauncher, 342]
+      [state.bubbleLauncher, 38],
+      [state.launcher, 76],
+      [state.fileLauncher, 114],
+      [state.voiceLauncher, 152],
+      [state.redPacketLauncher, 190],
+      [state.giftLauncher, 228],
+      [state.receivedGiftLauncher, 266],
+      [state.shareLauncher, 304],
+      [state.cacheLauncher, 342],
+      [state.uiSwitchLauncher, 380]
     ];
     for (const [button, offset] of items) {
       if (!button) continue;
@@ -2470,13 +4607,14 @@
         closeRedPacketPanel();
         closeCacheModal();
         closeEmojiPanel();
+        closeBubbleUi();
       }
       event.preventDefault();
       event.stopPropagation();
       const base = state.floatingBase;
       if (!base) return;
       const minX = 4 - (base.left - 38);
-      const maxX = window.innerWidth - 4 - (base.left + 376);
+      const maxX = window.innerWidth - 4 - (base.left + 414);
       const minY = 4 - base.top;
       const maxY = window.innerHeight - 4 - (base.top + 34);
       state.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -2518,6 +4656,7 @@
     closeMenus();
     closeGiftUi();
     closeEmojiPanel();
+    closeBubbleUi();
     removeLauncher();
     state.uiMode = target;
     state.floatingDrag = null;
@@ -2553,6 +4692,9 @@
 		<circle cx="15.3" cy="10.2" r="1.1" fill="currentColor"/>
 		<path d="M8 14.2c1.2 1.5 2.5 2.2 4 2.2s2.8-.7 4-2.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
 	</svg>
+</button>
+<button type="button" data-v2-panel="bubble" title="FairyPost\u6C14\u6CE1" aria-label="FairyPost\u6C14\u6CE1">
+	${bubbleIcon()}
 </button>
 <button type="button" data-v2-panel="doodle" title="FairyPost \u6D82\u9E26\u677F" aria-label="FairyPost \u6D82\u9E26\u677F">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
@@ -2654,6 +4796,8 @@
         else openPanel();
       } else if (panel === "emoji") {
         toggleEmojiPanel();
+      } else if (panel === "bubble") {
+        toggleBubblePanel();
       } else if (panel === "file") {
         toggleFilePanel();
       } else if (panel === "voice") {
@@ -2681,6 +4825,7 @@
     const states = {
       doodle: Boolean(state.panel && !state.panel.hidden),
       emoji: Boolean(state.emojiPanel && !state.emojiPanel.hidden),
+      bubble: isBubblePanelOpen(),
       file: Boolean(state.filePanel && !state.filePanel.hidden),
       voice: Boolean(state.voicePanel && !state.voicePanel.hidden),
       redpacket: Boolean(state.redPacketPanel && !state.redPacketPanel.hidden),
@@ -2705,6 +4850,7 @@
     closeCacheModal();
     closeGiftUi();
     closeEmojiPanel();
+    closeBubbleUi();
   }
   function ensureV2Toolbar() {
     if (!state.active) return;
@@ -2756,6 +4902,7 @@
     updateGiftBadge();
     positionGiftPanels();
     positionEmojiPanel();
+    positionBubblePanelUi();
   }
   function emojiCdnUrl(name, revision = EMOJI_BRANCH) {
     return `https://cdn.jsdelivr.net/gh/${EMOJI_REPO}@${revision}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
@@ -2947,6 +5094,7 @@
     closeVoicePanel();
     closeRedPacketPanel();
     closeGiftUi();
+    closeBubbleUi();
     const panel = ensureEmojiPanel();
     panel.hidden = false;
     if (!state.emojiLoaded) void loadEmojiItems();
@@ -2986,18 +5134,7 @@
         const response = await fetch(url, { cache: "no-store" });
         if (!response.ok) continue;
         const blob = await response.blob();
-        if (typeof createImageBitmap === "function") {
-          try {
-            return { source: await createImageBitmap(blob), cleanup: null };
-          } catch {
-          }
-        }
-        const objectUrl = URL.createObjectURL(blob);
-        const image = new Image();
-        image.decoding = "async";
-        image.src = objectUrl;
-        await image.decode();
-        return { source: image, cleanup: () => URL.revokeObjectURL(objectUrl) };
+        return await decodeImageSource(blob);
       } catch {
       }
     }
@@ -3085,12 +5222,6 @@
       setEmojiStatus("\u53D1\u9001\u5931\u8D25");
     } finally {
       loaded?.cleanup?.();
-      if (typeof loaded?.source?.close === "function") {
-        try {
-          loaded.source.close();
-        } catch {
-        }
-      }
       state.sending = false;
       state.emojiSending = false;
       updateFilePanelState();
@@ -3280,6 +5411,7 @@
     closeRedPacketPanel();
     closeGiftUi();
     closeEmojiPanel();
+    closeBubbleUi();
     if (!state.panel) createPanel();
     if (!state.panel) return;
     closeMenus();
@@ -3462,6 +5594,7 @@
     closeRedPacketPanel();
     closeGiftUi();
     closeEmojiPanel();
+    closeBubbleUi();
     if (!state.filePanel) createFilePanel();
     if (!state.filePanel) return;
     closeMenus();
@@ -3601,6 +5734,7 @@
     closeRedPacketPanel();
     closeGiftUi();
     closeEmojiPanel();
+    closeBubbleUi();
     if (!state.voicePanel) createVoicePanel();
     if (!state.voicePanel) return;
     closeMenus();
@@ -3932,6 +6066,7 @@
     closeVoicePanel();
     closeGiftUi();
     closeEmojiPanel();
+    closeBubbleUi();
     if (!state.redPacketPanel) createRedPacketPanel();
     if (!state.redPacketPanel) return;
     closeMenus();
@@ -4444,7 +6579,7 @@
     modal.innerHTML = `
 <div class="fairy-post-cache-box">
 	<div class="fairy-post-cache-title">\u6E05\u9664\u7F13\u5B58</div>
-	<div class="fairy-post-cache-message">\u662F\u5426\u6E05\u9664\u6240\u6709\u8D85\u8FC72\u5206\u949F\u524D\u7684\u6D82\u9E26\u3001\u8BED\u97F3\u3001\u6587\u4EF6\u548C\u6536\u5230\u7684\u793C\u7269\u4EE5\u91CA\u653E\u7F13\u5B58\uFF1F</div>
+	<div class="fairy-post-cache-message">\u662F\u5426\u6E05\u9664\u6240\u6709\u8D85\u8FC72\u5206\u949F\u524D\u7684\u6D82\u9E26\u3001\u8BED\u97F3\u3001\u6587\u4EF6\u548C\u6536\u5230\u7684\u793C\u7269\uFF0C\u5E76\u6E05\u7406\u5176\u4ED6\u89D2\u8272\u7684\u6C14\u6CE1\u56FE\u7247\u7F13\u5B58\uFF1F</div>
 	<div class="fairy-post-cache-actions">
 		<button type="button" data-cache-action="cancel">\u53D6\u6D88</button>
 		<button type="button" data-cache-action="confirm">\u786E\u5B9A</button>
@@ -4483,6 +6618,15 @@
     closeVoicePanel();
     closeRedPacketPanel();
     closeEmojiPanel();
+    closeBubbleUi();
+  }
+  function closeOtherPanelsForBubble2() {
+    closePanel();
+    closeFilePanel();
+    closeVoicePanel();
+    closeRedPacketPanel();
+    closeGiftUi();
+    closeEmojiPanel();
   }
   function closeCacheModal() {
     if (!state.cacheModal) return;
@@ -4493,6 +6637,7 @@
     closeCacheModal();
     clearOldMedia(2 * 60 * 1e3);
     purgeOldGifts();
+    cleanupBubbleImageCache();
   }
   function createPanel() {
     if (state.panel) return;
@@ -5237,6 +7382,7 @@
     updateMenuSelections();
     const toolbar = state.panel.querySelector(`#${TOOLBAR_ID}`);
     if (toolbar) {
+      menu.style.right = "auto";
       const maxLeft = Math.max(6, toolbar.clientWidth - menu.offsetWidth - 6);
       menu.style.left = `${Math.max(6, Math.min(button.offsetLeft, maxLeft))}px`;
     }
@@ -5305,7 +7451,7 @@
       button.classList.toggle("is-active", button.dataset.tool === state.tool);
     });
   }
-  function formatKb(chars) {
+  function formatKb2(chars) {
     return `${(chars / 1024).toFixed(1)}KB`;
   }
   function updateSizeMeter() {
@@ -5323,7 +7469,7 @@
       console.warn("[FairyPost] size meter encode failed", error);
       fill.style.width = "100%";
       fill.style.background = "#e53935";
-      text.textContent = `--/${formatKb(MAX_B64_CHARS)}`;
+      text.textContent = `--/${formatKb2(MAX_B64_CHARS)}`;
       return;
     }
     const ratio = MAX_B64_CHARS > 0 ? base64Length / MAX_B64_CHARS : 0;
@@ -5336,7 +7482,7 @@
     }
     fill.style.width = `${width.toFixed(1)}%`;
     fill.style.background = color;
-    text.textContent = `${formatKb(base64Length)}/${formatKb(MAX_B64_CHARS)}`;
+    text.textContent = `${formatKb2(base64Length)}/${formatKb2(MAX_B64_CHARS)}`;
     meter.setAttribute("aria-valuenow", String(base64Length));
     meter.setAttribute("aria-valuetext", text.textContent);
   }
@@ -5517,32 +7663,15 @@
     state.canvas.style.pointerEvents = "none";
     closeMenus();
     let source = null;
-    let objectUrl = null;
+    let cleanup2 = null;
     try {
-      if (typeof createImageBitmap === "function") {
-        try {
-          source = await createImageBitmap(file, { imageOrientation: "from-image" });
-        } catch {
-          source = await createImageBitmap(file);
-        }
-      } else {
-        objectUrl = URL.createObjectURL(file);
-        const image = new Image();
-        await new Promise((resolve, reject) => {
-          image.onload = resolve;
-          image.onerror = reject;
-          image.src = objectUrl;
-        });
-        if (typeof image.decode === "function") {
-          await image.decode().catch(() => {
-          });
-        }
-        source = image;
-      }
+      const decoded = await decodeImageSource(file);
+      source = decoded.source;
+      cleanup2 = decoded.cleanup;
     } catch (error) {
       state.imageLoading = false;
       state.canvas.style.pointerEvents = "";
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      cleanup2?.();
       console.warn("[FairyPost] image decode failed", error);
       localToast("\u56FE\u7247\u89E3\u7801\u5931\u8D25");
       return;
@@ -5550,8 +7679,7 @@
     if (!source || loadId !== state.imageLoadId || !state.panel || state.panel.hidden) {
       state.imageLoading = false;
       state.canvas.style.pointerEvents = "";
-      source?.close?.();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      cleanup2?.();
       return;
     }
     const sourceWidth = Number(source.width || source.naturalWidth || 0);
@@ -5559,16 +7687,14 @@
     if (!sourceWidth || !sourceHeight) {
       state.imageLoading = false;
       state.canvas.style.pointerEvents = "";
-      source.close?.();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      cleanup2?.();
       localToast("\u56FE\u7247\u5C3A\u5BF8\u65E0\u6548");
       return;
     }
     if (sourceWidth * sourceHeight > MAX_IMAGE_PIXELS) {
       state.imageLoading = false;
       state.canvas.style.pointerEvents = "";
-      source.close?.();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      cleanup2?.();
       localToast("\u56FE\u7247\u50CF\u7D20\u5C3A\u5BF8\u592A\u5927");
       return;
     }
@@ -5581,7 +7707,7 @@
     state.imageLoading = false;
     state.placement = {
       source,
-      objectUrl,
+      cleanup: cleanup2,
       sourceW: sourceWidth,
       sourceH: sourceHeight,
       stage: 1,
@@ -5606,13 +7732,10 @@
   function disposePlacementSource(placement) {
     if (!placement) return;
     try {
-      placement.source?.close?.();
+      placement.cleanup?.();
     } catch {
     }
-    if (placement.objectUrl) {
-      URL.revokeObjectURL(placement.objectUrl);
-      placement.objectUrl = null;
-    }
+    placement.cleanup = null;
     placement.source = null;
     placement.croppedCanvas = null;
   }
@@ -6837,6 +8960,14 @@
       handleGiftPacket(data, sender);
       return true;
     }
+    if (data.Content === BUBBLE_CONTENT) {
+      handleBubblePacket(data, sender);
+      return true;
+    }
+    if (data.Content === BUBBLE_SETTINGS_CONTENT) {
+      handleBubbleSettingsPacket(data, sender);
+      return true;
+    }
     if (data.Content === REQUEST_CONTENT) {
       if (sender && window.ChatRoomData) {
         void handleChunkRequest(data, sender).catch((error) => {
@@ -6863,10 +8994,11 @@
     const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
     const redPacketOpen = Boolean(state.redPacketPanel && !state.redPacketPanel.hidden);
     const emojiOpen = Boolean(state.emojiPanel && !state.emojiPanel.hidden);
+    const bubbleOpen = isBubblePanelOpen();
     const giftOpen = Boolean(
       state.giftPanel && !state.giftPanel.hidden || state.receivedGiftPanel && !state.receivedGiftPanel.hidden || state.giftPicker && !state.giftPicker.hidden || state.giftConfirm && !state.giftConfirm.hidden
     );
-    if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !giftOpen && !emojiOpen) return;
+    if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !giftOpen && !emojiOpen && !bubbleOpen) return;
     const target = event.target;
     if (!(target instanceof Node)) return;
     if (state.activeMenu) {
@@ -6895,13 +9027,15 @@
       state.emojiPanel?.contains(target) || state.emojiLauncher?.contains(target)
     );
     const insideShare = Boolean(state.shareLauncher?.contains(target));
-    if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift || insideEmoji || insideShare) return;
+    const insideBubble = isBubbleUiTarget(target);
+    if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift || insideEmoji || insideShare || insideBubble) return;
     if (drawingOpen) closePanel();
     if (fileOpen) closeFilePanel();
     if (voiceOpen) closeVoicePanel();
     if (redPacketOpen) closeRedPacketPanel();
     if (giftOpen) closeGiftUi();
     if (emojiOpen) closeEmojiPanel();
+    if (bubbleOpen) closeBubbleUi();
   }
   function onDocumentKeyDown(event) {
     if (event.key !== "Escape") return;
@@ -6923,6 +9057,10 @@
     }
     if (state.emojiPanel && !state.emojiPanel.hidden) {
       closeEmojiPanel();
+      return;
+    }
+    if (isBubblePanelOpen()) {
+      closeBubbleUi();
       return;
     }
     if (state.cacheModal && !state.cacheModal.hidden) {
@@ -6964,6 +9102,7 @@
     if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
     if (state.redPacketPanel && !state.redPacketPanel.hidden) positionRedPacketPanel();
     positionEmojiPanel();
+    positionBubblePanelUi();
     if (state.textPlacement) updateTextOverlayGeometry(state.textPlacement);
   }
   function uiTick() {
@@ -6982,8 +9121,9 @@
       closeCacheModal();
       closeGiftUi();
       closeEmojiPanel();
+      closeBubbleUi();
       if (state.v2Toolbar) state.v2Toolbar.hidden = true;
-      for (const button of [state.toggleLauncher, state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+      for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
         if (button) {
           button.style.display = "none";
           button.style.visibility = "hidden";
@@ -7003,6 +9143,7 @@
     updateGiftBadge();
     positionGiftPanels();
     positionEmojiPanel();
+    positionBubblePanelUi();
   }
   function clearTransferState() {
     for (const transfer of state.incomingTransfers.values()) {
@@ -7036,6 +9177,7 @@
     closeCacheModal();
     cleanupGiftUi();
     cleanupEmojiPanel();
+    cleanupBubbleUi();
     clearTimeout(shareToastTimer);
     shareToastTimer = null;
     document.getElementById("fairy-post-share-toast")?.remove();
@@ -7108,6 +9250,7 @@
         closeCacheModal();
         closeGiftUi();
         closeEmojiPanel();
+        closeBubbleUi();
         removeLauncher();
       }
       clearTransferState();
@@ -7124,10 +9267,12 @@
       closeCacheModal();
       cleanupGiftUi();
       cleanupEmojiPanel();
+      cleanupBubbleUi();
       removeLauncher();
       return next(args);
     });
     installPeerHooks(api);
+    installBubbleHooks(api);
   }
   function registerMessageHandler() {
     ChatRoomRegisterMessageHandler({
@@ -7148,6 +9293,7 @@
     injectStyle();
     installHooks(api);
     setGiftPanelCloseOthers(closeOtherPanelsForGift2);
+    setBubblePanelCloseOthers(closeOtherPanelsForBubble2);
     try {
       registerMessageHandler();
     } catch (error) {

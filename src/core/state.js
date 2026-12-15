@@ -21,6 +21,7 @@ export const state = {
 	uiSwitchLauncher: null,
 	launcher: null,
 	emojiLauncher: null,
+	bubbleLauncher: null,
 	emojiPanel: null,
 	emojiItems: [],
 	emojiRevision: "",
