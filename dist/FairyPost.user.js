@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.3.3
+// @version      1.3.4
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -22,7 +22,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.3.3";
+  var MOD_VERSION = "1.3.4";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -1795,10 +1795,11 @@
   var BUBBLE_IMAGE_SIZE = BOARD_SIZE;
   var DEFAULT_HEAD_SETTINGS = {
     posX: 250,
-    posY: -150,
+    posY: -100,
     scaleX: 1,
     scaleY: 1
   };
+  var HEAD_BUBBLE_X_OFFSET = 250;
   var MIN_HEAD_SCALE = 0.01;
   var MAX_HEAD_SCALE = 10;
   var HISTORY_LIMIT = 3;
@@ -1836,7 +1837,10 @@
     textEditor: null,
     imageLoading: false,
     backgroundUrl: "",
+    backgroundImage: null,
     backgroundLoadPromise: null,
+    canvasOwners: /* @__PURE__ */ new WeakMap(),
+    layerStatus: /* @__PURE__ */ new WeakMap(),
     savedContentBase64: "",
     savedContentImage: null,
     remoteBubbles: /* @__PURE__ */ new Map(),
@@ -1851,6 +1855,7 @@
     closeOthers: null,
     documentPointerHandler: null
   };
+  var bubbleLayerEnabled = false;
   function formatKb(value) {
     return `${(Math.max(0, value) / 1024).toFixed(1)}KB`;
   }
@@ -1890,6 +1895,15 @@
     }
     return URL.createObjectURL(blob);
   }
+  function loadBubbleBackgroundImage(url) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.decoding = "async";
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("\u6C14\u6CE1\u80CC\u666F\u52A0\u8F7D\u5931\u8D25"));
+      image.src = url;
+    });
+  }
   function applyBubbleBackground() {
     if (!bubble.preview || !bubble.backgroundUrl) return;
     bubble.preview.style.backgroundImage = `url("${bubble.backgroundUrl}")`;
@@ -1900,6 +1914,13 @@
   }
   async function loadBubbleBackground() {
     if (bubble.backgroundUrl) {
+      if (!bubble.backgroundImage) {
+        try {
+          bubble.backgroundImage = await loadBubbleBackgroundImage(bubble.backgroundUrl);
+          rebuildAllBubbleCharacters();
+        } catch {
+        }
+      }
       applyBubbleBackground();
       return bubble.backgroundUrl;
     }
@@ -1916,12 +1937,17 @@
         `https://raw.githubusercontent.com/${BUBBLE_ICON_REPO}/${revision}/${BUBBLE_ICON_PATH}`
       ];
       for (const url of candidates) {
+        let objectUrl = "";
         try {
-          const objectUrl = await fetchBubbleBackground(url);
+          objectUrl = await fetchBubbleBackground(url);
+          const image = await loadBubbleBackgroundImage(objectUrl);
           bubble.backgroundUrl = objectUrl;
+          bubble.backgroundImage = image;
           applyBubbleBackground();
+          rebuildAllBubbleCharacters();
           return objectUrl;
         } catch {
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
         }
       }
       console.warn("[FairyPost] bubble background unavailable");
@@ -1933,6 +1959,35 @@
   }
   function selfMemberNumber2() {
     return Number(window.Player?.MemberNumber) || 0;
+  }
+  function findBubbleCharacter(member) {
+    const self = selfMemberNumber2();
+    if (member === self) return window.Player || null;
+    for (const list of [window.ChatRoomCharacter, window.ChatRoomCharacterDrawlist]) {
+      if (!Array.isArray(list)) continue;
+      const found = list.find((C) => Number(C?.MemberNumber) === member);
+      if (found) return found;
+    }
+    return null;
+  }
+  function rebuildBubbleCharacter(member) {
+    const C = findBubbleCharacter(member);
+    if (!C) return;
+    try {
+      if (typeof window.CharacterLoadCanvas === "function") {
+        window.CharacterLoadCanvas(C);
+      } else {
+        C.MustDraw = true;
+      }
+    } catch {
+      C.MustDraw = true;
+    }
+  }
+  function rebuildAllBubbleCharacters() {
+    rebuildBubbleCharacter(selfMemberNumber2());
+    for (const member of bubble.remoteBubbles.keys()) {
+      rebuildBubbleCharacter(member);
+    }
   }
   function isInRoom() {
     return Boolean(window.ChatRoomData) && typeof window.ServerSend === "function";
@@ -2033,6 +2088,7 @@
     if (!entry) return;
     bubble.remoteBubbles.delete(member);
     if (entry.imageKey) removeBubbleImageKey(entry.imageKey);
+    rebuildBubbleCharacter(member);
   }
   function cleanupUnreferencedBubbleImages() {
     const referenced = /* @__PURE__ */ new Set();
@@ -2110,12 +2166,16 @@
     const imageKey = `${member}:${++bubble.imageSequence}`;
     const image = new Image();
     image.decoding = "async";
-    image.onerror = () => {
+    image.onload = () => {
       if (bubble.imageCache.get(imageKey)?.image === image) {
-        removeBubbleImageKey(imageKey);
+        rebuildBubbleCharacter(member);
       }
+    };
+    image.onerror = () => {
       if (bubble.remoteBubbles.get(member)?.imageKey === imageKey) {
-        bubble.remoteBubbles.delete(member);
+        removeBubbleRemote(member);
+      } else if (bubble.imageCache.get(imageKey)?.image === image) {
+        removeBubbleImageKey(imageKey);
       }
     };
     image.src = `data:image/png;base64,${base64}`;
@@ -2145,7 +2205,105 @@
       return true;
     }
     Object.assign(current, readBubbleHeadSettings(entry), { awaySince: null });
+    rebuildBubbleCharacter(member);
     return true;
+  }
+  function getCharacterCanvasUpperOverflow() {
+    try {
+      if (typeof CanvasUpperOverflow === "number") return CanvasUpperOverflow;
+    } catch {
+    }
+    return 700;
+  }
+  function getBubbleLayerData(C) {
+    const member = Number(C?.MemberNumber) || 0;
+    if (!member || !bubble.backgroundImage) return null;
+    const isSelf = member === selfMemberNumber2();
+    const settings = isSelf ? bubble.headDraft : bubble.remoteBubbles.get(member);
+    const content = isSelf ? bubble.savedContentImage : bubble.imageCache.get(settings?.imageKey)?.image;
+    if (!settings || !content) return null;
+    const background = bubble.backgroundImage;
+    if (!background.complete || !background.naturalWidth) return null;
+    if (!content.complete || !content.naturalWidth) return null;
+    const headPosX = parseBubbleSetting(settings.posX, DEFAULT_HEAD_SETTINGS.posX);
+    const headPosY = parseBubbleSetting(settings.posY, DEFAULT_HEAD_SETTINGS.posY);
+    const headScaleX = parseBubbleSetting(settings.scaleX, DEFAULT_HEAD_SETTINGS.scaleX, MIN_HEAD_SCALE, MAX_HEAD_SCALE);
+    const headScaleY = parseBubbleSetting(settings.scaleY, DEFAULT_HEAD_SETTINGS.scaleY, MIN_HEAD_SCALE, MAX_HEAD_SCALE);
+    return {
+      background,
+      content,
+      posX: headPosX + HEAD_BUBBLE_X_OFFSET,
+      posY: headPosY,
+      width: BUBBLE_IMAGE_SIZE * headScaleX,
+      height: BUBBLE_IMAGE_SIZE * headScaleY
+    };
+  }
+  function drawBubbleOnCharacterCanvas(C) {
+    if (!C) return false;
+    const data = getBubbleLayerData(C);
+    if (!data) {
+      bubble.layerStatus.set(C, false);
+      return false;
+    }
+    const x = data.posX;
+    const y = getCharacterCanvasUpperOverflow() + data.posY;
+    let drawn = false;
+    try {
+      for (const canvas of [C.Canvas, C.CanvasBlink]) {
+        const ctx = canvas?.getContext("2d");
+        if (!ctx) continue;
+        ctx.save();
+        ctx.globalCompositeOperation = "source-over";
+        ctx.drawImage(data.background, x, y, data.width, data.height);
+        ctx.drawImage(data.content, x, y, data.width, data.height);
+        ctx.restore();
+        drawn = true;
+      }
+    } catch {
+      bubble.layerStatus.set(C, false);
+      return false;
+    }
+    if (drawn) {
+      if (C.Canvas) bubble.canvasOwners.set(C.Canvas, C);
+      if (C.CanvasBlink) bubble.canvasOwners.set(C.CanvasBlink, C);
+    }
+    bubble.layerStatus.set(C, drawn);
+    return drawn;
+  }
+  function onBubbleCharacterDraw(args, next) {
+    try {
+      const source = args[0];
+      const options = args[4];
+      if (source instanceof HTMLCanvasElement && window.CurrentScreen === "ChatRoom" && options && Array.isArray(options.SourcePos) && options.SourcePos.length >= 4 && !options.Invert && Number.isFinite(Number(options.SourcePos[3]))) {
+        const C = bubble.canvasOwners.get(source);
+        if (C) {
+          const data = getBubbleLayerData(C);
+          const yStart = Number(options.SourcePos[1]);
+          if (data && Number.isFinite(yStart)) {
+            const bubbleTop = getCharacterCanvasUpperOverflow() + data.posY;
+            const extra = Math.max(0, yStart - Math.max(0, bubbleTop));
+            const heightRatio = Number(C.HeightRatio) || 1;
+            const zoom = Number(options.Width) / (500 * heightRatio);
+            if (extra > 0.01 && zoom > 0 && Number.isFinite(Number(options.Height))) {
+              const shift = extra * heightRatio * zoom;
+              args[3] = Number(args[3]) - shift;
+              args[4] = {
+                ...options,
+                SourcePos: [
+                  options.SourcePos[0],
+                  yStart - extra,
+                  options.SourcePos[2],
+                  Number(options.SourcePos[3]) + extra
+                ],
+                Height: Number(options.Height) + shift
+              };
+            }
+          }
+        }
+      }
+    } catch {
+    }
+    return next(args);
   }
   function drawBubbleOverhead(C, x, y, zoom) {
     const member = Number(C?.MemberNumber) || 0;
@@ -2188,9 +2346,25 @@
         return false;
       }
     };
+    const layerHook = hook("CharacterAppearanceBuildCanvas", 10, (args, next) => {
+      const result = next(args);
+      if (bubbleLayerEnabled) {
+        try {
+          drawBubbleOnCharacterCanvas(args[0]);
+        } catch (error) {
+          console.warn("[FairyPost] bubble character layer draw failed", error);
+        }
+      }
+      return result;
+    });
+    const cropHook = layerHook ? hook("DrawImageEx", 10, onBubbleCharacterDraw) : false;
+    bubbleLayerEnabled = Boolean(layerHook && cropHook);
     hook("ChatRoomCharacterViewDrawOverlay", 10, (args, next) => {
       try {
-        drawBubbleOverhead(args[0], args[1], args[2], args[3]);
+        const C = args[0];
+        if (!bubbleLayerEnabled || !C || bubble.layerStatus.get(C) !== true) {
+          drawBubbleOverhead(args[0], args[1], args[2], args[3]);
+        }
       } catch (error) {
         console.warn("[FairyPost] bubble overhead draw failed", error);
       }
@@ -2213,7 +2387,10 @@
         const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
         if (member && member !== selfMemberNumber2()) {
           const entry = bubble.remoteBubbles.get(member);
-          if (entry) entry.awaySince = null;
+          if (entry) {
+            entry.awaySince = null;
+            rebuildBubbleCharacter(member);
+          }
           sendBubbleState(member);
         }
       } catch {
@@ -2248,6 +2425,7 @@
         }
       }, 1e4);
     }
+    rebuildAllBubbleCharacters();
     void loadBubbleBackground();
     setTimeout(() => {
       if (isInRoom()) announceBubble();
@@ -2385,15 +2563,19 @@
     updateBubbleHeadConfirmButton();
   }
   function resetBubbleHeadDraft() {
+    const changed = isBubbleHeadSettingsChanged();
     bubble.headDraft = { ...bubble.headConfirmed };
     bubble.headSettingsDirty = false;
     syncBubbleHeadSettingInputs();
+    if (changed) rebuildBubbleCharacter(selfMemberNumber2());
   }
   function discardBubbleHeadDraft() {
     if (!bubble.headSettingsDirty) return;
+    const changed = isBubbleHeadSettingsChanged();
     bubble.headDraft = { ...bubble.headConfirmed };
     bubble.headSettingsDirty = false;
     syncBubbleHeadSettingInputs();
+    if (changed) rebuildBubbleCharacter(selfMemberNumber2());
   }
   function confirmBubbleHeadSettings() {
     if (!isBubbleHeadSettingsChanged()) return;
@@ -2409,6 +2591,7 @@
     const key = input.dataset.bubbleSetting;
     if (!applyBubbleHeadSetting(key, input.valueAsNumber)) return;
     updateBubbleHeadConfirmButton();
+    rebuildBubbleCharacter(selfMemberNumber2());
   }
   function onBubbleSettingsChange(event) {
     if (!bubble.panel || bubble.panel.hidden) return;
@@ -2419,6 +2602,7 @@
     applyBubbleHeadSetting(key, input.valueAsNumber);
     input.value = String(bubble.headDraft[key]);
     updateBubbleHeadConfirmButton();
+    rebuildBubbleCharacter(selfMemberNumber2());
   }
   function pushBubbleHistory(snapshot = null, dirtyBefore = bubble.dirty) {
     if (!bubble.ctx) return;
@@ -3320,6 +3504,11 @@
     }
     const image = new Image();
     image.decoding = "async";
+    image.onload = () => {
+      if (bubble.savedContentImage === image) {
+        rebuildBubbleCharacter(selfMemberNumber2());
+      }
+    };
     image.src = `data:image/png;base64,${contentBase64}`;
     bubble.savedContentBase64 = contentBase64;
     bubble.savedContentImage = image;
@@ -3353,6 +3542,7 @@
     bubble.previewCtx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
     bubble.savedContentBase64 = "";
     bubble.savedContentImage = null;
+    rebuildBubbleCharacter(selfMemberNumber2());
     announceBubble();
     setBubbleStatus("");
   }

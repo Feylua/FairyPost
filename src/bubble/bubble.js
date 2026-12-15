@@ -36,10 +36,11 @@ const BOARD_SIZE = 256;
 const BUBBLE_IMAGE_SIZE = BOARD_SIZE;
 const DEFAULT_HEAD_SETTINGS = {
 	posX: 250,
-	posY: -150,
+	posY: -100,
 	scaleX: 1,
 	scaleY: 1,
 };
+const HEAD_BUBBLE_X_OFFSET = 250;
 const MIN_HEAD_SCALE = 0.01;
 const MAX_HEAD_SCALE = 10;
 const HISTORY_LIMIT = 3;
@@ -78,7 +79,10 @@ const bubble = {
 	textEditor: null,
 	imageLoading: false,
 	backgroundUrl: "",
+	backgroundImage: null,
 	backgroundLoadPromise: null,
+	canvasOwners: new WeakMap(),
+	layerStatus: new WeakMap(),
 	savedContentBase64: "",
 	savedContentImage: null,
 	remoteBubbles: new Map(),
@@ -93,6 +97,8 @@ const bubble = {
 	closeOthers: null,
 	documentPointerHandler: null,
 };
+
+let bubbleLayerEnabled = false;
 
 function formatKb(value) {
 	return `${(Math.max(0, value) / 1024).toFixed(1)}KB`;
@@ -138,6 +144,16 @@ async function fetchBubbleBackground(url) {
 	return URL.createObjectURL(blob);
 }
 
+function loadBubbleBackgroundImage(url) {
+	return new Promise((resolve, reject) => {
+		const image = new Image();
+		image.decoding = "async";
+		image.onload = () => resolve(image);
+		image.onerror = () => reject(new Error("气泡背景加载失败"));
+		image.src = url;
+	});
+}
+
 function applyBubbleBackground() {
 	if (!bubble.preview || !bubble.backgroundUrl) return;
 	bubble.preview.style.backgroundImage = `url("${bubble.backgroundUrl}")`;
@@ -149,6 +165,14 @@ function applyBubbleBackground() {
 
 async function loadBubbleBackground() {
 	if (bubble.backgroundUrl) {
+		if (!bubble.backgroundImage) {
+			try {
+				bubble.backgroundImage = await loadBubbleBackgroundImage(bubble.backgroundUrl);
+				rebuildAllBubbleCharacters();
+			} catch {
+				/* keep the CSS background only */
+			}
+		}
 		applyBubbleBackground();
 		return bubble.backgroundUrl;
 	}
@@ -165,12 +189,17 @@ async function loadBubbleBackground() {
 			`https://raw.githubusercontent.com/${BUBBLE_ICON_REPO}/${revision}/${BUBBLE_ICON_PATH}`,
 		];
 		for (const url of candidates) {
+			let objectUrl = "";
 			try {
-				const objectUrl = await fetchBubbleBackground(url);
+				objectUrl = await fetchBubbleBackground(url);
+				const image = await loadBubbleBackgroundImage(objectUrl);
 				bubble.backgroundUrl = objectUrl;
+				bubble.backgroundImage = image;
 				applyBubbleBackground();
+				rebuildAllBubbleCharacters();
 				return objectUrl;
 			} catch {
+				if (objectUrl) URL.revokeObjectURL(objectUrl);
 				/* try next source */
 			}
 		}
@@ -184,6 +213,38 @@ async function loadBubbleBackground() {
 
 function selfMemberNumber() {
 	return Number(window.Player?.MemberNumber) || 0;
+}
+
+function findBubbleCharacter(member) {
+	const self = selfMemberNumber();
+	if (member === self) return window.Player || null;
+	for (const list of [window.ChatRoomCharacter, window.ChatRoomCharacterDrawlist]) {
+		if (!Array.isArray(list)) continue;
+		const found = list.find((C) => Number(C?.MemberNumber) === member);
+		if (found) return found;
+	}
+	return null;
+}
+
+function rebuildBubbleCharacter(member) {
+	const C = findBubbleCharacter(member);
+	if (!C) return;
+	try {
+		if (typeof window.CharacterLoadCanvas === "function") {
+			window.CharacterLoadCanvas(C);
+		} else {
+			C.MustDraw = true;
+		}
+	} catch {
+		C.MustDraw = true;
+	}
+}
+
+function rebuildAllBubbleCharacters() {
+	rebuildBubbleCharacter(selfMemberNumber());
+	for (const member of bubble.remoteBubbles.keys()) {
+		rebuildBubbleCharacter(member);
+	}
 }
 
 function isInRoom() {
@@ -294,6 +355,7 @@ function removeBubbleRemote(member) {
 	if (!entry) return;
 	bubble.remoteBubbles.delete(member);
 	if (entry.imageKey) removeBubbleImageKey(entry.imageKey);
+	rebuildBubbleCharacter(member);
 }
 
 function cleanupUnreferencedBubbleImages() {
@@ -385,12 +447,16 @@ export function handleBubblePacket(data, sender) {
 	const imageKey = `${member}:${++bubble.imageSequence}`;
 	const image = new Image();
 	image.decoding = "async";
-	image.onerror = () => {
+	image.onload = () => {
 		if (bubble.imageCache.get(imageKey)?.image === image) {
-			removeBubbleImageKey(imageKey);
+			rebuildBubbleCharacter(member);
 		}
+	};
+	image.onerror = () => {
 		if (bubble.remoteBubbles.get(member)?.imageKey === imageKey) {
-			bubble.remoteBubbles.delete(member);
+			removeBubbleRemote(member);
+		} else if (bubble.imageCache.get(imageKey)?.image === image) {
+			removeBubbleImageKey(imageKey);
 		}
 	};
 	image.src = `data:image/png;base64,${base64}`;
@@ -425,7 +491,118 @@ export function handleBubbleSettingsPacket(data, sender) {
 		return true;
 	}
 	Object.assign(current, readBubbleHeadSettings(entry), { awaySince: null });
+	rebuildBubbleCharacter(member);
 	return true;
+}
+
+function getCharacterCanvasUpperOverflow() {
+	try {
+		if (typeof CanvasUpperOverflow === "number") return CanvasUpperOverflow;
+	} catch {
+		/* use the known default */
+	}
+	return 700;
+}
+
+function getBubbleLayerData(C) {
+	const member = Number(C?.MemberNumber) || 0;
+	if (!member || !bubble.backgroundImage) return null;
+	const isSelf = member === selfMemberNumber();
+	const settings = isSelf ? bubble.headDraft : bubble.remoteBubbles.get(member);
+	const content = isSelf
+		? bubble.savedContentImage
+		: bubble.imageCache.get(settings?.imageKey)?.image;
+	if (!settings || !content) return null;
+	const background = bubble.backgroundImage;
+	if (!background.complete || !background.naturalWidth) return null;
+	if (!content.complete || !content.naturalWidth) return null;
+
+	const headPosX = parseBubbleSetting(settings.posX, DEFAULT_HEAD_SETTINGS.posX);
+	const headPosY = parseBubbleSetting(settings.posY, DEFAULT_HEAD_SETTINGS.posY);
+	const headScaleX = parseBubbleSetting(settings.scaleX, DEFAULT_HEAD_SETTINGS.scaleX, MIN_HEAD_SCALE, MAX_HEAD_SCALE);
+	const headScaleY = parseBubbleSetting(settings.scaleY, DEFAULT_HEAD_SETTINGS.scaleY, MIN_HEAD_SCALE, MAX_HEAD_SCALE);
+	return {
+		background,
+		content,
+		posX: headPosX + HEAD_BUBBLE_X_OFFSET,
+		posY: headPosY,
+		width: BUBBLE_IMAGE_SIZE * headScaleX,
+		height: BUBBLE_IMAGE_SIZE * headScaleY,
+	};
+}
+
+function drawBubbleOnCharacterCanvas(C) {
+	if (!C) return false;
+	const data = getBubbleLayerData(C);
+	if (!data) {
+		bubble.layerStatus.set(C, false);
+		return false;
+	}
+	const x = data.posX;
+	const y = getCharacterCanvasUpperOverflow() + data.posY;
+	let drawn = false;
+
+	try {
+		for (const canvas of [C.Canvas, C.CanvasBlink]) {
+			const ctx = canvas?.getContext("2d");
+			if (!ctx) continue;
+			ctx.save();
+			ctx.globalCompositeOperation = "source-over";
+			ctx.drawImage(data.background, x, y, data.width, data.height);
+			ctx.drawImage(data.content, x, y, data.width, data.height);
+			ctx.restore();
+			drawn = true;
+		}
+	} catch {
+		bubble.layerStatus.set(C, false);
+		return false;
+	}
+
+	if (drawn) {
+		if (C.Canvas) bubble.canvasOwners.set(C.Canvas, C);
+		if (C.CanvasBlink) bubble.canvasOwners.set(C.CanvasBlink, C);
+	}
+	bubble.layerStatus.set(C, drawn);
+	return drawn;
+}
+
+function onBubbleCharacterDraw(args, next) {
+	try {
+		const source = args[0];
+		const options = args[4];
+		if (source instanceof HTMLCanvasElement && window.CurrentScreen === "ChatRoom"
+			&& options && Array.isArray(options.SourcePos) && options.SourcePos.length >= 4
+			&& !options.Invert && Number.isFinite(Number(options.SourcePos[3]))) {
+			const C = bubble.canvasOwners.get(source);
+			if (C) {
+				const data = getBubbleLayerData(C);
+				const yStart = Number(options.SourcePos[1]);
+				if (data && Number.isFinite(yStart)) {
+					const bubbleTop = getCharacterCanvasUpperOverflow() + data.posY;
+					const extra = Math.max(0, yStart - Math.max(0, bubbleTop));
+					const heightRatio = Number(C.HeightRatio) || 1;
+					const zoom = Number(options.Width) / (500 * heightRatio);
+					if (extra > 0.01 && zoom > 0 && Number.isFinite(Number(options.Height))) {
+						const shift = extra * heightRatio * zoom;
+						args[3] = Number(args[3]) - shift;
+						args[4] = {
+							...options,
+							SourcePos: [
+								options.SourcePos[0],
+								yStart - extra,
+								options.SourcePos[2],
+								Number(options.SourcePos[3]) + extra,
+							],
+							Height: Number(options.Height) + shift,
+						};
+					}
+				}
+			}
+		}
+	} catch {
+		/* ignore crop extension failures */
+	}
+	return next(args);
 }
 
 function drawBubbleOverhead(C, x, y, zoom) {
@@ -477,10 +654,25 @@ export function installBubbleHooks(api) {
 		}
 	};
 
-	// 参考 BC 原生 Emoticon 的头顶位置绘制
+	const layerHook = hook("CharacterAppearanceBuildCanvas", 10, (args, next) => {
+		const result = next(args);
+		if (bubbleLayerEnabled) {
+			try {
+				drawBubbleOnCharacterCanvas(args[0]);
+			} catch (error) {
+				console.warn("[FairyPost] bubble character layer draw failed", error);
+			}
+		}
+		return result;
+	});
+	const cropHook = layerHook ? hook("DrawImageEx", 10, onBubbleCharacterDraw) : false;
+	bubbleLayerEnabled = Boolean(layerHook && cropHook);
 	hook("ChatRoomCharacterViewDrawOverlay", 10, (args, next) => {
 		try {
-			drawBubbleOverhead(args[0], args[1], args[2], args[3]);
+			const C = args[0];
+			if (!bubbleLayerEnabled || !C || bubble.layerStatus.get(C) !== true) {
+				drawBubbleOverhead(args[0], args[1], args[2], args[3]);
+			}
 		} catch (error) {
 			console.warn("[FairyPost] bubble overhead draw failed", error);
 		}
@@ -506,7 +698,10 @@ export function installBubbleHooks(api) {
 			const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
 			if (member && member !== selfMemberNumber()) {
 				const entry = bubble.remoteBubbles.get(member);
-				if (entry) entry.awaySince = null;
+				if (entry) {
+					entry.awaySince = null;
+					rebuildBubbleCharacter(member);
+				}
 				sendBubbleState(member);
 			}
 		} catch {
@@ -549,6 +744,7 @@ export function installBubbleHooks(api) {
 		}, 10_000);
 	}
 
+	rebuildAllBubbleCharacters();
 	void loadBubbleBackground();
 	setTimeout(() => {
 		if (isInRoom()) announceBubble();
@@ -714,16 +910,20 @@ function syncBubbleHeadSettingInputs() {
 }
 
 function resetBubbleHeadDraft() {
+	const changed = isBubbleHeadSettingsChanged();
 	bubble.headDraft = { ...bubble.headConfirmed };
 	bubble.headSettingsDirty = false;
 	syncBubbleHeadSettingInputs();
+	if (changed) rebuildBubbleCharacter(selfMemberNumber());
 }
 
 function discardBubbleHeadDraft() {
 	if (!bubble.headSettingsDirty) return;
+	const changed = isBubbleHeadSettingsChanged();
 	bubble.headDraft = { ...bubble.headConfirmed };
 	bubble.headSettingsDirty = false;
 	syncBubbleHeadSettingInputs();
+	if (changed) rebuildBubbleCharacter(selfMemberNumber());
 }
 
 function confirmBubbleHeadSettings() {
@@ -741,6 +941,7 @@ function onBubbleSettingsInput(event) {
 	const key = input.dataset.bubbleSetting;
 	if (!applyBubbleHeadSetting(key, input.valueAsNumber)) return;
 	updateBubbleHeadConfirmButton();
+	rebuildBubbleCharacter(selfMemberNumber());
 }
 
 function onBubbleSettingsChange(event) {
@@ -752,6 +953,7 @@ function onBubbleSettingsChange(event) {
 	applyBubbleHeadSetting(key, input.valueAsNumber);
 	input.value = String(bubble.headDraft[key]);
 	updateBubbleHeadConfirmButton();
+	rebuildBubbleCharacter(selfMemberNumber());
 }
 
 function pushBubbleHistory(snapshot = null, dirtyBefore = bubble.dirty) {
@@ -1744,6 +1946,11 @@ function saveBubblePreview() {
 	}
 	const image = new Image();
 	image.decoding = "async";
+	image.onload = () => {
+		if (bubble.savedContentImage === image) {
+			rebuildBubbleCharacter(selfMemberNumber());
+		}
+	};
 	image.src = `data:image/png;base64,${contentBase64}`;
 	bubble.savedContentBase64 = contentBase64;
 	bubble.savedContentImage = image;
@@ -1779,6 +1986,7 @@ function deleteBubblePreview() {
 	bubble.previewCtx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
 	bubble.savedContentBase64 = "";
 	bubble.savedContentImage = null;
+	rebuildBubbleCharacter(selfMemberNumber());
 	announceBubble();
 	setBubbleStatus("");
 }
