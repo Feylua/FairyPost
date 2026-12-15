@@ -827,19 +827,19 @@ import {
 		positionEmojiPanel();
 	}
 
-	function emojiCdnUrl(name) {
-		return `https://cdn.jsdelivr.net/gh/${EMOJI_REPO}@${EMOJI_BRANCH}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
+	function emojiCdnUrl(name, revision = EMOJI_BRANCH) {
+		return `https://cdn.jsdelivr.net/gh/${EMOJI_REPO}@${revision}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
 	}
 
-	function emojiRawUrl(name) {
-		return `https://raw.githubusercontent.com/${EMOJI_REPO}/${EMOJI_BRANCH}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
+	function emojiRawUrl(name, revision = EMOJI_BRANCH) {
+		return `https://raw.githubusercontent.com/${EMOJI_REPO}/${revision}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
 	}
 
-	function emojiEntry(name) {
+	function emojiEntry(name, revision) {
 		return {
 			name,
-			url: emojiCdnUrl(name),
-			fallbackUrl: emojiRawUrl(name),
+			url: emojiCdnUrl(name, revision),
+			fallbackUrl: emojiRawUrl(name, revision),
 		};
 	}
 
@@ -853,6 +853,18 @@ import {
 		} finally {
 			clearTimeout(timer);
 		}
+	}
+
+	async function fetchEmojiRevision() {
+		// 取 main 上最近修改 emoji 目录的提交；避免无关提交导致全部表情包缓存失效。
+		const data = await fetchJsonWithTimeout(
+			`https://api.github.com/repos/${EMOJI_REPO}/commits?sha=${EMOJI_BRANCH}&path=${encodeURIComponent(EMOJI_DIRECTORY)}&per_page=1`
+		);
+		const sha = Array.isArray(data) ? data[0]?.sha : "";
+		if (typeof sha !== "string" || !/^[0-9a-f]{40}$/i.test(sha)) {
+			throw new Error("GitHub 未返回有效的提交版本");
+		}
+		return sha;
 	}
 
 	async function fetchEmojiNamesFromGitHub() {
@@ -886,6 +898,10 @@ import {
 		state.emojiLoading = true;
 		setEmojiStatus("加载中...");
 		state.emojiLoadPromise = (async () => {
+			const revisionPromise = fetchEmojiRevision().catch((error) => {
+				console.warn("[FairyPost] emoji revision failed", error);
+				return EMOJI_BRANCH;
+			});
 			let names = [];
 			try {
 				names = await fetchEmojiNamesFromGitHub();
@@ -901,7 +917,9 @@ import {
 			}
 			if (!names.length) names = EMOJI_FALLBACK_NAMES.slice();
 			names = [...new Set(names)].sort((a, b) => a.localeCompare(b));
-			state.emojiItems = names.map(emojiEntry);
+			const revision = await revisionPromise;
+			state.emojiRevision = revision;
+			state.emojiItems = names.map((name) => emojiEntry(name, revision));
 			state.emojiLoaded = true;
 			return state.emojiItems;
 		})().finally(() => {
@@ -1050,6 +1068,7 @@ import {
 		state.emojiPanel?.remove();
 		state.emojiPanel = null;
 		state.emojiItems = [];
+		state.emojiRevision = "";
 		state.emojiLoaded = false;
 		state.emojiLoading = false;
 		state.emojiLoadPromise = null;
@@ -1060,7 +1079,7 @@ import {
 		const urls = [entry.url, entry.fallbackUrl].filter(Boolean);
 		for (const url of urls) {
 			try {
-				const response = await fetch(url, { cache: "force-cache" });
+				const response = await fetch(url, { cache: "no-store" });
 				if (!response.ok) continue;
 				const blob = await response.blob();
 				if (typeof createImageBitmap === "function") {

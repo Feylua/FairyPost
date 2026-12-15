@@ -171,6 +171,7 @@
     emojiLauncher: null,
     emojiPanel: null,
     emojiItems: [],
+    emojiRevision: "",
     emojiLoaded: false,
     emojiLoading: false,
     emojiLoadPromise: null,
@@ -2756,17 +2757,17 @@
     positionGiftPanels();
     positionEmojiPanel();
   }
-  function emojiCdnUrl(name) {
-    return `https://cdn.jsdelivr.net/gh/${EMOJI_REPO}@${EMOJI_BRANCH}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
+  function emojiCdnUrl(name, revision = EMOJI_BRANCH) {
+    return `https://cdn.jsdelivr.net/gh/${EMOJI_REPO}@${revision}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
   }
-  function emojiRawUrl(name) {
-    return `https://raw.githubusercontent.com/${EMOJI_REPO}/${EMOJI_BRANCH}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
+  function emojiRawUrl(name, revision = EMOJI_BRANCH) {
+    return `https://raw.githubusercontent.com/${EMOJI_REPO}/${revision}/${EMOJI_DIRECTORY}/${encodeURIComponent(name)}`;
   }
-  function emojiEntry(name) {
+  function emojiEntry(name, revision) {
     return {
       name,
-      url: emojiCdnUrl(name),
-      fallbackUrl: emojiRawUrl(name)
+      url: emojiCdnUrl(name, revision),
+      fallbackUrl: emojiRawUrl(name, revision)
     };
   }
   async function fetchJsonWithTimeout(url, timeout = 8e3) {
@@ -2779,6 +2780,16 @@
     } finally {
       clearTimeout(timer);
     }
+  }
+  async function fetchEmojiRevision() {
+    const data = await fetchJsonWithTimeout(
+      `https://api.github.com/repos/${EMOJI_REPO}/commits?sha=${EMOJI_BRANCH}&path=${encodeURIComponent(EMOJI_DIRECTORY)}&per_page=1`
+    );
+    const sha = Array.isArray(data) ? data[0]?.sha : "";
+    if (typeof sha !== "string" || !/^[0-9a-f]{40}$/i.test(sha)) {
+      throw new Error("GitHub \u672A\u8FD4\u56DE\u6709\u6548\u7684\u63D0\u4EA4\u7248\u672C");
+    }
+    return sha;
   }
   async function fetchEmojiNamesFromGitHub() {
     const data = await fetchJsonWithTimeout(
@@ -2801,6 +2812,10 @@
     state.emojiLoading = true;
     setEmojiStatus("\u52A0\u8F7D\u4E2D...");
     state.emojiLoadPromise = (async () => {
+      const revisionPromise = fetchEmojiRevision().catch((error) => {
+        console.warn("[FairyPost] emoji revision failed", error);
+        return EMOJI_BRANCH;
+      });
       let names = [];
       try {
         names = await fetchEmojiNamesFromGitHub();
@@ -2816,7 +2831,9 @@
       }
       if (!names.length) names = EMOJI_FALLBACK_NAMES.slice();
       names = [...new Set(names)].sort((a, b) => a.localeCompare(b));
-      state.emojiItems = names.map(emojiEntry);
+      const revision = await revisionPromise;
+      state.emojiRevision = revision;
+      state.emojiItems = names.map((name) => emojiEntry(name, revision));
       state.emojiLoaded = true;
       return state.emojiItems;
     })().finally(() => {
@@ -2956,6 +2973,7 @@
     state.emojiPanel?.remove();
     state.emojiPanel = null;
     state.emojiItems = [];
+    state.emojiRevision = "";
     state.emojiLoaded = false;
     state.emojiLoading = false;
     state.emojiLoadPromise = null;
@@ -2965,7 +2983,7 @@
     const urls = [entry.url, entry.fallbackUrl].filter(Boolean);
     for (const url of urls) {
       try {
-        const response = await fetch(url, { cache: "force-cache" });
+        const response = await fetch(url, { cache: "no-store" });
         if (!response.ok) continue;
         const blob = await response.blob();
         if (typeof createImageBitmap === "function") {

@@ -23,6 +23,7 @@ export const state = {
 	emojiLauncher: null,
 	emojiPanel: null,
 	emojiItems: [],
+	emojiRevision: "",
 	emojiLoaded: false,
 	emojiLoading: false,
 	emojiLoadPromise: null,
