@@ -1,6 +1,6 @@
 import { MOD_VERSION } from "../constants.js";
 import { state } from "../core/state.js";
-import { FOLDER_ICON, FOLDER_ICON_INCOMPATIBLE } from "./icon.js";
+import { FOLDER_ICON, FOLDER_ICON_INCOMPATIBLE, FOLDER_ICON_STALE } from "./icon.js";
 
 export const PRESENCE_CONTENT = "FairyPostPresence";
 
@@ -8,6 +8,7 @@ const FOLDER_X = 260;
 const FOLDER_Y = 5;
 const FOLDER_SIZE = 35;
 const HELLO_INTERVAL_MS = 30000;
+const STALE_AFTER_MS = HELLO_INTERVAL_MS * 3;
 
 function selfMemberNumber() {
 	return Number(window.Player?.MemberNumber) || 0;
@@ -171,6 +172,12 @@ export function updatePeerTooltip() {
 		warning.textContent = "与你的版本不兼容";
 		element.appendChild(warning);
 	}
+	if (hit.stale) {
+		const warning = document.createElement("div");
+		warning.className = "fairy-post-peer-tooltip-warning";
+		warning.textContent = "对方的连接不稳定";
+		element.appendChild(warning);
+	}
 	element.hidden = false;
 
 	const bounds = canvas.getBoundingClientRect();
@@ -201,9 +208,11 @@ function drawPeerFolder(C, charX, charY, zoom) {
 		const z = Number(zoom);
 		if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z)) return;
 
-		const version = isSelf ? MOD_VERSION : (state.presence.get(member)?.version || "");
+		const peer = isSelf ? null : state.presence.get(member);
+		const version = isSelf ? MOD_VERSION : (peer?.version || "");
 		if (!isSelf && !parseVersion(version)) return;
 		const incompatible = !isSelf && !isCompatibleVersion(version);
+		const stale = !isSelf && Date.now() - (Number(peer?.at) || 0) > STALE_AFTER_MS;
 		const now = typeof performance !== "undefined" ? performance.now() : Date.now();
 		const last = state.lastIconAt.get(member) || 0;
 		if (now - last < 4) return;
@@ -213,10 +222,12 @@ function drawPeerFolder(C, charX, charY, zoom) {
 		const x = x0 + (FOLDER_X - FOLDER_SIZE) * z;
 		const y = y0 + FOLDER_Y * z;
 
-		state.iconRects.push({ x, y, size, version, incompatible });
+		state.iconRects.push({ x, y, size, version, incompatible, stale });
 		state.drawnPeers.add(member);
 
-		const icon = (incompatible && FOLDER_ICON_INCOMPATIBLE) || FOLDER_ICON;
+		const icon = (stale && FOLDER_ICON_STALE)
+			|| (incompatible && FOLDER_ICON_INCOMPATIBLE)
+			|| FOLDER_ICON;
 		if (icon && typeof window.DrawImageResize === "function") {
 			window.DrawImageResize(icon, x, y, size, size);
 		}
@@ -252,17 +263,6 @@ function onDrawCharacter(args, next) {
 		/* ignore */
 	}
 	return result;
-}
-
-function prunePresence() {
-	const cutoff = Date.now() - HELLO_INTERVAL_MS * 3;
-	for (const [member, peer] of state.presence) {
-		if (peer.at < cutoff) {
-			state.presence.delete(member);
-			state.drawnPeers.delete(member);
-			state.lastIconAt.delete(member);
-		}
-	}
 }
 
 function resetPresence() {
@@ -325,7 +325,6 @@ export function installPeerHooks(api) {
 				&& window.ChatRoomMapViewIsActive()) {
 				hidePeerTooltip();
 			}
-			prunePresence();
 			if (isInRoom() && Date.now() - state.presenceLastHelloAt > HELLO_INTERVAL_MS) {
 				announcePresence();
 			}

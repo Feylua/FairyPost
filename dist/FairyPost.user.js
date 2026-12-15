@@ -4040,7 +4040,7 @@
   }
 
   // src/peer/icon.js
-  function makeFolderIcon(incompatible) {
+  function makeFolderIcon(incompatible, stale = false) {
     try {
       const canvas = document.createElement("canvas");
       canvas.width = 64;
@@ -4058,10 +4058,10 @@
       ctx.lineTo(58, 52);
       ctx.lineTo(6, 52);
       ctx.closePath();
-      const accent = incompatible ? "#ff6b6b" : "#e6ecff";
-      const divider = incompatible ? "rgba(255, 107, 107, 0.55)" : "rgba(230, 236, 255, 0.55)";
-      const plus = incompatible ? "#ff4d4d" : "#5b9dff";
-      ctx.fillStyle = incompatible ? "rgba(64, 18, 24, 0.94)" : "rgba(28, 28, 36, 0.94)";
+      const accent = stale ? "#8e949c" : incompatible ? "#ff6b6b" : "#e6ecff";
+      const divider = stale ? "rgba(142, 148, 156, 0.55)" : incompatible ? "rgba(255, 107, 107, 0.55)" : "rgba(230, 236, 255, 0.55)";
+      const plus = stale ? "#7d838b" : incompatible ? "#ff4d4d" : "#5b9dff";
+      ctx.fillStyle = stale ? "rgba(42, 42, 46, 0.94)" : incompatible ? "rgba(64, 18, 24, 0.94)" : "rgba(28, 28, 36, 0.94)";
       ctx.fill();
       ctx.strokeStyle = accent;
       ctx.lineWidth = 3.5;
@@ -4087,6 +4087,7 @@
   }
   var FOLDER_ICON = typeof document !== "undefined" ? makeFolderIcon(false) : "";
   var FOLDER_ICON_INCOMPATIBLE = typeof document !== "undefined" ? makeFolderIcon(true) : "";
+  var FOLDER_ICON_STALE = typeof document !== "undefined" ? makeFolderIcon(false, true) : "";
 
   // src/peer/presence.js
   var PRESENCE_CONTENT = "FairyPostPresence";
@@ -4094,6 +4095,7 @@
   var FOLDER_Y = 5;
   var FOLDER_SIZE = 35;
   var HELLO_INTERVAL_MS = 3e4;
+  var STALE_AFTER_MS = HELLO_INTERVAL_MS * 3;
   function selfMemberNumber3() {
     return Number(window.Player?.MemberNumber) || 0;
   }
@@ -4221,6 +4223,12 @@
       warning.textContent = "\u4E0E\u4F60\u7684\u7248\u672C\u4E0D\u517C\u5BB9";
       element.appendChild(warning);
     }
+    if (hit.stale) {
+      const warning = document.createElement("div");
+      warning.className = "fairy-post-peer-tooltip-warning";
+      warning.textContent = "\u5BF9\u65B9\u7684\u8FDE\u63A5\u4E0D\u7A33\u5B9A";
+      element.appendChild(warning);
+    }
     element.hidden = false;
     const bounds = canvas.getBoundingClientRect();
     const scaleX = bounds.width / (canvas.width || 2e3);
@@ -4244,9 +4252,11 @@
       const y0 = Number(charY);
       const z = Number(zoom);
       if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z)) return;
-      const version = isSelf ? MOD_VERSION : state.presence.get(member)?.version || "";
+      const peer = isSelf ? null : state.presence.get(member);
+      const version = isSelf ? MOD_VERSION : peer?.version || "";
       if (!isSelf && !parseVersion(version)) return;
       const incompatible = !isSelf && !isCompatibleVersion(version);
+      const stale = !isSelf && Date.now() - (Number(peer?.at) || 0) > STALE_AFTER_MS;
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();
       const last = state.lastIconAt.get(member) || 0;
       if (now - last < 4) return;
@@ -4254,9 +4264,9 @@
       const size = FOLDER_SIZE * z;
       const x = x0 + (FOLDER_X - FOLDER_SIZE) * z;
       const y = y0 + FOLDER_Y * z;
-      state.iconRects.push({ x, y, size, version, incompatible });
+      state.iconRects.push({ x, y, size, version, incompatible, stale });
       state.drawnPeers.add(member);
-      const icon = incompatible && FOLDER_ICON_INCOMPATIBLE || FOLDER_ICON;
+      const icon = stale && FOLDER_ICON_STALE || incompatible && FOLDER_ICON_INCOMPATIBLE || FOLDER_ICON;
       if (icon && typeof window.DrawImageResize === "function") {
         window.DrawImageResize(icon, x, y, size, size);
       }
@@ -4287,16 +4297,6 @@
     } catch {
     }
     return result;
-  }
-  function prunePresence() {
-    const cutoff = Date.now() - HELLO_INTERVAL_MS * 3;
-    for (const [member, peer] of state.presence) {
-      if (peer.at < cutoff) {
-        state.presence.delete(member);
-        state.drawnPeers.delete(member);
-        state.lastIconAt.delete(member);
-      }
-    }
   }
   function resetPresence() {
     state.presence.clear();
@@ -4349,7 +4349,6 @@
         if (typeof window.ChatRoomMapViewIsActive === "function" && window.ChatRoomMapViewIsActive()) {
           hidePeerTooltip();
         }
-        prunePresence();
         if (isInRoom2() && Date.now() - state.presenceLastHelloAt > HELLO_INTERVAL_MS) {
           announcePresence();
         }
@@ -4439,6 +4438,15 @@
   function findPluginEntry(data) {
     if (!data || !Array.isArray(data.Dictionary)) return null;
     return data.Dictionary.find((item) => item && item.Tag === data.Content) || null;
+  }
+  function observePluginPeer(data, sender) {
+    if (!data || data.Type !== "Hidden") return;
+    if (!PLUGIN_HIDDEN_CONTENTS.has(data.Content)) return;
+    const member = Number(sender?.MemberNumber) || 0;
+    if (!member) return;
+    const entry = findPluginEntry(data);
+    if (!entry || !parseModVersion(entry.MV)) return;
+    markPeer(member, String(entry.MV));
   }
   function shouldIgnorePluginPacket(data) {
     if (!data || !PLUGIN_HIDDEN_CONTENTS.has(data.Content)) return false;
@@ -9128,6 +9136,7 @@
   function onHiddenMessage(data, sender) {
     if (!state.active) return false;
     if (!data || data.Type !== "Hidden") return false;
+    observePluginPeer(data, sender);
     if (shouldIgnorePluginPacket(data)) return true;
     if (data.Content === PRESENCE_CONTENT) {
       handlePresence(data, sender);

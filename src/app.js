@@ -82,6 +82,7 @@ import {
 	handlePresence,
 	installPeerHooks,
 	cleanupPeerPresence,
+	markPeer,
 } from "./peer/presence.js";
 
 	/* ================================================================== *
@@ -130,6 +131,16 @@ import {
 	function findPluginEntry(data) {
 		if (!data || !Array.isArray(data.Dictionary)) return null;
 		return data.Dictionary.find((item) => item && item.Tag === data.Content) || null;
+	}
+
+	function observePluginPeer(data, sender) {
+		if (!data || data.Type !== "Hidden") return;
+		if (!PLUGIN_HIDDEN_CONTENTS.has(data.Content)) return;
+		const member = Number(sender?.MemberNumber) || 0;
+		if (!member) return;
+		const entry = findPluginEntry(data);
+		if (!entry || !parseModVersion(entry.MV)) return;
+		markPeer(member, String(entry.MV));
 	}
 
 	function shouldIgnorePluginPacket(data) {
@@ -5594,6 +5605,7 @@ import {
 	function onHiddenMessage(data, sender) {
 		if (!state.active) return false;
 		if (!data || data.Type !== "Hidden") return false;
+		observePluginPeer(data, sender);
 		if (shouldIgnorePluginPacket(data)) return true;
 
 		if (data.Content === PRESENCE_CONTENT) {
