@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.3.4
+// @version      1.3.5
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -22,7 +22,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.3.4";
+  var MOD_VERSION = "1.3.5";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -6433,6 +6433,7 @@
       ServerSend("ChatRoomChat", {
         Type: "Hidden",
         Content: RED_PACKET_REJECT_CONTENT,
+        Target: member,
         Dictionary: [{
           Tag: RED_PACKET_REJECT_CONTENT,
           V: PROTO,
@@ -6507,6 +6508,7 @@
     ServerSend("ChatRoomChat", {
       Type: "Hidden",
       Content: RED_PACKET_CLAIM_CONTENT,
+      Target: packet.senderMemberNumber,
       Dictionary: [{
         Tag: RED_PACKET_CLAIM_CONTENT,
         V: PROTO,
@@ -6636,6 +6638,7 @@
       ServerSend("ChatRoomChat", {
         Type: "Hidden",
         Content: RED_PACKET_RESULT_CONTENT,
+        Target: member,
         Dictionary: [{
           Tag: RED_PACKET_RESULT_CONTENT,
           V: PROTO,

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost (Loader)
 // @namespace    fairy-post-loader
-// @version      1.3.4
+// @version      1.3.5
 // @description  动态加载 GitHub 上最新的 FairyPost 构建
 // @author       Feylua
 // @match        https://*.bondageprojects.elementfx.com/R*/*

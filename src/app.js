@@ -2392,6 +2392,7 @@ import {
 			ServerSend("ChatRoomChat", {
 				Type: "Hidden",
 				Content: RED_PACKET_REJECT_CONTENT,
+				Target: member,
 				Dictionary: [{
 					Tag: RED_PACKET_REJECT_CONTENT,
 					V: PROTO,
@@ -2480,6 +2481,7 @@ import {
 		ServerSend("ChatRoomChat", {
 			Type: "Hidden",
 			Content: RED_PACKET_CLAIM_CONTENT,
+			Target: packet.senderMemberNumber,
 			Dictionary: [{
 				Tag: RED_PACKET_CLAIM_CONTENT,
 				V: PROTO,
@@ -2626,6 +2628,7 @@ import {
 			ServerSend("ChatRoomChat", {
 				Type: "Hidden",
 				Content: RED_PACKET_RESULT_CONTENT,
+				Target: member,
 				Dictionary: [{
 					Tag: RED_PACKET_RESULT_CONTENT,
 					V: PROTO,
