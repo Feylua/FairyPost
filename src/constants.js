@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.3.1";
+export const MOD_VERSION = "1.3.2";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -83,6 +83,7 @@ export const RED_PACKET_LAUNCHER_ID = "fairy-post-redpacket-launcher";
 export const UI_SWITCH_LAUNCHER_ID = "fairy-post-ui-switch-launcher";
 export const GIFT_LAUNCHER_ID = "fairy-post-gift-launcher";
 export const RECEIVED_GIFT_LAUNCHER_ID = "fairy-post-received-gift-launcher";
+export const SHARE_LAUNCHER_ID = "fairy-post-share-launcher";
 export const CACHE_LAUNCHER_ID = "fairy-post-cache-launcher";
 export const RED_PACKET_PANEL_ID = "fairy-post-redpacket-panel";
 export const RED_PACKET_TOTAL_ID = "fairy-post-redpacket-total";
@@ -99,6 +100,7 @@ export const GIFT_PICKER_ID = "fairy-post-gift-picker";
 export const GIFT_CONFIRM_ID = "fairy-post-gift-confirm";
 export const GIFT_BADGE_ID = "fairy-post-received-gift-badge";
 export const GIFT_BADGE_FLOATING_ID = "fairy-post-received-gift-badge-floating";
+export const SHARE_TEXT = "FairyPost安装链接: \r\nhttps://www.tampermonkey.net/script_installation.php#url=https://raw.githubusercontent.com/Feylua/FairyPost/main/FairyPost-Loader.user.js";
 export const VOICE_PANEL_ID = "fairy-post-voice-panel";
 export const VOICE_PREVIEW_ID = "fairy-post-voice-preview";
 export const VOICE_AUDIO_ID = "fairy-post-voice-audio";

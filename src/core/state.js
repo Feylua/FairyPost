@@ -35,6 +35,7 @@ export const state = {
 	cacheLauncher: null,
 	giftLauncher: null,
 	receivedGiftLauncher: null,
+	shareLauncher: null,
 	giftPanel: null,
 	receivedGiftPanel: null,
 	giftPicker: null,
@@ -113,5 +114,6 @@ export const state = {
 	lastTick: 0,
 	docPointerHandler: null,
 	keyHandler: null,
+	focusHandler: null,
 	resizeHandler: null,
 };

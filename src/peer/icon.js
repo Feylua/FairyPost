@@ -1,4 +1,4 @@
-function makeFolderIcon() {
+function makeFolderIcon(incompatible) {
 	try {
 		const canvas = document.createElement("canvas");
 		canvas.width = 64;
@@ -18,16 +18,20 @@ function makeFolderIcon() {
 		ctx.lineTo(58, 52);
 		ctx.lineTo(6, 52);
 		ctx.closePath();
-		ctx.fillStyle = "rgba(28, 28, 36, 0.94)";
+		const accent = incompatible ? "#ff6b6b" : "#e6ecff";
+		const divider = incompatible ? "rgba(255, 107, 107, 0.55)" : "rgba(230, 236, 255, 0.55)";
+		const plus = incompatible ? "#ff4d4d" : "#5b9dff";
+
+		ctx.fillStyle = incompatible ? "rgba(64, 18, 24, 0.94)" : "rgba(28, 28, 36, 0.94)";
 		ctx.fill();
-		ctx.strokeStyle = "#e6ecff";
+		ctx.strokeStyle = accent;
 		ctx.lineWidth = 3.5;
 		ctx.stroke();
 
 		ctx.beginPath();
 		ctx.moveTo(6, 29);
 		ctx.lineTo(58, 29);
-		ctx.strokeStyle = "rgba(230, 236, 255, 0.55)";
+		ctx.strokeStyle = divider;
 		ctx.lineWidth = 2;
 		ctx.stroke();
 
@@ -36,7 +40,7 @@ function makeFolderIcon() {
 		ctx.lineTo(32, 46);
 		ctx.moveTo(26, 40);
 		ctx.lineTo(38, 40);
-		ctx.strokeStyle = "#5b9dff";
+		ctx.strokeStyle = plus;
 		ctx.lineWidth = 3;
 		ctx.stroke();
 
@@ -46,4 +50,5 @@ function makeFolderIcon() {
 	}
 }
 
-export const FOLDER_ICON = typeof document !== "undefined" ? makeFolderIcon() : "";
+export const FOLDER_ICON = typeof document !== "undefined" ? makeFolderIcon(false) : "";
+export const FOLDER_ICON_INCOMPATIBLE = typeof document !== "undefined" ? makeFolderIcon(true) : "";

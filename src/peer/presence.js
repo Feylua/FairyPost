@@ -1,6 +1,6 @@
 import { MOD_VERSION } from "../constants.js";
 import { state } from "../core/state.js";
-import { FOLDER_ICON } from "./icon.js";
+import { FOLDER_ICON, FOLDER_ICON_INCOMPATIBLE } from "./icon.js";
 
 export const PRESENCE_CONTENT = "FairyPostPresence";
 
@@ -31,6 +31,25 @@ function iconsVisible() {
 function cleanVersion(value) {
 	if (typeof value !== "string") return "";
 	return value.trim().slice(0, 20);
+}
+
+function parseVersion(value) {
+	const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value || ""));
+	if (!match) return null;
+	return {
+		major: Number(match[1]),
+		minor: Number(match[2]),
+		patch: Number(match[3]),
+	};
+}
+
+const SELF_VERSION = parseVersion(MOD_VERSION);
+
+function isCompatibleVersion(value) {
+	const peer = parseVersion(value);
+	if (!peer || !SELF_VERSION) return false;
+	return peer.major === SELF_VERSION.major
+		&& peer.minor === SELF_VERSION.minor;
 }
 
 export function markPeer(memberNumber, version) {
@@ -142,9 +161,16 @@ export function updatePeerTooltip() {
 		return;
 	}
 
-	element.textContent = hit.version
-		? `FairyPost v${hit.version}`
-		: "FairyPost";
+	element.replaceChildren();
+	const label = document.createElement("div");
+	label.textContent = hit.version ? `FairyPost v${hit.version}` : "FairyPost";
+	element.appendChild(label);
+	if (hit.incompatible) {
+		const warning = document.createElement("div");
+		warning.className = "fairy-post-peer-tooltip-warning";
+		warning.textContent = "与你的版本不兼容";
+		element.appendChild(warning);
+	}
 	element.hidden = false;
 
 	const bounds = canvas.getBoundingClientRect();
@@ -176,6 +202,8 @@ function drawPeerFolder(C, charX, charY, zoom) {
 		if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z)) return;
 
 		const version = isSelf ? MOD_VERSION : (state.presence.get(member)?.version || "");
+		if (!isSelf && !parseVersion(version)) return;
+		const incompatible = !isSelf && !isCompatibleVersion(version);
 		const now = typeof performance !== "undefined" ? performance.now() : Date.now();
 		const last = state.lastIconAt.get(member) || 0;
 		if (now - last < 4) return;
@@ -185,11 +213,12 @@ function drawPeerFolder(C, charX, charY, zoom) {
 		const x = x0 + (FOLDER_X - FOLDER_SIZE) * z;
 		const y = y0 + FOLDER_Y * z;
 
-		state.iconRects.push({ x, y, size, version });
+		state.iconRects.push({ x, y, size, version, incompatible });
 		state.drawnPeers.add(member);
 
-		if (FOLDER_ICON && typeof window.DrawImageResize === "function") {
-			window.DrawImageResize(FOLDER_ICON, x, y, size, size);
+		const icon = (incompatible && FOLDER_ICON_INCOMPATIBLE) || FOLDER_ICON;
+		if (icon && typeof window.DrawImageResize === "function") {
+			window.DrawImageResize(icon, x, y, size, size);
 		}
 	} catch (error) {
 		stats.errors++;

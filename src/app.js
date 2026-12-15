@@ -12,7 +12,7 @@ import {
 	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, EMOJI_LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID,
 	RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
 	EMOJI_PANEL_ID, EMOJI_GRID_ID, EMOJI_STATUS_ID,
-	GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, GIFT_CONTENT,
+	GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, SHARE_TEXT, GIFT_CONTENT,
 	VOICE_PANEL_ID, VOICE_PREVIEW_ID, VOICE_AUDIO_ID, VOICE_TIME_ID,
 	VOICE_RECORD_ID, VOICE_CLEAR_ID, VOICE_SEND_ID, VOICE_STATUS_ID,
 	RED_PACKET_CONTENT, RED_PACKET_CLAIM_CONTENT, RED_PACKET_RESULT_CONTENT,
@@ -87,6 +87,7 @@ import {
 	const EMOJI_DIRECTORY = "emoji";
 	const EMOJI_IMAGE_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg)$/i;
 	const EMOJI_FALLBACK_NAMES = ["Sleepy.png", "Welcome.png"];
+	let shareToastTimer = null;
 
 	function parseModVersion(value) {
 		const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value || ""));
@@ -114,6 +115,7 @@ import {
 
 	function shouldIgnorePluginPacket(data) {
 		if (!data || !PLUGIN_HIDDEN_CONTENTS.has(data.Content)) return false;
+		if (data.Content === PRESENCE_CONTENT) return false;
 		const entry = findPluginEntry(data);
 		return !entry || !isSameMinorVersion(entry.MV);
 	}
@@ -127,6 +129,86 @@ import {
 		} catch {
 			/* ignore */
 		}
+	}
+
+	function copyShareTextFallback(text) {
+		try {
+			const textarea = document.createElement("textarea");
+			textarea.value = text;
+			textarea.setAttribute("readonly", "");
+			textarea.style.position = "fixed";
+			textarea.style.left = "-9999px";
+			textarea.style.top = "0";
+			document.body.appendChild(textarea);
+			textarea.select();
+			const copied = document.execCommand("copy");
+			textarea.remove();
+			return copied;
+		} catch {
+			return false;
+		}
+	}
+
+	async function copyShareText() {
+		let copied = false;
+		try {
+			if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+				await navigator.clipboard.writeText(SHARE_TEXT);
+				copied = true;
+			}
+		} catch {
+			/* fall back below */
+		}
+		if (!copied) copied = copyShareTextFallback(SHARE_TEXT);
+		showShareToast(copied ? "安装链接已复制进剪贴板" : "复制失败，请手动复制");
+	}
+
+	function showShareToast(text) {
+		let toast = document.getElementById("fairy-post-share-toast");
+		if (!toast) {
+			toast = document.createElement("div");
+			toast.id = "fairy-post-share-toast";
+			toast.hidden = true;
+			document.body.appendChild(toast);
+		}
+		toast.textContent = text;
+		toast.hidden = false;
+
+		const anchor = state.uiMode === "embedded"
+			? document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`)
+			: state.shareLauncher;
+		if (anchor) {
+			const rect = anchor.getBoundingClientRect();
+			const left = Math.max(
+				8,
+				Math.min(
+					window.innerWidth - toast.offsetWidth - 8,
+					rect.left + rect.width / 2 - toast.offsetWidth / 2
+				)
+			);
+			const top = Math.max(8, rect.top - toast.offsetHeight - 8);
+			toast.style.left = `${left}px`;
+			toast.style.top = `${top}px`;
+		}
+
+		clearTimeout(shareToastTimer);
+		shareToastTimer = setTimeout(() => {
+			toast.hidden = true;
+			shareToastTimer = null;
+		}, 2000);
+	}
+
+	function hideShareToast() {
+		clearTimeout(shareToastTimer);
+		shareToastTimer = null;
+		const toast = document.getElementById("fairy-post-share-toast");
+		if (toast) toast.hidden = true;
+	}
+
+	function onDocumentFocusIn(event) {
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		if (target.closest("#InputChat")) hideShareToast();
 	}
 
 	/* ================================================================== *
@@ -175,7 +257,7 @@ import {
 			closeFilePanel();
 			closeVoicePanel();
 			closeRedPacketPanel();
-			for (const button of [state.toggleLauncher, state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
+			for (const button of [state.toggleLauncher, state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -248,6 +330,13 @@ import {
 		}
 		state.receivedGiftLauncher = receivedGiftLauncher;
 
+		let shareLauncher = document.getElementById(SHARE_LAUNCHER_ID);
+		if (!shareLauncher) {
+			shareLauncher = createShareLauncher();
+			document.body.appendChild(shareLauncher);
+		}
+		state.shareLauncher = shareLauncher;
+
 		let uiSwitchLauncher = document.getElementById(UI_SWITCH_LAUNCHER_ID);
 		if (!uiSwitchLauncher) {
 			uiSwitchLauncher = createUiSwitchLauncher();
@@ -261,7 +350,7 @@ import {
 		state.floatingBase = { left, top };
 		positionFloatingLaunchers();
 
-		for (const button of [toggleLauncher, emojiLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, uiSwitchLauncher]) {
+		for (const button of [toggleLauncher, emojiLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
 			installFloatingDrag(button);
 		}
 
@@ -271,7 +360,7 @@ import {
 
 	function applyLauncherVisibility() {
 		const show = !state.buttonsCollapsed;
-		for (const button of [state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
+		for (const button of [state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 			if (!button) continue;
 			button.style.display = show ? "flex" : "none";
 			button.style.visibility = show ? "visible" : "hidden";
@@ -309,6 +398,7 @@ import {
 		state.uiSwitchLauncher?.remove();
 		state.giftLauncher?.remove();
 		state.receivedGiftLauncher?.remove();
+		state.shareLauncher?.remove();
 		state.launcher?.remove();
 		state.fileLauncher?.remove();
 		state.voiceLauncher?.remove();
@@ -319,6 +409,7 @@ import {
 		state.uiSwitchLauncher = null;
 		state.giftLauncher = null;
 		state.receivedGiftLauncher = null;
+		state.shareLauncher = null;
 		state.launcher = null;
 		state.fileLauncher = null;
 		state.voiceLauncher = null;
@@ -327,7 +418,7 @@ import {
 	}
 
 	function removeLegacyLaunchers() {
-		for (const id of [EMOJI_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+		for (const id of [EMOJI_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
 			const element = document.getElementById(id);
 			if (element) element.remove();
 		}
@@ -336,6 +427,7 @@ import {
 		state.uiSwitchLauncher = null;
 		state.giftLauncher = null;
 		state.receivedGiftLauncher = null;
+		state.shareLauncher = null;
 		state.launcher = null;
 		state.fileLauncher = null;
 		state.voiceLauncher = null;
@@ -376,8 +468,9 @@ import {
 			[state.redPacketLauncher, 152],
 			[state.giftLauncher, 190],
 			[state.receivedGiftLauncher, 228],
-			[state.cacheLauncher, 266],
-			[state.uiSwitchLauncher, 304],
+			[state.shareLauncher, 266],
+			[state.cacheLauncher, 304],
+			[state.uiSwitchLauncher, 342],
 		];
 		for (const [button, offset] of items) {
 			if (!button) continue;
@@ -428,7 +521,7 @@ import {
 			const base = state.floatingBase;
 			if (!base) return;
 			const minX = 4 - (base.left - 38);
-			const maxX = window.innerWidth - 4 - (base.left + 338);
+			const maxX = window.innerWidth - 4 - (base.left + 376);
 			const minY = 4 - base.top;
 			const maxY = window.innerHeight - 4 - (base.top + 34);
 			state.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -551,6 +644,12 @@ import {
 	${giftIcon("received")}
 	<span class="fairy-post-gift-badge" id="fairy-post-received-gift-badge" hidden>0</span>
 </button>
+<button type="button" data-v2-share title="分享FairyPost" aria-label="分享FairyPost">
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<path d="M10.2 13.8a4.2 4.2 0 0 0 5.9 0l2.8-2.8a4.2 4.2 0 0 0-5.9-5.9l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+		<path d="M13.8 10.2a4.2 4.2 0 0 0-5.9 0l-2.8 2.8a4.2 4.2 0 0 0 5.9 5.9l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+	</svg>
+</button>
 <button type="button" data-v2-panel="cache" title="清除缓存" aria-label="清除缓存">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M4 7.2h16M9.2 7.2V4.8h5.6v2.4M6.6 7.2l1 12.1h8.8l1-12.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
@@ -579,6 +678,13 @@ import {
 				if (giftButton.dataset.v2Gift === "received") toggleReceivedGiftPanel();
 				else toggleGiftPanel();
 				updateV2ToolbarState();
+				return;
+			}
+			const shareButton = target?.closest("[data-v2-share]");
+			if (shareButton) {
+				event.preventDefault();
+				event.stopPropagation();
+				void copyShareText();
 				return;
 			}
 			const switchButton = target?.closest("[data-v2-switch]");
@@ -1117,6 +1223,26 @@ import {
 			event.preventDefault();
 			event.stopPropagation();
 			toggleEmojiPanel();
+		});
+		return button;
+	}
+
+	function createShareLauncher() {
+		injectStyle();
+		const button = document.createElement("button");
+		button.type = "button";
+		button.id = SHARE_LAUNCHER_ID;
+		button.title = "分享FairyPost";
+		button.setAttribute("aria-label", "分享FairyPost");
+		button.innerHTML = `
+<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<path d="M10.2 13.8a4.2 4.2 0 0 0 5.9 0l2.8-2.8a4.2 4.2 0 0 0-5.9-5.9l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+	<path d="M13.8 10.2a4.2 4.2 0 0 0-5.9 0l-2.8 2.8a4.2 4.2 0 0 0 5.9 5.9l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+		button.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			void copyShareText();
 		});
 		return button;
 	}
@@ -5536,8 +5662,9 @@ import {
 		const insideEmoji = Boolean(
 			state.emojiPanel?.contains(target) || state.emojiLauncher?.contains(target)
 		);
+		const insideShare = Boolean(state.shareLauncher?.contains(target));
 
-		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift || insideEmoji) return;
+		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift || insideEmoji || insideShare) return;
 
 		if (drawingOpen) closePanel();
 		if (fileOpen) closeFilePanel();
@@ -5637,7 +5764,7 @@ import {
 			closeGiftUi();
 			closeEmojiPanel();
 			if (state.v2Toolbar) state.v2Toolbar.hidden = true;
-			for (const button of [state.toggleLauncher, state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.uiSwitchLauncher]) {
+			for (const button of [state.toggleLauncher, state.emojiLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -5694,6 +5821,9 @@ import {
 		closeCacheModal();
 		cleanupGiftUi();
 		cleanupEmojiPanel();
+		clearTimeout(shareToastTimer);
+		shareToastTimer = null;
+		document.getElementById("fairy-post-share-toast")?.remove();
 		state.mediaCards.clear();
 		state.cacheModal?.remove();
 		state.cacheModal = null;
@@ -5724,6 +5854,10 @@ import {
 		if (state.keyHandler) {
 			document.removeEventListener("keydown", state.keyHandler, true);
 			state.keyHandler = null;
+		}
+		if (state.focusHandler) {
+			document.removeEventListener("focusin", state.focusHandler, true);
+			state.focusHandler = null;
 		}
 		if (state.resizeHandler) {
 			window.removeEventListener("resize", state.resizeHandler);
@@ -5824,10 +5958,12 @@ import {
 
 		state.docPointerHandler = onDocumentPointerDown;
 		state.keyHandler = onDocumentKeyDown;
+		state.focusHandler = onDocumentFocusIn;
 		state.resizeHandler = onWindowResize;
 
 		document.addEventListener("pointerdown", state.docPointerHandler, true);
 		document.addEventListener("keydown", state.keyHandler, true);
+		document.addEventListener("focusin", state.focusHandler, true);
 		window.addEventListener("resize", state.resizeHandler);
 
 		window.addEventListener("beforeunload", cleanup, { once: true });
