@@ -1,14 +1,13 @@
 import { MOD_VERSION } from "../constants.js";
 import { state } from "../core/state.js";
-import { FOLDER_ICON, FOLDER_ICON_INCOMPATIBLE, FOLDER_ICON_STALE } from "./icon.js";
+import { FOLDER_ICON, FOLDER_ICON_INCOMPATIBLE } from "./icon.js";
 
 export const PRESENCE_CONTENT = "FairyPostPresence";
 
 const FOLDER_X = 260;
 const FOLDER_Y = 5;
 const FOLDER_SIZE = 35;
-const HELLO_INTERVAL_MS = 30000;
-const STALE_AFTER_MS = HELLO_INTERVAL_MS * 3;
+let initialPresenceTimer = null;
 
 function selfMemberNumber() {
 	return Number(window.Player?.MemberNumber) || 0;
@@ -60,16 +59,15 @@ export function markPeer(memberNumber, version) {
 	const previous = state.presence.get(member);
 	state.presence.set(member, {
 		version: cleanVersion(version) || previous?.version || "",
-		at: Date.now(),
 	});
 }
 
-function sendPresence(kind, target = 0) {
+function sendPresence(target = 0) {
 	if (!isInRoom() || typeof window.ServerSend !== "function") return;
 
 	const entry = {
 		Tag: PRESENCE_CONTENT,
-		K: kind,
+		K: "hello",
 		V: MOD_VERSION,
 		MV: MOD_VERSION,
 	};
@@ -92,8 +90,7 @@ function sendPresence(kind, target = 0) {
 
 export function announcePresence() {
 	if (!isInRoom()) return;
-	state.presenceLastHelloAt = Date.now();
-	sendPresence("hello");
+	sendPresence();
 }
 
 export function handlePresence(data, sender) {
@@ -105,16 +102,8 @@ export function handlePresence(data, sender) {
 	const entry = Array.isArray(data.Dictionary)
 		? data.Dictionary.find((item) => item && item.Tag === PRESENCE_CONTENT)
 		: null;
-	if (!entry) return true;
-
+	if (!entry || entry.K !== "hello") return true;
 	markPeer(member, entry.V);
-
-	if (entry.K === "hello") {
-		sendPresence("reply", member);
-	} else if (entry.K === "reply") {
-		if (Number(entry.To) === selfMemberNumber()) markPeer(member, entry.V);
-	}
-
 	return true;
 }
 
@@ -172,12 +161,6 @@ export function updatePeerTooltip() {
 		warning.textContent = "与你的版本不兼容";
 		element.appendChild(warning);
 	}
-	if (hit.stale) {
-		const warning = document.createElement("div");
-		warning.className = "fairy-post-peer-tooltip-warning";
-		warning.textContent = "对方的连接不稳定";
-		element.appendChild(warning);
-	}
 	element.hidden = false;
 
 	const bounds = canvas.getBoundingClientRect();
@@ -212,7 +195,6 @@ function drawPeerFolder(C, charX, charY, zoom) {
 		const version = isSelf ? MOD_VERSION : (peer?.version || "");
 		if (!isSelf && !parseVersion(version)) return;
 		const incompatible = !isSelf && !isCompatibleVersion(version);
-		const stale = !isSelf && Date.now() - (Number(peer?.at) || 0) > STALE_AFTER_MS;
 		const now = typeof performance !== "undefined" ? performance.now() : Date.now();
 		const last = state.lastIconAt.get(member) || 0;
 		if (now - last < 4) return;
@@ -222,12 +204,10 @@ function drawPeerFolder(C, charX, charY, zoom) {
 		const x = x0 + (FOLDER_X - FOLDER_SIZE) * z;
 		const y = y0 + FOLDER_Y * z;
 
-		state.iconRects.push({ x, y, size, version, incompatible, stale });
+		state.iconRects.push({ x, y, size, version, incompatible });
 		state.drawnPeers.add(member);
 
-		const icon = (stale && FOLDER_ICON_STALE)
-			|| (incompatible && FOLDER_ICON_INCOMPATIBLE)
-			|| FOLDER_ICON;
+		const icon = (incompatible && FOLDER_ICON_INCOMPATIBLE) || FOLDER_ICON;
 		if (icon && typeof window.DrawImageResize === "function") {
 			window.DrawImageResize(icon, x, y, size, size);
 		}
@@ -271,11 +251,14 @@ function resetPresence() {
 	state.drawnPeers.clear();
 	state.lastIconAt.clear();
 	state.peerStatusDraws = 0;
-	state.presenceLastHelloAt = 0;
 	hidePeerTooltip();
 }
 
 export function cleanupPeerPresence() {
+	if (initialPresenceTimer) {
+		clearTimeout(initialPresenceTimer);
+		initialPresenceTimer = null;
+	}
 	resetPresence();
 	state.peerTooltip?.remove();
 	state.peerTooltip = null;
@@ -325,9 +308,6 @@ export function installPeerHooks(api) {
 				&& window.ChatRoomMapViewIsActive()) {
 				hidePeerTooltip();
 			}
-			if (isInRoom() && Date.now() - state.presenceLastHelloAt > HELLO_INTERVAL_MS) {
-				announcePresence();
-			}
 		} catch {
 			/* ignore */
 		}
@@ -335,6 +315,10 @@ export function installPeerHooks(api) {
 	});
 
 	hook("ChatRoomSync", 5, (args, next) => {
+		if (initialPresenceTimer) {
+			clearTimeout(initialPresenceTimer);
+			initialPresenceTimer = null;
+		}
 		resetPresence();
 		const result = next(args);
 		Promise.resolve(result)
@@ -351,7 +335,7 @@ export function installPeerHooks(api) {
 		try {
 			const C = args?.[0];
 			const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
-			if (member && member !== selfMemberNumber()) sendPresence("hello", member);
+			if (member && member !== selfMemberNumber()) sendPresence(member);
 		} catch {
 			/* ignore */
 		}
@@ -373,16 +357,25 @@ export function installPeerHooks(api) {
 	});
 
 	hook("ChatRoomLeave", 5, (args, next) => {
+		if (initialPresenceTimer) {
+			clearTimeout(initialPresenceTimer);
+			initialPresenceTimer = null;
+		}
 		resetPresence();
 		return next(args);
 	});
 
 	hook("ChatRoomUnload", 10, (args, next) => {
+		if (initialPresenceTimer) {
+			clearTimeout(initialPresenceTimer);
+			initialPresenceTimer = null;
+		}
 		resetPresence();
 		return next(args);
 	});
 
-	setTimeout(() => {
+	initialPresenceTimer = window.setTimeout(() => {
+		initialPresenceTimer = null;
 		if (isInRoom()) announcePresence();
 	}, 1200);
 }

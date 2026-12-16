@@ -1,4 +1,4 @@
-function makeFolderIcon(incompatible, stale = false) {
+function makeFolderIcon(incompatible) {
 	try {
 		const canvas = document.createElement("canvas");
 		canvas.width = 64;
@@ -18,13 +18,11 @@ function makeFolderIcon(incompatible, stale = false) {
 		ctx.lineTo(58, 52);
 		ctx.lineTo(6, 52);
 		ctx.closePath();
-		const accent = stale ? "#8e949c" : incompatible ? "#ff6b6b" : "#e6ecff";
-		const divider = stale ? "rgba(142, 148, 156, 0.55)"
-			: incompatible ? "rgba(255, 107, 107, 0.55)" : "rgba(230, 236, 255, 0.55)";
-		const plus = stale ? "#7d838b" : incompatible ? "#ff4d4d" : "#5b9dff";
+		const accent = incompatible ? "#ff6b6b" : "#e6ecff";
+		const divider = incompatible ? "rgba(255, 107, 107, 0.55)" : "rgba(230, 236, 255, 0.55)";
+		const plus = incompatible ? "#ff4d4d" : "#5b9dff";
 
-		ctx.fillStyle = stale ? "rgba(42, 42, 46, 0.94)"
-			: incompatible ? "rgba(64, 18, 24, 0.94)" : "rgba(28, 28, 36, 0.94)";
+		ctx.fillStyle = incompatible ? "rgba(64, 18, 24, 0.94)" : "rgba(28, 28, 36, 0.94)";
 		ctx.fill();
 		ctx.strokeStyle = accent;
 		ctx.lineWidth = 3.5;
@@ -54,4 +52,3 @@ function makeFolderIcon(incompatible, stale = false) {
 
 export const FOLDER_ICON = typeof document !== "undefined" ? makeFolderIcon(false) : "";
 export const FOLDER_ICON_INCOMPATIBLE = typeof document !== "undefined" ? makeFolderIcon(true) : "";
-export const FOLDER_ICON_STALE = typeof document !== "undefined" ? makeFolderIcon(false, true) : "";

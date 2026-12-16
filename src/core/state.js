@@ -110,7 +110,6 @@ export const state = {
 	lastIconAt: new Map(),
 	drawnPeers: new Set(),
 	peerTooltip: null,
-	presenceLastHelloAt: 0,
 	peerStatusHookInstalled: false,
 	peerStatusDraws: 0,
 	peerDrawStats: { status: 0, errors: 0 },

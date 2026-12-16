@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.4.2
+// @version      1.4.3
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -22,7 +22,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.4.2";
+  var MOD_VERSION = "1.4.3";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -281,7 +281,6 @@
     lastIconAt: /* @__PURE__ */ new Map(),
     drawnPeers: /* @__PURE__ */ new Set(),
     peerTooltip: null,
-    presenceLastHelloAt: 0,
     peerStatusHookInstalled: false,
     peerStatusDraws: 0,
     peerDrawStats: { status: 0, errors: 0 },
@@ -4447,7 +4446,7 @@
   }
 
   // src/peer/icon.js
-  function makeFolderIcon(incompatible, stale = false) {
+  function makeFolderIcon(incompatible) {
     try {
       const canvas = document.createElement("canvas");
       canvas.width = 64;
@@ -4465,10 +4464,10 @@
       ctx.lineTo(58, 52);
       ctx.lineTo(6, 52);
       ctx.closePath();
-      const accent = stale ? "#8e949c" : incompatible ? "#ff6b6b" : "#e6ecff";
-      const divider = stale ? "rgba(142, 148, 156, 0.55)" : incompatible ? "rgba(255, 107, 107, 0.55)" : "rgba(230, 236, 255, 0.55)";
-      const plus = stale ? "#7d838b" : incompatible ? "#ff4d4d" : "#5b9dff";
-      ctx.fillStyle = stale ? "rgba(42, 42, 46, 0.94)" : incompatible ? "rgba(64, 18, 24, 0.94)" : "rgba(28, 28, 36, 0.94)";
+      const accent = incompatible ? "#ff6b6b" : "#e6ecff";
+      const divider = incompatible ? "rgba(255, 107, 107, 0.55)" : "rgba(230, 236, 255, 0.55)";
+      const plus = incompatible ? "#ff4d4d" : "#5b9dff";
+      ctx.fillStyle = incompatible ? "rgba(64, 18, 24, 0.94)" : "rgba(28, 28, 36, 0.94)";
       ctx.fill();
       ctx.strokeStyle = accent;
       ctx.lineWidth = 3.5;
@@ -4494,15 +4493,13 @@
   }
   var FOLDER_ICON = typeof document !== "undefined" ? makeFolderIcon(false) : "";
   var FOLDER_ICON_INCOMPATIBLE = typeof document !== "undefined" ? makeFolderIcon(true) : "";
-  var FOLDER_ICON_STALE = typeof document !== "undefined" ? makeFolderIcon(false, true) : "";
 
   // src/peer/presence.js
   var PRESENCE_CONTENT = "FairyPostPresence";
   var FOLDER_X = 260;
   var FOLDER_Y = 5;
   var FOLDER_SIZE = 35;
-  var HELLO_INTERVAL_MS = 3e4;
-  var STALE_AFTER_MS = HELLO_INTERVAL_MS * 3;
+  var initialPresenceTimer = null;
   function selfMemberNumber3() {
     return Number(window.Player?.MemberNumber) || 0;
   }
@@ -4540,15 +4537,14 @@
     if (!member || member === selfMemberNumber3()) return;
     const previous = state.presence.get(member);
     state.presence.set(member, {
-      version: cleanVersion(version) || previous?.version || "",
-      at: Date.now()
+      version: cleanVersion(version) || previous?.version || ""
     });
   }
-  function sendPresence(kind, target = 0) {
+  function sendPresence(target = 0) {
     if (!isInRoom2() || typeof window.ServerSend !== "function") return;
     const entry = {
       Tag: PRESENCE_CONTENT,
-      K: kind,
+      K: "hello",
       V: MOD_VERSION,
       MV: MOD_VERSION
     };
@@ -4569,21 +4565,15 @@
   }
   function announcePresence() {
     if (!isInRoom2()) return;
-    state.presenceLastHelloAt = Date.now();
-    sendPresence("hello");
+    sendPresence();
   }
   function handlePresence(data, sender) {
     if (!data || data.Content !== PRESENCE_CONTENT) return false;
     const member = Number(sender?.MemberNumber) || 0;
     if (!member || member === selfMemberNumber3()) return true;
     const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === PRESENCE_CONTENT) : null;
-    if (!entry) return true;
+    if (!entry || entry.K !== "hello") return true;
     markPeer(member, entry.V);
-    if (entry.K === "hello") {
-      sendPresence("reply", member);
-    } else if (entry.K === "reply") {
-      if (Number(entry.To) === selfMemberNumber3()) markPeer(member, entry.V);
-    }
     return true;
   }
   function ensureTooltip() {
@@ -4630,12 +4620,6 @@
       warning.textContent = "\u4E0E\u4F60\u7684\u7248\u672C\u4E0D\u517C\u5BB9";
       element.appendChild(warning);
     }
-    if (hit.stale) {
-      const warning = document.createElement("div");
-      warning.className = "fairy-post-peer-tooltip-warning";
-      warning.textContent = "\u5BF9\u65B9\u7684\u8FDE\u63A5\u4E0D\u7A33\u5B9A";
-      element.appendChild(warning);
-    }
     element.hidden = false;
     const bounds = canvas.getBoundingClientRect();
     const scaleX = bounds.width / (canvas.width || 2e3);
@@ -4663,7 +4647,6 @@
       const version = isSelf ? MOD_VERSION : peer?.version || "";
       if (!isSelf && !parseVersion(version)) return;
       const incompatible = !isSelf && !isCompatibleVersion(version);
-      const stale = !isSelf && Date.now() - (Number(peer?.at) || 0) > STALE_AFTER_MS;
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();
       const last = state.lastIconAt.get(member) || 0;
       if (now - last < 4) return;
@@ -4671,9 +4654,9 @@
       const size = FOLDER_SIZE * z;
       const x = x0 + (FOLDER_X - FOLDER_SIZE) * z;
       const y = y0 + FOLDER_Y * z;
-      state.iconRects.push({ x, y, size, version, incompatible, stale });
+      state.iconRects.push({ x, y, size, version, incompatible });
       state.drawnPeers.add(member);
-      const icon = stale && FOLDER_ICON_STALE || incompatible && FOLDER_ICON_INCOMPATIBLE || FOLDER_ICON;
+      const icon = incompatible && FOLDER_ICON_INCOMPATIBLE || FOLDER_ICON;
       if (icon && typeof window.DrawImageResize === "function") {
         window.DrawImageResize(icon, x, y, size, size);
       }
@@ -4711,10 +4694,13 @@
     state.drawnPeers.clear();
     state.lastIconAt.clear();
     state.peerStatusDraws = 0;
-    state.presenceLastHelloAt = 0;
     hidePeerTooltip();
   }
   function cleanupPeerPresence() {
+    if (initialPresenceTimer) {
+      clearTimeout(initialPresenceTimer);
+      initialPresenceTimer = null;
+    }
     resetPresence();
     state.peerTooltip?.remove();
     state.peerTooltip = null;
@@ -4756,14 +4742,15 @@
         if (typeof window.ChatRoomMapViewIsActive === "function" && window.ChatRoomMapViewIsActive()) {
           hidePeerTooltip();
         }
-        if (isInRoom2() && Date.now() - state.presenceLastHelloAt > HELLO_INTERVAL_MS) {
-          announcePresence();
-        }
       } catch {
       }
       return result;
     });
     hook("ChatRoomSync", 5, (args, next) => {
+      if (initialPresenceTimer) {
+        clearTimeout(initialPresenceTimer);
+        initialPresenceTimer = null;
+      }
       resetPresence();
       const result = next(args);
       Promise.resolve(result).then(() => {
@@ -4778,7 +4765,7 @@
       try {
         const C = args?.[0];
         const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
-        if (member && member !== selfMemberNumber3()) sendPresence("hello", member);
+        if (member && member !== selfMemberNumber3()) sendPresence(member);
       } catch {
       }
       return result;
@@ -4796,14 +4783,23 @@
       return next(args);
     });
     hook("ChatRoomLeave", 5, (args, next) => {
+      if (initialPresenceTimer) {
+        clearTimeout(initialPresenceTimer);
+        initialPresenceTimer = null;
+      }
       resetPresence();
       return next(args);
     });
     hook("ChatRoomUnload", 10, (args, next) => {
+      if (initialPresenceTimer) {
+        clearTimeout(initialPresenceTimer);
+        initialPresenceTimer = null;
+      }
       resetPresence();
       return next(args);
     });
-    setTimeout(() => {
+    initialPresenceTimer = window.setTimeout(() => {
+      initialPresenceTimer = null;
       if (isInRoom2()) announcePresence();
     }, 1200);
   }
