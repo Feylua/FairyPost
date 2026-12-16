@@ -10,6 +10,8 @@
 // @match        https://*.bondageprojects.elementfx.com/*
 // @match        https://bondage-europe.com/*
 // @match        https://*.bondage-europe.com/*
+// @match        https://bondageeurope.com/*
+// @match        https://*.bondageeurope.com/*
 // @match        https://bondage-asia.com/*
 // @match        https://*.bondage-asia.com/*
 // @run-at       document-idle
