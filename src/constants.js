@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.3.5";
+export const MOD_VERSION = "1.4.0";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -68,7 +68,11 @@ export const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export const MAX_IMAGE_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_IMAGE_PIXELS = 30_000_000;
-export const IMAGE_FILE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/bmp";
+export const EMOJI_IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"];
+export const EMOJI_MAX_BYTES = 120 * 1024;
+export const EMOJI_MAX_B64_CHARS = Math.ceil(EMOJI_MAX_BYTES / 3) * 4;
+export const EMOJI_TOO_LARGE_NOTICE = "图片过大，无法发送";
+export const IMAGE_FILE_ACCEPT = EMOJI_IMAGE_MIMES.join(",");
 export const STAGE_PAD = 8;
 export const HANDLE_RADIUS = 16;
 export const CROP_MIN_SIZE = 20;
@@ -93,6 +97,9 @@ export const RED_PACKET_SEND_ID = "fairy-post-redpacket-send";
 export const RED_PACKET_STATUS_ID = "fairy-post-redpacket-status";
 export const CACHE_MODAL_ID = "fairy-post-cache-modal";
 export const EMOJI_PANEL_ID = "fairy-post-emoji-panel";
+export const EMOJI_LOCAL_BUTTON_ID = "fairy-post-emoji-local";
+export const EMOJI_LOCAL_INPUT_ID = "fairy-post-emoji-local-input";
+export const EMOJI_LOCAL_STATUS_ID = "fairy-post-emoji-local-status";
 export const BUBBLE_PANEL_ID = "fairy-post-bubble-panel";
 export const BUBBLE_SIZE_LIMIT = 120 * 1024;
 export const BUBBLE_CONTENT = "FairyPostBubble";

@@ -8,10 +8,12 @@ import {
 	SINGLE_B64_LIMIT, CHUNK_B64_CHARS, MAX_CHUNKS, MAX_INCOMING_TRANSFERS,
 	TRANSFER_TIMEOUT_MS, TRANSFER_RETENTION_MS, CHUNK_SEND_INTERVAL_MS, BASE64_RE,
 	MAX_IMAGE_FILE_BYTES, MAX_IMAGE_PIXELS, IMAGE_FILE_ACCEPT, IMAGE_URL_ID, IMAGE_URL_LOAD_ID, STAGE_PAD,
+	EMOJI_IMAGE_MIMES, EMOJI_MAX_BYTES, EMOJI_MAX_B64_CHARS, EMOJI_TOO_LARGE_NOTICE,
 	HANDLE_RADIUS, CROP_MIN_SIZE, MAX_CROP_DIMENSION,
 	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID,
 	RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
 	EMOJI_PANEL_ID, EMOJI_GRID_ID, EMOJI_STATUS_ID,
+	EMOJI_LOCAL_BUTTON_ID, EMOJI_LOCAL_INPUT_ID, EMOJI_LOCAL_STATUS_ID,
 	GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, SHARE_TEXT, GIFT_CONTENT,
 	VOICE_PANEL_ID, VOICE_PREVIEW_ID, VOICE_AUDIO_ID, VOICE_TIME_ID,
 	VOICE_RECORD_ID, VOICE_CLEAR_ID, VOICE_SEND_ID, VOICE_STATUS_ID,
@@ -35,12 +37,12 @@ import {
 	base64ToBytes, arrayBufferToBase64, getPngSize,
 } from "./core/utils.js";
 import {
-	makeTransferId, splitBase64, buildChunkPayload, sendChunkedTransfer,
+	makeTransferId, splitBase64, buildChunkPayload, sendChunkedTransfer, sendSingleTransfer,
 	isTransferId, expectedChunkLength, isValidBoardSize,
 	parseIncomingChunk, isLegacySingleEntry,
 } from "./protocol.js";
 import css from "./ui/styles.css";
-import { renderDoodleImage, renderFileCard, clearOldMedia } from "./ui/media.js";
+import { renderDoodleImage, renderEmojiImage, renderFileCard, clearOldMedia } from "./ui/media.js";
 import { renderVoiceCard } from "./ui/voice.js";
 import {
 	createGiftLauncher,
@@ -107,6 +109,8 @@ import {
 	const EMOJI_DIRECTORY = "emoji";
 	const EMOJI_IMAGE_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg)$/i;
 	const EMOJI_FALLBACK_NAMES = ["Sleepy.png", "Welcome.png"];
+	const EMOJI_COMPRESS_MAX_DIMENSION = 2048;
+	const EMOJI_COMPRESS_QUALITIES = [0.9, 0.75, 0.6, 0.45, 0.3, 0.2, 0.1];
 	let shareToastTimer = null;
 
 	function parseModVersion(value) {
@@ -990,6 +994,20 @@ import {
 		status.hidden = !text;
 	}
 
+	function setEmojiLocalStatus(text) {
+		if (!state.emojiPanel) return;
+		const status = state.emojiPanel.querySelector(`#${EMOJI_LOCAL_STATUS_ID}`);
+		if (!status) return;
+		status.textContent = text || "";
+		status.hidden = !text;
+	}
+
+	function setEmojiTooLargeStatus() {
+		if (state.emojiPanel && !state.emojiPanel.hidden) {
+			setEmojiLocalStatus(EMOJI_TOO_LARGE_NOTICE);
+		}
+	}
+
 	function renderEmojiGrid() {
 		const panel = state.emojiPanel;
 		if (!panel) return;
@@ -1047,7 +1065,12 @@ import {
 	<span class="fairy-post-emoji-status" id="${EMOJI_STATUS_ID}" hidden></span>
 	<button type="button" data-emoji-close title="关闭">×</button>
 </div>
-<div class="fairy-post-emoji-grid" id="${EMOJI_GRID_ID}"></div>`;
+<div class="fairy-post-emoji-grid" id="${EMOJI_GRID_ID}"></div>
+<div class="fairy-post-emoji-footer">
+	<button type="button" id="${EMOJI_LOCAL_BUTTON_ID}" data-emoji-local title="发送本地图片为表情包">本地文件</button>
+	<span class="fairy-post-emoji-local-status" id="${EMOJI_LOCAL_STATUS_ID}" hidden></span>
+</div>
+<input id="${EMOJI_LOCAL_INPUT_ID}" type="file" accept="${IMAGE_FILE_ACCEPT}" tabindex="-1" hidden>`;
 		panel.addEventListener("click", (event) => {
 			const target = event.target instanceof Element ? event.target : null;
 			if (!target) return;
@@ -1055,10 +1078,20 @@ import {
 				closeEmojiPanel();
 				return;
 			}
+			if (target.closest("[data-emoji-local]")) {
+				panel.querySelector(`#${EMOJI_LOCAL_INPUT_ID}`)?.click();
+				return;
+			}
 			const cell = target.closest("[data-emoji-index]");
 			if (!cell) return;
 			const index = Number(cell.dataset.emojiIndex);
 			if (Number.isInteger(index)) void sendEmoji(index);
+		});
+		const localInput = panel.querySelector(`#${EMOJI_LOCAL_INPUT_ID}`);
+		localInput?.addEventListener("change", () => {
+			const file = localInput.files?.[0] || null;
+			localInput.value = "";
+			if (file) void sendLocalEmojiFile(file);
 		});
 		document.body.appendChild(panel);
 		state.emojiPanel = panel;
@@ -1094,6 +1127,7 @@ import {
 		closeBubbleUi();
 		const panel = ensureEmojiPanel();
 		panel.hidden = false;
+		setEmojiLocalStatus("");
 		if (!state.emojiLoaded) void loadEmojiItems();
 		renderEmojiGrid();
 		positionEmojiPanel();
@@ -1128,6 +1162,31 @@ import {
 		state.emojiSending = false;
 	}
 
+	function normalizeEmojiMime(value) {
+		const mime = String(value || "").split(";")[0].trim().toLowerCase();
+		return mime === "image/jpg" ? "image/jpeg" : mime;
+	}
+
+	function resolveEmojiMime(blob, name) {
+		const declared = normalizeEmojiMime(blob?.type);
+		if (EMOJI_IMAGE_MIMES.includes(declared)) return declared;
+		const guessed = normalizeEmojiMime(guessImageMime(name));
+		return EMOJI_IMAGE_MIMES.includes(guessed) ? guessed : "";
+	}
+
+	function getEmojiImageSize(source) {
+		return {
+			width: Number(source?.width || source?.naturalWidth) || 0,
+			height: Number(source?.height || source?.naturalHeight) || 0,
+		};
+	}
+
+	function isValidEmojiDimensions(width, height) {
+		return Number.isInteger(width) && Number.isInteger(height)
+			&& width > 0 && height > 0
+			&& width * height <= MAX_IMAGE_PIXELS;
+	}
+
 	async function fetchEmojiSource(entry) {
 		const urls = [entry.url, entry.fallbackUrl].filter(Boolean);
 		for (const url of urls) {
@@ -1135,7 +1194,8 @@ import {
 				const response = await fetch(url, { cache: "no-store" });
 				if (!response.ok) continue;
 				const blob = await response.blob();
-				return await decodeImageSource(blob);
+				const decoded = await decodeImageSource(blob);
+				return { ...decoded, blob };
 			} catch {
 				/* try next URL */
 			}
@@ -1143,15 +1203,36 @@ import {
 		throw new Error("表情包图片加载失败");
 	}
 
-	function createEmojiDoodleCanvas(source) {
+	function emojiDataUrlPayload(dataUrl, width, height) {
+		const match = /^data:([^;,]+);base64,(.*)$/s.exec(String(dataUrl || ""));
+		if (!match) return null;
+		const mime = normalizeEmojiMime(match[1]);
+		if (!EMOJI_IMAGE_MIMES.includes(mime)) return null;
+		const base64 = match[2];
+		if (!base64) return null;
+		let bytes;
+		try {
+			bytes = base64ToBytes(base64);
+		} catch {
+			return null;
+		}
+		return { base64, mime, width, height, size: bytes.length };
+	}
+
+	function createEmojiCompressedPayload(source) {
 		const sourceWidth = Number(source?.width || source?.naturalWidth) || 0;
 		const sourceHeight = Number(source?.height || source?.naturalHeight) || 0;
 		if (!sourceWidth || !sourceHeight) return null;
-		const scale = Math.min(1, MAX_BOARD_W / sourceWidth, MAX_BOARD_H / sourceHeight);
-		let width = Math.max(MIN_BOARD_W, Math.min(MAX_BOARD_W, Math.round(sourceWidth * scale)));
-		let height = Math.max(MIN_BOARD_H, Math.min(MAX_BOARD_H, Math.round(sourceHeight * scale)));
 
-		for (let attempt = 0; attempt < 8; attempt++) {
+		const initialScale = Math.min(
+			1,
+			EMOJI_COMPRESS_MAX_DIMENSION / sourceWidth,
+			EMOJI_COMPRESS_MAX_DIMENSION / sourceHeight,
+		);
+		let width = Math.max(1, Math.round(sourceWidth * initialScale));
+		let height = Math.max(1, Math.round(sourceHeight * initialScale));
+
+		for (let round = 0; round < 10; round++) {
 			const canvas = document.createElement("canvas");
 			canvas.width = width;
 			canvas.height = height;
@@ -1159,30 +1240,71 @@ import {
 			if (!ctx) return null;
 			ctx.imageSmoothingEnabled = true;
 			ctx.imageSmoothingQuality = "high";
-			const ratio = Math.min(width / sourceWidth, height / sourceHeight);
-			const drawWidth = sourceWidth * ratio;
-			const drawHeight = sourceHeight * ratio;
-			ctx.drawImage(source, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
-			const dataUrl = canvas.toDataURL("image/png");
-			const prefix = "data:image/png;base64,";
-			const base64 = typeof dataUrl === "string"
-				? (dataUrl.startsWith(prefix) ? dataUrl.slice(prefix.length) : dataUrl.split(",")[1] || "")
-				: "";
-			if (base64 && base64.length <= MAX_B64_CHARS) {
-				return { base64, width, height };
+			ctx.drawImage(source, 0, 0, width, height);
+
+			let webpSupported = true;
+			for (const quality of EMOJI_COMPRESS_QUALITIES) {
+				let candidate = null;
+				try {
+					candidate = emojiDataUrlPayload(canvas.toDataURL("image/webp", quality), width, height);
+				} catch {
+					/* try next quality */
+				}
+				if (!candidate) continue;
+				if (candidate.mime !== "image/webp") {
+					webpSupported = false;
+					if (candidate.size <= EMOJI_MAX_BYTES) return candidate;
+					break;
+				}
+				if (candidate.size <= EMOJI_MAX_BYTES) return candidate;
 			}
-			if (width === MIN_BOARD_W && height === MIN_BOARD_H) break;
-			width = Math.max(MIN_BOARD_W, Math.floor(width * 0.75));
-			height = Math.max(MIN_BOARD_H, Math.floor(height * 0.75));
+
+			if (webpSupported) {
+				try {
+					const candidate = emojiDataUrlPayload(canvas.toDataURL("image/png"), width, height);
+					if (candidate && candidate.size <= EMOJI_MAX_BYTES) return candidate;
+				} catch {
+					/* try smaller dimensions */
+				}
+			}
+
+			if (width === 1 && height === 1) break;
+			width = Math.max(1, Math.floor(width * 0.75));
+			height = Math.max(1, Math.floor(height * 0.75));
 		}
+
 		return null;
+	}
+
+	async function sendEmojiRecord(base64, mime, width, height, size) {
+		if (!base64 || !mime || !EMOJI_IMAGE_MIMES.includes(mime)
+			|| !isValidEmojiDimensions(width, height)
+			|| !Number.isInteger(size) || size < 1 || size > EMOJI_MAX_BYTES
+			|| base64.length > EMOJI_MAX_B64_CHARS) {
+			throw new Error("表情包数据无效");
+		}
+		const record = {
+			id: makeTransferId(),
+			kind: "emoji",
+			chunks: [base64],
+			total: base64.length,
+			count: 1,
+			mime,
+			width,
+			height,
+			size,
+			createdAt: Date.now(),
+			lastResendAt: 0,
+		};
+		rememberOutgoing(record);
+		const nickname = getNickname(Player);
+		await sendSingleTransfer(record, `${nickname}发送了一个表情包`);
 	}
 
 	async function sendEmoji(index) {
 		if (state.sending || state.emojiSending) return;
 		const entry = state.emojiItems[index];
 		if (!entry) return;
-		closeEmojiPanel();
 		if (!window.ChatRoomData || typeof ServerSend !== "function") {
 			localToast("当前不在聊天室");
 			return;
@@ -1194,38 +1316,92 @@ import {
 		let loaded = null;
 		try {
 			loaded = await fetchEmojiSource(entry);
-			const output = createEmojiDoodleCanvas(loaded.source);
-			if (!output) {
-				localToast("表情包太大，无法发送");
-				setEmojiStatus("发送失败");
-				return;
+			const size = getEmojiImageSize(loaded.source);
+			const mime = resolveEmojiMime(loaded.blob, entry.name);
+			let sentRaw = false;
+			if (mime && isValidEmojiDimensions(size.width, size.height)
+				&& loaded.blob.size <= EMOJI_MAX_BYTES) {
+				const buffer = await loaded.blob.arrayBuffer();
+				if (buffer.byteLength <= EMOJI_MAX_BYTES) {
+					const base64 = arrayBufferToBase64(buffer);
+					await sendEmojiRecord(base64, mime, size.width, size.height, buffer.byteLength);
+					sentRaw = true;
+				}
 			}
-			const chunks = splitBase64(output.base64);
-			if (chunks.length > MAX_CHUNKS) {
-				localToast("表情包太大，无法发送");
-				setEmojiStatus("发送失败");
-				return;
+			if (!sentRaw) {
+				const output = createEmojiCompressedPayload(loaded.source);
+				if (!output) {
+					setEmojiTooLargeStatus();
+					setEmojiStatus("发送失败");
+					return;
+				}
+				await sendEmojiRecord(output.base64, output.mime, output.width, output.height, output.size);
 			}
-			const record = {
-				id: makeTransferId(),
-				kind: "doodle",
-				chunks,
-				total: output.base64.length,
-				count: chunks.length,
-				width: output.width,
-				height: output.height,
-				createdAt: Date.now(),
-				lastResendAt: 0,
-			};
-			rememberOutgoing(record);
-			const nickname = getNickname(Player);
-			await sendChunkedTransfer(record, `${nickname}发送了一个表情包`);
 			setEmojiStatus("已发送");
+			closeEmojiPanel();
 			setTimeout(() => {
 				if (state.emojiPanel && !state.emojiPanel.hidden) setEmojiStatus("");
 			}, 1200);
 		} catch (error) {
 			console.error("[FairyPost] emoji send failed", error);
+			localToast("表情包发送失败");
+			setEmojiStatus("发送失败");
+		} finally {
+			loaded?.cleanup?.();
+			state.sending = false;
+			state.emojiSending = false;
+			updateFilePanelState();
+		}
+	}
+
+	async function sendLocalEmojiFile(file) {
+		if (!file) return;
+		setEmojiLocalStatus("");
+		if (state.sending || state.emojiSending) return;
+		if (!window.ChatRoomData || typeof ServerSend !== "function") {
+			localToast("当前不在聊天室");
+			return;
+		}
+		const mime = resolveEmojiMime(file, file.name);
+		if (!mime) {
+			setEmojiLocalStatus("不支持的图片格式");
+			return;
+		}
+
+		state.sending = true;
+		state.emojiSending = true;
+		setEmojiStatus("发送中...");
+		let loaded = null;
+		try {
+			loaded = await decodeImageSource(file);
+			const size = getEmojiImageSize(loaded.source);
+			if (!isValidEmojiDimensions(size.width, size.height)) {
+				setEmojiTooLargeStatus();
+				setEmojiStatus("发送失败");
+				return;
+			}
+			if (file.size > EMOJI_MAX_BYTES) {
+				const output = createEmojiCompressedPayload(loaded.source);
+				if (!output) {
+					setEmojiTooLargeStatus();
+					setEmojiStatus("发送失败");
+					return;
+				}
+				await sendEmojiRecord(output.base64, output.mime, output.width, output.height, output.size);
+			} else {
+				const buffer = await file.arrayBuffer();
+				if (buffer.byteLength < 1 || buffer.byteLength > EMOJI_MAX_BYTES) {
+					setEmojiTooLargeStatus();
+					setEmojiStatus("发送失败");
+					return;
+				}
+				const base64 = arrayBufferToBase64(buffer);
+				await sendEmojiRecord(base64, mime, size.width, size.height, buffer.byteLength);
+			}
+			setEmojiStatus("已发送");
+			closeEmojiPanel();
+		} catch (error) {
+			console.error("[FairyPost] local emoji send failed", error);
 			localToast("表情包发送失败");
 			setEmojiStatus("发送失败");
 		} finally {
@@ -5232,6 +5408,7 @@ import {
 	function transferNoun(kind) {
 		if (kind === "voice") return "语音";
 		if (kind === "file") return "文件";
+		if (kind === "emoji") return "表情包";
 		return "图片";
 	}
 
@@ -5327,7 +5504,8 @@ import {
 		const noun = transferNoun(transfer.kind);
 		const maxTotal = transfer.kind === "file" ? MAX_FILE_B64_CHARS
 			: transfer.kind === "voice" ? MAX_VOICE_B64_CHARS
-				: MAX_B64_CHARS;
+				: transfer.kind === "emoji" ? EMOJI_MAX_B64_CHARS
+					: MAX_B64_CHARS;
 		const joined = transfer.parts.join("");
 		if (joined.length !== transfer.total || joined.length > maxTotal) {
 			failIncomingTransfer(transfer, `${noun}接收失败（数据校验失败）`);
@@ -5350,6 +5528,15 @@ import {
 		} else if (transfer.kind === "voice") {
 			if (bytes.length !== transfer.size || bytes.length > MAX_VOICE_BYTES) {
 				failIncomingTransfer(transfer, "语音接收失败（数据校验失败）");
+				return;
+			}
+		} else if (transfer.kind === "emoji") {
+			if (bytes.length !== transfer.size || bytes.length > EMOJI_MAX_BYTES) {
+				failIncomingTransfer(transfer, "表情包接收失败（数据校验失败）");
+				return;
+			}
+			if (!EMOJI_IMAGE_MIMES.includes(transfer.mime)) {
+				failIncomingTransfer(transfer, "表情包接收失败（格式不支持）");
 				return;
 			}
 		} else {
@@ -5386,6 +5573,8 @@ import {
 				renderFileCard(joined, transfer);
 			} else if (transfer.kind === "voice") {
 				renderVoiceCard(joined, transfer);
+			} else if (transfer.kind === "emoji") {
+				renderEmojiImage(joined, transfer.sender, transfer.mime, transfer.width, transfer.height, transfer.id);
 			} else {
 				renderDoodleImage(joined, transfer.sender, transfer.width, transfer.height, transfer.id);
 			}

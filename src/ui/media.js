@@ -47,18 +47,24 @@ export function clearOldMedia(maxAgeMs) {
 	}
 
 
-export function renderDoodleImage(base64, sender, width, height, transferId = null) {
+export function renderDoodleImage(base64, sender, width, height, transferId = null, options = {}) {
 		const log = document.getElementById("TextAreaChatLog");
 		if (!log) return;
 
-		const imageWidth = isValidBoardSize(width, height) ? width : state.boardW;
-		const imageHeight = isValidBoardSize(width, height) ? height : state.boardH;
+		const isEmoji = options.kind === "emoji";
+		const imageWidth = isEmoji
+			? (Number(width) > 0 ? Number(width) : state.boardW)
+			: (isValidBoardSize(width, height) ? width : state.boardW);
+		const imageHeight = isEmoji
+			? (Number(height) > 0 ? Number(height) : state.boardH)
+			: (isValidBoardSize(width, height) ? height : state.boardH);
+		const mime = isEmoji ? (options.mime || "image/png") : "image/png";
 
 		const card = document.createElement("div");
 		card.className = "ChatMessage ChatMessageAction";
 		card.dataset.time = getChatTime();
 		card.dataset.sender = String(sender.MemberNumber);
-		card.dataset.fairyPost = "image";
+		card.dataset.fairyPost = isEmoji ? "emoji" : "image";
 		card.style.maxWidth = "100%";
 		card.style.padding = "4px 0";
 		card.style.setProperty("--label-color", sender.LabelColor || "#888888");
@@ -66,13 +72,13 @@ export function renderDoodleImage(base64, sender, width, height, transferId = nu
 		const image = new Image();
 		image.width = imageWidth;
 		image.height = imageHeight;
-		image.alt = `${getNickname(sender)}的涂鸦`;
+		image.alt = `${getNickname(sender)}${isEmoji ? "的表情包" : "的涂鸦"}`;
 		image.decoding = "async";
 		image.loading = "eager";
 		image.style.cssText =
 			`display:block;width:100%;max-width:${imageWidth}px;height:auto;` +
 			"background:#fff;border-radius:2px;";
-		image.src = `data:image/png;base64,${base64}`;
+		image.src = `data:${mime};base64,${base64}`;
 
 		const onImageError = () => card.remove();
 		const onImageLoad = () => {
@@ -121,7 +127,7 @@ export function renderDoodleImage(base64, sender, width, height, transferId = nu
 
 				const placeholder = document.createElement("div");
 				placeholder.className = "fairy-post-cleared";
-				placeholder.textContent = "该图片已被清除";
+				placeholder.textContent = isEmoji ? "该表情包已被清除" : "该图片已被清除";
 				card.append(placeholder);
 			},
 		});
@@ -131,6 +137,10 @@ export function renderDoodleImage(base64, sender, width, height, transferId = nu
 			event.stopPropagation();
 			clearMediaEntry(entry);
 		});
+	}
+
+export function renderEmojiImage(base64, sender, mime, width, height, transferId = null) {
+		renderDoodleImage(base64, sender, width, height, transferId, { kind: "emoji", mime });
 	}
 
 
@@ -233,4 +243,3 @@ export function renderFileCard(base64, transfer) {
 			clearMediaEntry(entry);
 		});
 	}
-

@@ -12,6 +12,10 @@ import {
 	MAX_FILE_B64_CHARS,
 	MAX_VOICE_BYTES,
 	MAX_VOICE_B64_CHARS,
+	EMOJI_IMAGE_MIMES,
+	EMOJI_MAX_BYTES,
+	EMOJI_MAX_B64_CHARS,
+	MAX_IMAGE_PIXELS,
 	CHUNK_B64_CHARS,
 	MAX_CHUNKS,
 	SINGLE_B64_LIMIT,
@@ -63,6 +67,12 @@ export function buildChunkPayload(record, index) {
 		payload.M = record.mime;
 		payload.Size = record.size;
 		payload.Dur = record.duration;
+	} else if (record.kind === "emoji") {
+		payload.Kind = "emoji";
+		payload.W = record.width;
+		payload.H = record.height;
+		payload.M = record.mime;
+		payload.Size = record.size;
 	} else {
 		payload.Kind = "doodle";
 		payload.W = record.width;
@@ -93,6 +103,24 @@ export async function sendChunkedTransfer(record, actionText) {
 	}
 }
 
+export function sendSingleTransfer(record, actionText) {
+	if (!record || record.count !== 1 || !Array.isArray(record.chunks) || record.chunks.length !== 1) {
+		throw new Error("Invalid single-packet transfer");
+	}
+
+	ServerSend("ChatRoomChat", {
+		Type: "Action",
+		Content: ACTION_PLACEHOLDER,
+		Dictionary: [{ Tag: ACTION_PLACEHOLDER, Text: actionText }],
+	});
+
+	ServerSend("ChatRoomChat", {
+		Type: "Hidden",
+		Content: CONTENT,
+		Dictionary: [buildChunkPayload(record, 0)],
+	});
+}
+
 export function isTransferId(value) {
 	return typeof value === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(value);
 }
@@ -109,11 +137,17 @@ export function isValidBoardSize(width, height) {
 		&& height >= MIN_BOARD_H && height <= MAX_BOARD_H;
 }
 
+function isValidEmojiSize(width, height) {
+	return Number.isInteger(width) && Number.isInteger(height)
+		&& width > 0 && height > 0
+		&& width * height <= MAX_IMAGE_PIXELS;
+}
+
 export function parseIncomingChunk(entry) {
 	if (!entry) return null;
 
 	const kind = entry.Kind == null ? "doodle" : entry.Kind;
-	if (kind !== "doodle" && kind !== "file" && kind !== "voice") return null;
+	if (kind !== "doodle" && kind !== "file" && kind !== "voice" && kind !== "emoji") return null;
 	if (entry.V !== PROTO || !isTransferId(entry.ID)) return null;
 
 	const index = entry.I;
@@ -121,10 +155,11 @@ export function parseIncomingChunk(entry) {
 	const total = entry.Total;
 	const maxTotal = kind === "doodle" ? MAX_B64_CHARS
 		: kind === "voice" ? MAX_VOICE_B64_CHARS
-			: MAX_FILE_B64_CHARS;
+			: kind === "emoji" ? EMOJI_MAX_B64_CHARS
+				: MAX_FILE_B64_CHARS;
 	const maxChunks = kind === "doodle"
 		? Math.ceil(MAX_B64_CHARS / CHUNK_B64_CHARS)
-		: MAX_CHUNKS;
+		: kind === "emoji" ? 1 : MAX_CHUNKS;
 
 	if (!Number.isInteger(index) || index < 0) return null;
 	if (!Number.isInteger(count) || count < 1 || count > maxChunks) return null;
@@ -156,6 +191,14 @@ export function parseIncomingChunk(entry) {
 		mime = entry.M;
 		size = entry.Size;
 		duration = entry.Dur;
+	} else if (kind === "emoji") {
+		if (typeof entry.M !== "string" || !EMOJI_IMAGE_MIMES.includes(entry.M)) return null;
+		if (!isValidEmojiSize(entry.W, entry.H)) return null;
+		if (!Number.isInteger(entry.Size) || entry.Size < 1 || entry.Size > EMOJI_MAX_BYTES) return null;
+		width = entry.W;
+		height = entry.H;
+		mime = entry.M;
+		size = entry.Size;
 	} else {
 		if (!isValidBoardSize(entry.W, entry.H)) return null;
 		if (entry.M !== "image/png") return null;
