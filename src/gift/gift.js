@@ -4,6 +4,8 @@ import {
 	GIFT_BADGE_ID,
 	GIFT_CONFIRM_ID,
 	GIFT_CONTENT,
+	GIFT_ACK_CONTENT,
+	GIFT_DELIVERY_TIMEOUT_MS,
 	GIFT_LAUNCHER_ID,
 	GIFT_PANEL_ID,
 	GIFT_PICKER_ID,
@@ -53,6 +55,81 @@ function selfMemberNumber() {
 
 function makeGiftId() {
 	return `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const pendingGiftDeliveries = new Map();
+
+function sendGiftChatNotice(text) {
+	try {
+		if (typeof window.ChatRoomSendLocal === "function") {
+			window.ChatRoomSendLocal(String(text));
+		}
+	} catch (error) {
+		console.warn("[FairyPost] gift delivery notice failed", error);
+	}
+}
+
+function trackGiftDelivery(giftId, target) {
+	const member = Number(target?.MemberNumber) || 0;
+	if (!giftId || !member) return;
+	const previous = pendingGiftDeliveries.get(giftId);
+	if (previous) clearTimeout(previous.timer);
+	const targetName = getNickname(target);
+	const timer = window.setTimeout(() => {
+		const pending = pendingGiftDeliveries.get(giftId);
+		if (!pending) return;
+		pendingGiftDeliveries.delete(giftId);
+		sendGiftChatNotice(
+			`${pending.targetName}#${pending.targetMemberNumber} 未收到你的礼物，可能是插件版本不兼容或网络波动`,
+		);
+	}, GIFT_DELIVERY_TIMEOUT_MS);
+	pendingGiftDeliveries.set(giftId, {
+		targetName,
+		targetMemberNumber: member,
+		timer,
+	});
+}
+
+function sendGiftAck(member, giftId) {
+	const target = Number(member) || 0;
+	const id = typeof giftId === "string" ? giftId.trim() : "";
+	if (!target || !id) return;
+	try {
+		window.ServerSend("ChatRoomChat", {
+			Type: "Hidden",
+			Content: GIFT_ACK_CONTENT,
+			Target: target,
+			Dictionary: [{
+				Tag: GIFT_ACK_CONTENT,
+				V: PROTO,
+				MV: MOD_VERSION,
+				ID: id,
+				To: target,
+				K: "delivered",
+			}],
+		});
+	} catch (error) {
+		console.warn("[FairyPost] gift ack failed", error);
+	}
+}
+
+export function handleGiftAckPacket(data, sender) {
+	if (!data || data.Content !== GIFT_ACK_CONTENT) return false;
+	const entry = Array.isArray(data.Dictionary)
+		? data.Dictionary.find((item) => item && item.Tag === GIFT_ACK_CONTENT)
+		: null;
+	if (!entry || entry.V !== PROTO) return true;
+	const member = Number(sender?.MemberNumber) || 0;
+	if (!member || member === selfMemberNumber()) return true;
+	if (entry.To != null && Number(entry.To) !== selfMemberNumber()) return true;
+	const giftId = typeof entry.ID === "string" ? entry.ID.trim() : "";
+	if (!giftId) return true;
+	const pending = pendingGiftDeliveries.get(giftId);
+	if (!pending || pending.targetMemberNumber !== member) return true;
+	clearTimeout(pending.timer);
+	pendingGiftDeliveries.delete(giftId);
+	sendGiftChatNotice(`${pending.targetName}#${pending.targetMemberNumber} 已收到你的礼物`);
+	return true;
 }
 
 function cloneJson(value) {
@@ -1030,6 +1107,7 @@ function sendGift() {
 	const senderName = getNickname(window.Player);
 	const targetName = getNickname(target);
 	const actionText = `${senderName} 向 ${targetName} 赠送了${item.kind === "outfit" ? "一套衣服" : "一件物品"}`;
+	const giftId = makeGiftId();
 	try {
 		window.ServerSend("ChatRoomChat", {
 			Type: "Action",
@@ -1044,12 +1122,13 @@ function sendGift() {
 				Tag: GIFT_CONTENT,
 				V: PROTO,
 				MV: MOD_VERSION,
-				ID: makeGiftId(),
+				ID: giftId,
 				Kind: item.kind,
 				Name: payload.Name,
 				D: data,
 			}],
 		});
+		trackGiftDelivery(giftId, target);
 		state.giftDraft.target = null;
 		state.giftDraft.item = null;
 		state.giftDraft.status = "";
@@ -1073,19 +1152,21 @@ export function handleGiftPacket(data, sender) {
 	const payload = decompressGiftPayload(entry.D);
 	if (!validGiftPayload(payload)) return true;
 	const id = `${member}-${entry.ID || makeGiftId()}`;
-	if (state.receivedGifts.some((gift) => gift.id === id)) return true;
-	state.receivedGifts.push({
-		id,
-		kind: payload.Kind,
-		data: payload.Data,
-		name: payload.Name.trim(),
-		senderName: getNickname(sender),
-		senderNumber: member,
-		receivedAt: Date.now(),
-	});
-	while (state.receivedGifts.length > MAX_RECEIVED_GIFTS) state.receivedGifts.shift();
-	updateGiftBadge();
-	if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) renderReceivedPanel();
+	if (!state.receivedGifts.some((gift) => gift.id === id)) {
+		state.receivedGifts.push({
+			id,
+			kind: payload.Kind,
+			data: payload.Data,
+			name: payload.Name.trim(),
+			senderName: getNickname(sender),
+			senderNumber: member,
+			receivedAt: Date.now(),
+		});
+		while (state.receivedGifts.length > MAX_RECEIVED_GIFTS) state.receivedGifts.shift();
+		updateGiftBadge();
+		if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) renderReceivedPanel();
+	}
+	sendGiftAck(member, entry.ID);
 	return true;
 }
 
@@ -1101,6 +1182,8 @@ export function purgeOldGifts() {
 
 export function cleanupGiftUi() {
 	closeGiftUi();
+	for (const pending of pendingGiftDeliveries.values()) clearTimeout(pending.timer);
+	pendingGiftDeliveries.clear();
 	state.giftDraft.target = null;
 	state.giftDraft.item = null;
 	state.receivedGifts = [];

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.4.0
+// @version      1.4.1
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -22,7 +22,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.4.0";
+  var MOD_VERSION = "1.4.1";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -33,6 +33,8 @@
   var RED_PACKET_RESULT_CONTENT = "FairyPostRedPacketResult";
   var RED_PACKET_REJECT_CONTENT = "FairyPostRedPacketReject";
   var GIFT_CONTENT = "FairyPostGift";
+  var GIFT_ACK_CONTENT = "FairyPostGiftAck";
+  var GIFT_DELIVERY_TIMEOUT_MS = 1e4;
   var ACTION_PLACEHOLDER = "Beep";
   var MAX_RED_PACKET_COUNT = 20;
   var GIFT_RETENTION_MS = 2 * 60 * 1e3;
@@ -869,6 +871,74 @@
   }
   function makeGiftId() {
     return `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+  var pendingGiftDeliveries = /* @__PURE__ */ new Map();
+  function sendGiftChatNotice(text) {
+    try {
+      if (typeof window.ChatRoomSendLocal === "function") {
+        window.ChatRoomSendLocal(String(text));
+      }
+    } catch (error) {
+      console.warn("[FairyPost] gift delivery notice failed", error);
+    }
+  }
+  function trackGiftDelivery(giftId, target) {
+    const member = Number(target?.MemberNumber) || 0;
+    if (!giftId || !member) return;
+    const previous = pendingGiftDeliveries.get(giftId);
+    if (previous) clearTimeout(previous.timer);
+    const targetName = getNickname(target);
+    const timer = window.setTimeout(() => {
+      const pending = pendingGiftDeliveries.get(giftId);
+      if (!pending) return;
+      pendingGiftDeliveries.delete(giftId);
+      sendGiftChatNotice(
+        `${pending.targetName}#${pending.targetMemberNumber} \u672A\u6536\u5230\u4F60\u7684\u793C\u7269\uFF0C\u53EF\u80FD\u662F\u63D2\u4EF6\u7248\u672C\u4E0D\u517C\u5BB9\u6216\u7F51\u7EDC\u6CE2\u52A8`
+      );
+    }, GIFT_DELIVERY_TIMEOUT_MS);
+    pendingGiftDeliveries.set(giftId, {
+      targetName,
+      targetMemberNumber: member,
+      timer
+    });
+  }
+  function sendGiftAck(member, giftId) {
+    const target = Number(member) || 0;
+    const id = typeof giftId === "string" ? giftId.trim() : "";
+    if (!target || !id) return;
+    try {
+      window.ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: GIFT_ACK_CONTENT,
+        Target: target,
+        Dictionary: [{
+          Tag: GIFT_ACK_CONTENT,
+          V: PROTO,
+          MV: MOD_VERSION,
+          ID: id,
+          To: target,
+          K: "delivered"
+        }]
+      });
+    } catch (error) {
+      console.warn("[FairyPost] gift ack failed", error);
+    }
+  }
+  function handleGiftAckPacket(data, sender) {
+    if (!data || data.Content !== GIFT_ACK_CONTENT) return false;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === GIFT_ACK_CONTENT) : null;
+    if (!entry || entry.V !== PROTO) return true;
+    const member = Number(sender?.MemberNumber) || 0;
+    if (!member || member === selfMemberNumber()) return true;
+    if (entry.To != null && Number(entry.To) !== selfMemberNumber()) return true;
+    const giftId = typeof entry.ID === "string" ? entry.ID.trim() : "";
+    if (!giftId) return true;
+    const pending = pendingGiftDeliveries.get(giftId);
+    if (!pending || pending.targetMemberNumber !== member) return true;
+    clearTimeout(pending.timer);
+    pendingGiftDeliveries.delete(giftId);
+    sendGiftChatNotice(`${pending.targetName}#${pending.targetMemberNumber} \u5DF2\u6536\u5230\u4F60\u7684\u793C\u7269`);
+    return true;
   }
   function cloneJson(value) {
     try {
@@ -1748,6 +1818,7 @@
     const senderName = getNickname(window.Player);
     const targetName = getNickname(target);
     const actionText = `${senderName} \u5411 ${targetName} \u8D60\u9001\u4E86${item.kind === "outfit" ? "\u4E00\u5957\u8863\u670D" : "\u4E00\u4EF6\u7269\u54C1"}`;
+    const giftId = makeGiftId();
     try {
       window.ServerSend("ChatRoomChat", {
         Type: "Action",
@@ -1762,12 +1833,13 @@
           Tag: GIFT_CONTENT,
           V: PROTO,
           MV: MOD_VERSION,
-          ID: makeGiftId(),
+          ID: giftId,
           Kind: item.kind,
           Name: payload.Name,
           D: data
         }]
       });
+      trackGiftDelivery(giftId, target);
       state.giftDraft.target = null;
       state.giftDraft.item = null;
       state.giftDraft.status = "";
@@ -1788,19 +1860,21 @@
     const payload = decompressGiftPayload(entry.D);
     if (!validGiftPayload(payload)) return true;
     const id = `${member}-${entry.ID || makeGiftId()}`;
-    if (state.receivedGifts.some((gift) => gift.id === id)) return true;
-    state.receivedGifts.push({
-      id,
-      kind: payload.Kind,
-      data: payload.Data,
-      name: payload.Name.trim(),
-      senderName: getNickname(sender),
-      senderNumber: member,
-      receivedAt: Date.now()
-    });
-    while (state.receivedGifts.length > MAX_RECEIVED_GIFTS) state.receivedGifts.shift();
-    updateGiftBadge();
-    if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) renderReceivedPanel();
+    if (!state.receivedGifts.some((gift) => gift.id === id)) {
+      state.receivedGifts.push({
+        id,
+        kind: payload.Kind,
+        data: payload.Data,
+        name: payload.Name.trim(),
+        senderName: getNickname(sender),
+        senderNumber: member,
+        receivedAt: Date.now()
+      });
+      while (state.receivedGifts.length > MAX_RECEIVED_GIFTS) state.receivedGifts.shift();
+      updateGiftBadge();
+      if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) renderReceivedPanel();
+    }
+    sendGiftAck(member, entry.ID);
     return true;
   }
   function purgeOldGifts() {
@@ -1814,6 +1888,8 @@
   }
   function cleanupGiftUi() {
     closeGiftUi();
+    for (const pending of pendingGiftDeliveries.values()) clearTimeout(pending.timer);
+    pendingGiftDeliveries.clear();
     state.giftDraft.target = null;
     state.giftDraft.item = null;
     state.receivedGifts = [];
@@ -4455,6 +4531,7 @@
     RED_PACKET_RESULT_CONTENT,
     RED_PACKET_REJECT_CONTENT,
     GIFT_CONTENT,
+    GIFT_ACK_CONTENT,
     BUBBLE_CONTENT,
     BUBBLE_SETTINGS_CONTENT
   ]);
@@ -9369,6 +9446,10 @@
     }
     if (data.Content === GIFT_CONTENT) {
       handleGiftPacket(data, sender);
+      return true;
+    }
+    if (data.Content === GIFT_ACK_CONTENT) {
+      handleGiftAckPacket(data, sender);
       return true;
     }
     if (data.Content === BUBBLE_CONTENT) {
