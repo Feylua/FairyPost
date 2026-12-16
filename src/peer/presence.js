@@ -319,11 +319,11 @@ export function installPeerHooks(api) {
 			clearTimeout(initialPresenceTimer);
 			initialPresenceTimer = null;
 		}
-		resetPresence();
 		const result = next(args);
 		Promise.resolve(result)
 			.then(() => {
-				resetPresence();
+				// Existing members' targeted hello may arrive while the room is
+				// loading. Do not clear presence here or those peers will be lost.
 				announcePresence();
 			})
 			.catch(() => {});

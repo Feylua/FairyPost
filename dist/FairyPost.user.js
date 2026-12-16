@@ -4753,10 +4753,8 @@
         clearTimeout(initialPresenceTimer);
         initialPresenceTimer = null;
       }
-      resetPresence();
       const result = next(args);
       Promise.resolve(result).then(() => {
-        resetPresence();
         announcePresence();
       }).catch(() => {
       });
