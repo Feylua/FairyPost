@@ -1572,9 +1572,18 @@
 #fairy-post-gift-picker.is-character {
 	width: calc(11em + 32px);
 	font-size: 12px;
+	--fairy-post-gift-picker-row-height: 43px;
+}
+#fairy-post-gift-picker.is-list {
+	--fairy-post-gift-picker-row-height: 45px;
 }
 #fairy-post-gift-picker.is-character .fairy-post-gift-picker-row {
 	padding: 6px;
+}
+#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row,
+#fairy-post-gift-picker.is-list .fairy-post-gift-picker-row {
+	box-sizing: border-box;
+	height: var(--fairy-post-gift-picker-row-height);
 }
 #fairy-post-gift-picker.is-character .fairy-post-gift-picker-label {
 	overflow: hidden;
@@ -1613,6 +1622,14 @@
 	min-height: 0;
 	overflow-y: auto;
 	padding: 6px;
+}
+#fairy-post-gift-picker.is-character .fairy-post-gift-picker-list {
+	box-sizing: border-box;
+	max-height: calc(var(--fairy-post-gift-picker-row-height) * 5 + 12px);
+}
+#fairy-post-gift-picker.is-list .fairy-post-gift-picker-list {
+	box-sizing: border-box;
+	max-height: calc(var(--fairy-post-gift-picker-row-height) * 5 + 12px);
 }
 .fairy-post-gift-picker-list.is-grid {
 	display: grid;

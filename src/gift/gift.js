@@ -991,6 +991,7 @@ function openPicker(title, items, emptyText, layout = "list", anchor = "send") {
 	state.giftPickerAnchor = anchor === "received" ? "received" : "send";
 	state.giftPickerLayout = layout;
 	picker.classList.toggle("is-character", layout === "character");
+	picker.classList.toggle("is-list", layout === "list");
 	picker.classList.toggle("is-grid", layout === "grid");
 	if (state.giftPanel && !state.giftPanel.hidden) {
 		state.giftPanel.hidden = true;
