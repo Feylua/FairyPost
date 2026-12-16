@@ -1278,7 +1278,7 @@
 	display: none !important;
 }
 #fairy-post-received-gift-panel {
-	width: 216px;
+	width: 300px;
 	padding: 8px;
 	gap: 8px;
 }
@@ -1301,10 +1301,22 @@
 	font-size: 16px;
 	line-height: 1;
 }
-.fairy-post-gift-previews {
+.fairy-post-gift-columns {
 	display: flex;
 	gap: 12px;
 	justify-content: center;
+	align-items: flex-start;
+}
+.fairy-post-gift-column {
+	flex: 1 1 0;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+}
+.fairy-post-gift-column .fairy-post-gift-buttons {
+	flex-wrap: wrap;
 }
 .fairy-post-gift-preview-block {
 	display: flex;
@@ -1406,6 +1418,11 @@
 .fairy-post-gift-send:hover {
 	background: #333;
 }
+.fairy-post-gift-send:disabled,
+.fairy-post-gift-buttons button:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
 .fairy-post-gift-status {
 	min-height: 15px;
 	font-size: 11px;
@@ -1437,6 +1454,22 @@
 }
 .fairy-post-received-gift-preview {
 	flex: 0 0 auto;
+}
+.fairy-post-received-gift-main {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	flex: 0 0 196px;
+	width: 196px;
+	max-width: 196px;
+	min-width: 0;
+	gap: 3px;
+}
+.fairy-post-received-gift-main .fairy-post-received-gift-sender {
+	width: 100%;
+	max-width: 100%;
+	text-align: center;
+	line-height: 1.2;
 }
 .fairy-post-received-gift-preview .fairy-post-gift-preview {
 	width: 112px;

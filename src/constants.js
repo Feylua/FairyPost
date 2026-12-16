@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.4.1";
+export const MOD_VERSION = "1.4.2";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -13,7 +13,16 @@ export const RED_PACKET_RESULT_CONTENT = "FairyPostRedPacketResult";
 export const RED_PACKET_REJECT_CONTENT = "FairyPostRedPacketReject";
 export const GIFT_CONTENT = "FairyPostGift";
 export const GIFT_ACK_CONTENT = "FairyPostGiftAck";
+export const GIFT_BEEP_TYPE = "FairyPostGiftBeep";
+export const GIFT_ACK_BEEP_TYPE = "FairyPostGiftAckBeep";
 export const GIFT_DELIVERY_TIMEOUT_MS = 10_000;
+export const GIFT_BEEP_CHUNK_CHARS = 800;
+export const GIFT_BEEP_MESSAGE_LIMIT = 1_000;
+export const GIFT_BEEP_BURST = 20;
+export const GIFT_BEEP_BURST_PAUSE_MS = 1_100;
+export const GIFT_BEEP_QUERY_TIMEOUT_MS = 5_000;
+export const GIFT_BEEP_RECEIVE_TIMEOUT_MS = 120_000;
+export const MAX_GIFT_BEEP_CHUNKS = 2_000;
 export const ACTION_PLACEHOLDER = "Beep";
 export const MAX_RED_PACKET_COUNT = 20;
 export const GIFT_RETENTION_MS = 2 * 60 * 1000;

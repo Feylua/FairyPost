@@ -2,6 +2,14 @@ import {
 	ACTION_PLACEHOLDER,
 	GIFT_BADGE_FLOATING_ID,
 	GIFT_BADGE_ID,
+	GIFT_ACK_BEEP_TYPE,
+	GIFT_BEEP_CHUNK_CHARS,
+	GIFT_BEEP_BURST,
+	GIFT_BEEP_BURST_PAUSE_MS,
+	GIFT_BEEP_MESSAGE_LIMIT,
+	GIFT_BEEP_QUERY_TIMEOUT_MS,
+	GIFT_BEEP_RECEIVE_TIMEOUT_MS,
+	GIFT_BEEP_TYPE,
 	GIFT_CONFIRM_ID,
 	GIFT_CONTENT,
 	GIFT_ACK_CONTENT,
@@ -11,6 +19,7 @@ import {
 	GIFT_PICKER_ID,
 	GIFT_RETENTION_MS,
 	MAX_GIFT_B64_CHARS,
+	MAX_GIFT_BEEP_CHUNKS,
 	MAX_RECEIVED_GIFTS,
 	MOD_VERSION,
 	PROTO,
@@ -58,6 +67,11 @@ function makeGiftId() {
 }
 
 const pendingGiftDeliveries = new Map();
+const pendingBeepGiftReceives = new Map();
+const onlineFriendWaiters = [];
+let onlineFriendRequestInFlight = false;
+let onlineFriendRequestTimer = null;
+let giftSending = false;
 
 function sendGiftChatNotice(text) {
 	try {
@@ -67,6 +81,18 @@ function sendGiftChatNotice(text) {
 	} catch (error) {
 		console.warn("[FairyPost] gift delivery notice failed", error);
 	}
+}
+
+function completeGiftDelivery(giftId, member) {
+	const id = typeof giftId === "string" ? giftId.trim() : "";
+	const targetMember = Number(member) || 0;
+	if (!id || !targetMember) return false;
+	const pending = pendingGiftDeliveries.get(id);
+	if (!pending || pending.targetMemberNumber !== targetMember) return false;
+	clearTimeout(pending.timer);
+	pendingGiftDeliveries.delete(id);
+	sendGiftChatNotice(`${pending.targetName}#${pending.targetMemberNumber} 已收到你的礼物`);
+	return true;
 }
 
 function trackGiftDelivery(giftId, target) {
@@ -90,10 +116,44 @@ function trackGiftDelivery(giftId, target) {
 	});
 }
 
-function sendGiftAck(member, giftId) {
+function parseGiftBeepMessage(message) {
+	if (typeof message !== "string" || !message) return null;
+	try {
+		const value = JSON.parse(message);
+		return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+function isGiftBeepVersionCompatible(value) {
+	const current = /^(\d+)\.(\d+)\.(\d+)/.exec(String(MOD_VERSION || ""));
+	const version = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value || ""));
+	return Boolean(current && version && current[1] === version[1] && current[2] === version[2]);
+}
+
+function sendGiftAck(member, giftId, transport = "chat") {
 	const target = Number(member) || 0;
 	const id = typeof giftId === "string" ? giftId.trim() : "";
 	if (!target || !id) return;
+	if (transport === "beep") {
+		try {
+			window.ServerSend("AccountBeep", {
+				MemberNumber: target,
+				BeepType: GIFT_ACK_BEEP_TYPE,
+				IsSecret: true,
+				Message: JSON.stringify({
+					V: PROTO,
+					MV: MOD_VERSION,
+					ID: id,
+					K: "delivered",
+				}),
+			});
+		} catch (error) {
+			console.warn("[FairyPost] gift beep ack failed", error);
+		}
+		return;
+	}
 	try {
 		window.ServerSend("ChatRoomChat", {
 			Type: "Hidden",
@@ -124,12 +184,82 @@ export function handleGiftAckPacket(data, sender) {
 	if (entry.To != null && Number(entry.To) !== selfMemberNumber()) return true;
 	const giftId = typeof entry.ID === "string" ? entry.ID.trim() : "";
 	if (!giftId) return true;
-	const pending = pendingGiftDeliveries.get(giftId);
-	if (!pending || pending.targetMemberNumber !== member) return true;
-	clearTimeout(pending.timer);
-	pendingGiftDeliveries.delete(giftId);
-	sendGiftChatNotice(`${pending.targetName}#${pending.targetMemberNumber} 已收到你的礼物`);
+	completeGiftDelivery(giftId, member);
 	return true;
+}
+
+function handleGiftBeepAck(data) {
+	const member = Number(data?.MemberNumber) || 0;
+	if (!member || member === selfMemberNumber()) return;
+	const message = parseGiftBeepMessage(data.Message);
+	if (!message || Number(message.V) !== PROTO || !isGiftBeepVersionCompatible(message.MV)) return;
+	if (message.K != null && message.K !== "delivered") return;
+	const giftId = typeof message.ID === "string" ? message.ID.trim() : "";
+	if (!giftId) return;
+	completeGiftDelivery(giftId, member);
+}
+
+function normalizeOnlineFriends(result) {
+	if (!Array.isArray(result)) return [];
+	const self = selfMemberNumber();
+	const friendNames = window.Player?.FriendNames;
+	const friends = new Map();
+	for (const entry of result) {
+		const member = Number(entry?.MemberNumber) || 0;
+		if (!member || member === self) continue;
+		const fallback = typeof friendNames?.get === "function" ? friendNames.get(member) : "";
+		const name = String(entry?.MemberName || fallback || `#${member}`);
+		friends.set(member, {
+			MemberNumber: member,
+			Nickname: name,
+			Name: name,
+			IsOnline: true,
+		});
+	}
+	return [...friends.values()].sort((a, b) => a.Nickname.localeCompare(b.Nickname));
+}
+
+function finishOnlineFriendRequest(friends, error = null) {
+	if (onlineFriendRequestTimer) {
+		clearTimeout(onlineFriendRequestTimer);
+		onlineFriendRequestTimer = null;
+	}
+	onlineFriendRequestInFlight = false;
+	const waiters = onlineFriendWaiters.splice(0);
+	for (const waiter of waiters) {
+		if (error) waiter.reject(error);
+		else waiter.resolve(friends);
+	}
+}
+
+export function handleGiftAccountQueryResult(data) {
+	if (!data || data.Query !== "OnlineFriends") return false;
+	if (!onlineFriendRequestInFlight) return true;
+	if (!Array.isArray(data.Result)) {
+		finishOnlineFriendRequest([], new Error("Invalid online friend result"));
+		return true;
+	}
+	finishOnlineFriendRequest(normalizeOnlineFriends(data.Result));
+	return true;
+}
+
+function requestOnlineFriends() {
+	return new Promise((resolve, reject) => {
+		onlineFriendWaiters.push({ resolve, reject });
+		if (onlineFriendRequestInFlight) return;
+		onlineFriendRequestInFlight = true;
+		onlineFriendRequestTimer = window.setTimeout(() => {
+			finishOnlineFriendRequest([], new Error("Online friend query timed out"));
+		}, GIFT_BEEP_QUERY_TIMEOUT_MS);
+		try {
+			if (typeof window.ServerSend !== "function") {
+				throw new Error("ServerSend is unavailable");
+			}
+			window.ServerSend("AccountQuery", { Query: "OnlineFriends" });
+		} catch (error) {
+			finishOnlineFriendRequest([], error instanceof Error ? error : new Error(String(error)));
+		}
+	});
 }
 
 function cloneJson(value) {
@@ -200,20 +330,27 @@ function ensureGiftPanel() {
 	<span>赠送礼物</span>
 	<button type="button" data-gift-close title="关闭">×</button>
 </div>
-<div class="fairy-post-gift-previews">
-	<div class="fairy-post-gift-preview-block">
-		<div class="fairy-post-gift-preview-title">赠送对象</div>
-		<div data-gift-target-preview></div>
+<div class="fairy-post-gift-columns">
+	<div class="fairy-post-gift-column">
+		<div class="fairy-post-gift-preview-block">
+			<div class="fairy-post-gift-preview-title">赠送对象</div>
+			<div data-gift-target-preview></div>
+		</div>
+		<div class="fairy-post-gift-buttons">
+			<button type="button" data-gift-action="target">房间角色</button>
+			<button type="button" data-gift-action="online-friend">在线好友</button>
+		</div>
 	</div>
-	<div class="fairy-post-gift-preview-block">
-		<div class="fairy-post-gift-preview-title">赠送物品</div>
-		<div data-gift-item-preview></div>
+	<div class="fairy-post-gift-column">
+		<div class="fairy-post-gift-preview-block">
+			<div class="fairy-post-gift-preview-title">赠送物品</div>
+			<div data-gift-item-preview></div>
+		</div>
+		<div class="fairy-post-gift-buttons">
+			<button type="button" data-gift-action="outfit">衣柜套装</button>
+			<button type="button" data-gift-action="craft">制作物品</button>
+		</div>
 	</div>
-</div>
-<div class="fairy-post-gift-buttons">
-	<button type="button" data-gift-action="target">选择角色</button>
-	<button type="button" data-gift-action="outfit">衣柜套装</button>
-	<button type="button" data-gift-action="craft">制作物品</button>
 </div>
 <div class="fairy-post-gift-status" data-gift-status hidden></div>
 <button type="button" class="fairy-post-gift-send" data-gift-action="send">发送</button>`;
@@ -681,10 +818,12 @@ function onGiftPanelClick(event) {
 		closeGiftPanel();
 		return;
 	}
+	if (giftSending) return;
 	const action = target.closest(GIFT_ACTION_SELECTOR);
 	if (!action) return;
 	const value = action.getAttribute("data-gift-action");
 	if (value === "target") openTargetPicker();
+	else if (value === "online-friend") void openOnlineFriendPicker();
 	else if (value === "outfit") openOutfitPicker("send");
 	else if (value === "craft") openCraftPicker("send");
 	else if (value === "send") sendGift();
@@ -700,6 +839,7 @@ function openTargetPicker() {
 			detail: `#${character.MemberNumber}`,
 			onSelect: () => {
 				state.giftDraft.target = character;
+				state.giftDraft.targetSource = "room";
 				closeGiftPicker();
 				renderGiftPanel();
 				setGiftStatus("");
@@ -707,6 +847,32 @@ function openTargetPicker() {
 		};
 	});
 	openPicker("选择角色", items, "暂无可选择的插件角色", "character", "send");
+}
+
+async function openOnlineFriendPicker() {
+	setGiftStatus("正在获取在线好友...");
+	let friends;
+	try {
+		friends = await requestOnlineFriends();
+	} catch (error) {
+		console.warn("[FairyPost] online friend query failed", error);
+		setGiftStatus("在线好友列表获取失败", true);
+		return;
+	}
+	if (!state.giftPanel || state.giftPanel.hidden) return;
+	setGiftStatus("");
+	const items = friends.map((friend) => ({
+		key: `online-${friend.MemberNumber}`,
+		label: friend.Nickname,
+		detail: `#${friend.MemberNumber}`,
+		onSelect: () => {
+			state.giftDraft.target = friend;
+			state.giftDraft.targetSource = "online";
+			renderGiftPanel();
+			setGiftStatus("");
+		},
+	}));
+	openPicker("在线好友", items, "暂无在线好友", "list", "send");
 }
 
 function openOutfitPicker(mode, gift = null) {
@@ -1003,9 +1169,17 @@ function renderReceivedPanel() {
 		const row = document.createElement("div");
 		row.className = "fairy-post-received-gift-row";
 		row.setAttribute(GIFT_ROW_ATTR, gift.id);
+		const giftMain = document.createElement("div");
+		giftMain.className = "fairy-post-received-gift-main";
+		const sender = document.createElement("div");
+		sender.className = "fairy-post-received-gift-sender";
+		const senderText = `来自 ${gift.senderName}#${gift.senderNumber} 的礼物`;
+		sender.textContent = senderText;
+		sender.title = senderText;
 		const preview = document.createElement("div");
 		preview.className = "fairy-post-received-gift-preview";
 		renderItemPreview(preview, gift);
+		giftMain.append(sender, preview);
 		const actions = document.createElement("div");
 		actions.className = "fairy-post-received-gift-actions";
 		const accept = document.createElement("button");
@@ -1017,7 +1191,7 @@ function renderReceivedPanel() {
 		reject.setAttribute(GIFT_REJECT_SELECTOR.slice(1, -1), "");
 		reject.textContent = "拒绝";
 		actions.append(accept, reject);
-		row.append(preview, actions);
+		row.append(giftMain, actions);
 		list.appendChild(row);
 	}
 }
@@ -1075,7 +1249,45 @@ function validGiftPayload(payload) {
 	);
 }
 
-function sendGift() {
+async function sendGiftBeep(target, giftId, data, senderName) {
+	const member = Number(target?.MemberNumber) || 0;
+	if (!member || !giftId || typeof data !== "string" || !data) {
+		throw new Error("Invalid gift beep payload");
+	}
+	const count = Math.ceil(data.length / GIFT_BEEP_CHUNK_CHARS);
+	if (count < 1 || count > MAX_GIFT_BEEP_CHUNKS) {
+		throw new Error("Gift data is too large for beep transport");
+	}
+	for (let index = 0; index < count; index++) {
+		const chunk = data.slice(index * GIFT_BEEP_CHUNK_CHARS, (index + 1) * GIFT_BEEP_CHUNK_CHARS);
+		const message = JSON.stringify({
+			V: PROTO,
+			MV: MOD_VERSION,
+			ID: giftId,
+			I: index,
+			N: count,
+			L: data.length,
+			S: senderName,
+			D: chunk,
+		});
+		if (message.length > GIFT_BEEP_MESSAGE_LIMIT) {
+			throw new Error("Gift beep chunk exceeds the message limit");
+		}
+		window.ServerSend("AccountBeep", {
+			MemberNumber: member,
+			BeepType: GIFT_BEEP_TYPE,
+			IsSecret: true,
+			Message: message,
+		});
+		const sent = index + 1;
+		if (sent < count && sent % GIFT_BEEP_BURST === 0) {
+			await new Promise((resolve) => window.setTimeout(resolve, GIFT_BEEP_BURST_PAUSE_MS));
+		}
+	}
+}
+
+async function sendGift() {
+	if (giftSending) return;
 	const target = state.giftDraft.target;
 	const item = state.giftDraft.item;
 	if (!target) {
@@ -1086,7 +1298,8 @@ function sendGift() {
 		setGiftStatus("请先选择赠送物品", true);
 		return;
 	}
-	if (typeof window.ServerSend !== "function" || !window.ChatRoomData) {
+	const targetSource = state.giftDraft.targetSource === "online" ? "online" : "room";
+	if (typeof window.ServerSend !== "function" || (targetSource === "room" && !window.ChatRoomData)) {
 		setGiftStatus("当前不在房间中", true);
 		return;
 	}
@@ -1104,33 +1317,42 @@ function sendGift() {
 		setGiftStatus("礼物数据过大，无法发送", true);
 		return;
 	}
-	const senderName = getNickname(window.Player);
-	const targetName = getNickname(target);
-	const actionText = `${senderName} 向 ${targetName} 赠送了${item.kind === "outfit" ? "一套衣服" : "一件物品"}`;
 	const giftId = makeGiftId();
+	giftSending = true;
+	const sendButton = state.giftPanel?.querySelector('[data-gift-action="send"]');
+	if (sendButton) sendButton.disabled = true;
+	setGiftStatus(targetSource === "online" ? "正在通过 beep 发送..." : "正在发送...");
 	try {
-		window.ServerSend("ChatRoomChat", {
-			Type: "Action",
-			Content: ACTION_PLACEHOLDER,
-			Dictionary: [{ Tag: ACTION_PLACEHOLDER, Text: actionText }],
-		});
-		window.ServerSend("ChatRoomChat", {
-			Type: "Hidden",
-			Content: GIFT_CONTENT,
-			Target: target.MemberNumber,
-			Dictionary: [{
-				Tag: GIFT_CONTENT,
-				V: PROTO,
-				MV: MOD_VERSION,
-				ID: giftId,
-				Kind: item.kind,
-				Name: payload.Name,
-				D: data,
-			}],
-		});
+		if (targetSource === "online") {
+			await sendGiftBeep(target, giftId, data, getNickname(window.Player));
+		} else {
+			const senderName = getNickname(window.Player);
+			const targetName = getNickname(target);
+			const actionText = `${senderName} 向 ${targetName} 赠送了${item.kind === "outfit" ? "一套衣服" : "一件物品"}`;
+			window.ServerSend("ChatRoomChat", {
+				Type: "Action",
+				Content: ACTION_PLACEHOLDER,
+				Dictionary: [{ Tag: ACTION_PLACEHOLDER, Text: actionText }],
+			});
+			window.ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: GIFT_CONTENT,
+				Target: target.MemberNumber,
+				Dictionary: [{
+					Tag: GIFT_CONTENT,
+					V: PROTO,
+					MV: MOD_VERSION,
+					ID: giftId,
+					Kind: item.kind,
+					Name: payload.Name,
+					D: data,
+				}],
+			});
+		}
 		trackGiftDelivery(giftId, target);
 		state.giftDraft.target = null;
 		state.giftDraft.item = null;
+		state.giftDraft.targetSource = null;
 		state.giftDraft.status = "";
 		renderGiftPanel();
 		setGiftStatus("");
@@ -1138,20 +1360,18 @@ function sendGift() {
 	} catch (error) {
 		console.warn("[FairyPost] gift send failed", error);
 		setGiftStatus("发送失败", true);
+	} finally {
+		giftSending = false;
+		if (sendButton) sendButton.disabled = false;
 	}
 }
 
-export function handleGiftPacket(data, sender) {
-	if (!data || data.Content !== GIFT_CONTENT) return false;
-	const entry = Array.isArray(data.Dictionary)
-		? data.Dictionary.find((item) => item && item.Tag === GIFT_CONTENT)
-		: null;
-	if (!entry || entry.V !== PROTO) return true;
+function receiveGiftData(giftId, data, sender, transport) {
 	const member = Number(sender?.MemberNumber) || 0;
 	if (!member || member === selfMemberNumber()) return true;
-	const payload = decompressGiftPayload(entry.D);
+	const payload = decompressGiftPayload(data);
 	if (!validGiftPayload(payload)) return true;
-	const id = `${member}-${entry.ID || makeGiftId()}`;
+	const id = `${member}-${giftId || makeGiftId()}`;
 	if (!state.receivedGifts.some((gift) => gift.id === id)) {
 		state.receivedGifts.push({
 			id,
@@ -1166,7 +1386,81 @@ export function handleGiftPacket(data, sender) {
 		updateGiftBadge();
 		if (state.receivedGiftPanel && !state.receivedGiftPanel.hidden) renderReceivedPanel();
 	}
-	sendGiftAck(member, entry.ID);
+	sendGiftAck(member, giftId, transport);
+	return true;
+}
+
+export function handleGiftPacket(data, sender) {
+	if (!data || data.Content !== GIFT_CONTENT) return false;
+	const entry = Array.isArray(data.Dictionary)
+		? data.Dictionary.find((item) => item && item.Tag === GIFT_CONTENT)
+		: null;
+	if (!entry || entry.V !== PROTO) return true;
+	const member = Number(sender?.MemberNumber) || 0;
+	if (!member || member === selfMemberNumber()) return true;
+	return receiveGiftData(entry.ID, entry.D, sender, "chat");
+}
+
+export function handleGiftBeepPacket(data) {
+	if (!data || typeof data !== "object") return false;
+	if (data.BeepType === GIFT_ACK_BEEP_TYPE) {
+		handleGiftBeepAck(data);
+		return true;
+	}
+	if (data.BeepType !== GIFT_BEEP_TYPE) return false;
+	const senderMember = Number(data.MemberNumber) || 0;
+	if (!senderMember || senderMember === selfMemberNumber()) return true;
+	const message = parseGiftBeepMessage(data.Message);
+	if (!message || Number(message.V) !== PROTO || !isGiftBeepVersionCompatible(message.MV)) return true;
+	const giftId = typeof message.ID === "string" ? message.ID.trim() : "";
+	const index = Number(message.I);
+	const count = Number(message.N);
+	const length = Number(message.L);
+	const chunk = typeof message.D === "string" ? message.D : "";
+	if (!giftId || !Number.isInteger(index) || !Number.isInteger(count) || !Number.isInteger(length)) {
+		return true;
+	}
+	if (count < 1 || count > MAX_GIFT_BEEP_CHUNKS || index < 0 || index >= count) return true;
+	if (length < 1 || length > MAX_GIFT_B64_CHARS) return true;
+	if (count !== Math.ceil(length / GIFT_BEEP_CHUNK_CHARS)) return true;
+	if (!chunk || chunk.length > GIFT_BEEP_CHUNK_CHARS) return true;
+	const key = `${senderMember}:${giftId}`;
+	let receive = pendingBeepGiftReceives.get(key);
+	if (!receive) {
+		receive = {
+			senderMember,
+			senderName: String(
+				(typeof message.S === "string" && message.S.trim())
+					? message.S.trim()
+					: (data.MemberName || window.Player?.FriendNames?.get?.(senderMember) || `#${senderMember}`),
+			),
+			giftId,
+			count,
+			length,
+			chunks: new Array(count),
+			received: 0,
+			timer: null,
+		};
+		receive.timer = window.setTimeout(() => {
+			if (pendingBeepGiftReceives.get(key) === receive) pendingBeepGiftReceives.delete(key);
+		}, GIFT_BEEP_RECEIVE_TIMEOUT_MS);
+		pendingBeepGiftReceives.set(key, receive);
+	}
+	if (receive.count !== count || receive.length !== length) return true;
+	if (receive.chunks[index] !== undefined) return true;
+	receive.chunks[index] = chunk;
+	receive.received++;
+	if (receive.received < receive.count) return true;
+	clearTimeout(receive.timer);
+	pendingBeepGiftReceives.delete(key);
+	const compressed = receive.chunks.join("");
+	if (compressed.length !== receive.length) return true;
+	const sender = {
+		MemberNumber: receive.senderMember,
+		Nickname: receive.senderName,
+		Name: receive.senderName,
+	};
+	receiveGiftData(receive.giftId, compressed, sender, "beep");
 	return true;
 }
 
@@ -1180,13 +1474,18 @@ export function purgeOldGifts() {
 	}
 }
 
-export function cleanupGiftUi() {
+export function cleanupGiftUi({ preserveReceived = false } = {}) {
 	closeGiftUi();
 	for (const pending of pendingGiftDeliveries.values()) clearTimeout(pending.timer);
 	pendingGiftDeliveries.clear();
 	state.giftDraft.target = null;
 	state.giftDraft.item = null;
-	state.receivedGifts = [];
+	state.giftDraft.targetSource = null;
+	if (!preserveReceived) {
+		for (const receive of pendingBeepGiftReceives.values()) clearTimeout(receive.timer);
+		pendingBeepGiftReceives.clear();
+		state.receivedGifts = [];
+	}
 	state.giftPanel?.remove();
 	state.receivedGiftPanel?.remove();
 	state.giftPicker?.remove();

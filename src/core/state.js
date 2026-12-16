@@ -49,6 +49,7 @@ export const state = {
 		target: null,
 		item: null,
 		status: "",
+		targetSource: null,
 	},
 	receivedGifts: [],
 	giftPickerMode: null,

@@ -48,6 +48,8 @@ import {
 	createGiftLauncher,
 	handleGiftPacket,
 	handleGiftAckPacket,
+	handleGiftAccountQueryResult,
+	handleGiftBeepPacket,
 	purgeOldGifts,
 	updateGiftBadge,
 	toggleGiftPanel,
@@ -6183,7 +6185,7 @@ import {
 			cleanupRedPacketPanel();
 			cleanupRedPackets();
 			closeCacheModal();
-			cleanupGiftUi();
+			cleanupGiftUi({ preserveReceived: true });
 			cleanupEmojiPanel();
 			cleanupBubbleUi();
 			removeLauncher();
@@ -6192,6 +6194,24 @@ import {
 
 		installPeerHooks(api);
 		installBubbleHooks(api);
+		hook("ServerAccountQueryResult", 10, (args, next) => {
+			const result = next(args);
+			try {
+				handleGiftAccountQueryResult(args[0]);
+			} catch {
+				/* ignore */
+			}
+			return result;
+		});
+		hook("ServerAccountBeep", 10, (args, next) => {
+			const result = next(args);
+			try {
+				handleGiftBeepPacket(args[0]);
+			} catch {
+				/* ignore */
+			}
+			return result;
+		});
 	}
 
 	function registerMessageHandler() {
