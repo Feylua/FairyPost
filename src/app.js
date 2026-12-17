@@ -22,7 +22,8 @@ import {
 	RED_PACKET_COUNT_ID, RED_PACKET_SEND_ID, RED_PACKET_STATUS_ID,
 	MAX_RED_PACKET_COUNT,
 	PANEL_ID, FILE_PANEL_ID, FILE_INPUT_ID, FILE_NAME_ID, FILE_META_ID,
-	FILE_STATUS_ID, FILE_SEND_ID, FILE_CLEAR_ID, FILE_SELECT_ID, STYLE_ID,
+	FILE_STATUS_ID, FILE_SIZE_METER_ID, FILE_SIZE_FILL_ID, FILE_SIZE_TEXT_ID,
+	FILE_SEND_ID, FILE_CLEAR_ID, FILE_SELECT_ID, STYLE_ID,
 	BOARD_ID, CANVAS_ID, STAGE_ID, RESIZE_HANDLE_ID, TEXT_OVERLAY_ID,
 	TEXT_CONTENT_ID, TEXT_DRAG_ID, TEXT_ROTATE_ID, TOOLBAR_ID, PLACEMENT_BAR_ID,
 	IMAGE_INPUT_ID, SIZE_METER_ID, SIZE_TRACK_ID, SIZE_FILL_ID, SIZE_TEXT_ID,
@@ -1072,6 +1073,7 @@ import {
 <div class="fairy-post-emoji-grid" id="${EMOJI_GRID_ID}"></div>
 <div class="fairy-post-emoji-footer">
 	<button type="button" id="${EMOJI_LOCAL_BUTTON_ID}" data-emoji-local title="发送本地图片为表情包">本地文件</button>
+	<span class="fairy-post-emoji-hint">大于120KB的图片会自动压缩</span>
 	<span class="fairy-post-emoji-local-status" id="${EMOJI_LOCAL_STATUS_ID}" hidden></span>
 </div>
 <input id="${EMOJI_LOCAL_INPUT_ID}" type="file" accept="${IMAGE_FILE_ACCEPT}" tabindex="-1" hidden>`;
@@ -1690,6 +1692,10 @@ import {
 </div>
 <div class="fairy-post-file-actions">
 	<button type="button" id="${FILE_SELECT_ID}" data-file-action="select">选择本地文件</button>
+	<div id="${FILE_SIZE_METER_ID}" class="fairy-post-file-size-meter" title="当前选中文件大小" role="progressbar" aria-valuemin="0" aria-valuemax="${MAX_FILE_BYTES}" aria-valuenow="0">
+		<div class="fairy-post-file-size-track"><div id="${FILE_SIZE_FILL_ID}" class="fairy-post-file-size-fill"></div></div>
+		<div id="${FILE_SIZE_TEXT_ID}" class="fairy-post-file-size-text">0.0KB/${(MAX_FILE_BYTES / 1024).toFixed(1)}KB</div>
+	</div>
 	<button type="button" id="${FILE_SEND_ID}" data-file-action="send" disabled>发送</button>
 	<button type="button" id="${FILE_CLEAR_ID}" data-file-action="clear">清除</button>
 </div>
@@ -1734,6 +1740,9 @@ import {
 		const send = state.filePanel.querySelector(`#${FILE_SEND_ID}`);
 		const clear = state.filePanel.querySelector(`#${FILE_CLEAR_ID}`);
 		const select = state.filePanel.querySelector(`#${FILE_SELECT_ID}`);
+		const sizeMeter = state.filePanel.querySelector(`#${FILE_SIZE_METER_ID}`);
+		const sizeFill = state.filePanel.querySelector(`#${FILE_SIZE_FILL_ID}`);
+		const sizeText = state.filePanel.querySelector(`#${FILE_SIZE_TEXT_ID}`);
 
 		const selection = state.fileSelection;
 		const busy = state.sending || state.fileLoading;
@@ -1743,6 +1752,26 @@ import {
 			meta.textContent = selection
 				? `扩展名 ${selection.extension} · ${formatFileSize(selection.size)}`
 				: "文件名 · 扩展名 · 大小";
+		}
+		const fileSize = selection ? Math.max(0, Number(selection.size) || 0) : 0;
+		const ratio = MAX_FILE_BYTES > 0 ? fileSize / MAX_FILE_BYTES : 0;
+		const width = Math.max(0, Math.min(1, ratio)) * 100;
+		let color = "#43a047";
+		if (ratio >= 2 / 3) {
+			color = "#e53935";
+		} else if (ratio >= 1 / 3) {
+			color = "#fdd835";
+		}
+		if (sizeFill) {
+			sizeFill.style.width = `${width.toFixed(1)}%`;
+			sizeFill.style.background = color;
+		}
+		if (sizeText) {
+			sizeText.textContent = `${formatKb(fileSize)}/${formatKb(MAX_FILE_BYTES)}`;
+		}
+		if (sizeMeter) {
+			sizeMeter.setAttribute("aria-valuenow", String(fileSize));
+			sizeMeter.setAttribute("aria-valuetext", sizeText?.textContent || "");
 		}
 		if (send) {
 			send.disabled = !selection || busy;

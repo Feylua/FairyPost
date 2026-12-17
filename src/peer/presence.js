@@ -366,11 +366,18 @@ export function installPeerHooks(api) {
 	});
 
 	hook("ChatRoomUnload", 10, (args, next) => {
-		if (initialPresenceTimer) {
-			clearTimeout(initialPresenceTimer);
-			initialPresenceTimer = null;
+		if (!isInRoom()) {
+			if (initialPresenceTimer) {
+				clearTimeout(initialPresenceTimer);
+				initialPresenceTimer = null;
+			}
+			resetPresence();
+		} else {
+			// In-room screens such as Crafting or Wardrobe unload ChatRoom without
+			// leaving the room. Keep peer state so the icons survive the return trip.
+			state.iconRects.length = 0;
+			hidePeerTooltip();
 		}
-		resetPresence();
 		return next(args);
 	});
 

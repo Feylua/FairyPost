@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.4.3";
+export const MOD_VERSION = "1.4.4";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -138,6 +138,9 @@ export const FILE_INPUT_ID = "fairy-post-file-input";
 export const FILE_NAME_ID = "fairy-post-file-name";
 export const FILE_META_ID = "fairy-post-file-meta";
 export const FILE_STATUS_ID = "fairy-post-file-status";
+export const FILE_SIZE_METER_ID = "fairy-post-file-size-meter";
+export const FILE_SIZE_FILL_ID = "fairy-post-file-size-fill";
+export const FILE_SIZE_TEXT_ID = "fairy-post-file-size-text";
 export const FILE_SEND_ID = "fairy-post-file-send";
 export const FILE_CLEAR_ID = "fairy-post-file-clear";
 export const FILE_SELECT_ID = "fairy-post-file-select";

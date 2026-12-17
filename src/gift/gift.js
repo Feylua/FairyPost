@@ -66,6 +66,52 @@ function makeGiftId() {
 	return `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function positiveCapacity(value) {
+	const number = Number(value);
+	if (!Number.isFinite(number) || number <= 0) return 0;
+	return Math.floor(number);
+}
+
+function getWardrobeCapacity() {
+	const sizes = [];
+	try {
+		if (typeof WardrobeSize !== "undefined") sizes.push(positiveCapacity(WardrobeSize));
+	} catch {
+		/* ignore */
+	}
+	try {
+		if (typeof window.WardrobeSize !== "undefined") {
+			sizes.push(positiveCapacity(window.WardrobeSize));
+		}
+	} catch {
+		/* ignore */
+	}
+	if (Array.isArray(window.Player?.Wardrobe)) {
+		sizes.push(positiveCapacity(window.Player.Wardrobe.length));
+	}
+	return Math.max(24, ...sizes);
+}
+
+function getCraftingCapacity() {
+	const sizes = [];
+	try {
+		if (typeof CraftingSlotMax !== "undefined") sizes.push(positiveCapacity(CraftingSlotMax));
+	} catch {
+		/* ignore */
+	}
+	try {
+		if (typeof window.CraftingSlotMax !== "undefined") {
+			sizes.push(positiveCapacity(window.CraftingSlotMax));
+		}
+	} catch {
+		/* ignore */
+	}
+	if (Array.isArray(window.Player?.Crafting)) {
+		sizes.push(positiveCapacity(window.Player.Crafting.length));
+	}
+	return Math.max(200, ...sizes);
+}
+
 const pendingGiftDeliveries = new Map();
 const pendingBeepGiftReceives = new Map();
 const onlineFriendWaiters = [];
@@ -882,7 +928,8 @@ function openOutfitPicker(mode, gift = null) {
 			? window.Player.WardrobeCharacterNames
 			: [];
 		const items = [];
-		for (let slot = 0; slot < wardrobe.length; slot++) {
+		const capacity = getWardrobeCapacity();
+		for (let slot = 0; slot < capacity; slot++) {
 			const outfit = wardrobe[slot];
 			if (!outfit) continue;
 			const name = names[slot] || `套装 ${slot + 1}`;
@@ -911,7 +958,7 @@ function openOutfitPicker(mode, gift = null) {
 	const names = Array.isArray(window.Player?.WardrobeCharacterNames)
 		? window.Player.WardrobeCharacterNames
 		: [];
-	const size = Math.max(24, wardrobe.length);
+	const size = getWardrobeCapacity();
 	const items = [];
 	for (let slot = 0; slot < size; slot++) {
 		const occupied = Boolean(wardrobe[slot]);
@@ -939,7 +986,8 @@ function openCraftPicker(mode, gift = null) {
 	const crafting = Array.isArray(window.Player?.Crafting) ? window.Player.Crafting : [];
 	if (mode === "send") {
 		const items = [];
-		for (let slot = 0; slot < crafting.length; slot++) {
+		const capacity = getCraftingCapacity();
+		for (let slot = 0; slot < capacity; slot++) {
 			const craft = crafting[slot];
 			if (!craft) continue;
 			const name = craft.Name || craft.Item || `制作物品 ${slot + 1}`;
@@ -965,7 +1013,8 @@ function openCraftPicker(mode, gift = null) {
 		return;
 	}
 	const items = [];
-	for (let slot = 0; slot < 200; slot++) {
+	const size = getCraftingCapacity();
+	for (let slot = 0; slot < size; slot++) {
 		const craft = crafting[slot];
 		const name = craft ? (craft.Name || craft.Item || `制作物品 ${slot + 1}`) : "";
 		const displayName = craft ? `${slot + 1}.${name}` : `${slot + 1}.空位置`;
