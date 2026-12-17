@@ -34,13 +34,15 @@ const BUBBLE_ICON_PATH = "icon/bubble.png";
 
 const BOARD_SIZE = 256;
 const BUBBLE_IMAGE_SIZE = BOARD_SIZE;
+const BASE_CHARACTER_CANVAS_WIDTH = 500;
+const BASE_CHARACTER_CENTER_X = BASE_CHARACTER_CANVAS_WIDTH / 2;
+// v1.6.0+: posX is an offset from the character canvas center; Y is a canvas Y position.
 const DEFAULT_HEAD_SETTINGS = {
-	posX: 250,
+	posX: 0,
 	posY: -100,
 	scaleX: 1,
 	scaleY: 1,
 };
-const HEAD_BUBBLE_X_OFFSET = 250;
 const MIN_HEAD_SCALE = 0.01;
 const MAX_HEAD_SCALE = 10;
 const HISTORY_LIMIT = 3;
@@ -504,6 +506,11 @@ function getCharacterCanvasUpperOverflow() {
 	return 700;
 }
 
+function getCharacterCanvasWidth(C) {
+	const width = Number(C?.Canvas?.width);
+	return Number.isFinite(width) && width > 0 ? width : BASE_CHARACTER_CANVAS_WIDTH;
+}
+
 function getBubbleLayerData(C) {
 	const member = Number(C?.MemberNumber) || 0;
 	if (!member || !bubble.backgroundImage) return null;
@@ -524,7 +531,7 @@ function getBubbleLayerData(C) {
 	return {
 		background,
 		content,
-		posX: headPosX + HEAD_BUBBLE_X_OFFSET,
+		posX: headPosX,
 		posY: headPosY,
 		width: BUBBLE_IMAGE_SIZE * headScaleX,
 		height: BUBBLE_IMAGE_SIZE * headScaleY,
@@ -538,7 +545,6 @@ function drawBubbleOnCharacterCanvas(C) {
 		bubble.layerStatus.set(C, false);
 		return false;
 	}
-	const x = data.posX;
 	const y = getCharacterCanvasUpperOverflow() + data.posY;
 	let drawn = false;
 
@@ -546,6 +552,8 @@ function drawBubbleOnCharacterCanvas(C) {
 		for (const canvas of [C.Canvas, C.CanvasBlink]) {
 			const ctx = canvas?.getContext("2d");
 			if (!ctx) continue;
+			const canvasWidth = Number(canvas.width) || getCharacterCanvasWidth(C);
+			const x = canvasWidth / 2 + data.posX;
 			ctx.save();
 			ctx.globalCompositeOperation = "source-over";
 			ctx.drawImage(data.background, x, y, data.width, data.height);
@@ -581,7 +589,7 @@ function onBubbleCharacterDraw(args, next) {
 					const bubbleTop = getCharacterCanvasUpperOverflow() + data.posY;
 					const extra = Math.max(0, yStart - Math.max(0, bubbleTop));
 					const heightRatio = Number(C.HeightRatio) || 1;
-					const zoom = Number(options.Width) / (500 * heightRatio);
+					const zoom = Number(options.Width) / (getCharacterCanvasWidth(C) * heightRatio);
 					if (extra > 0.01 && zoom > 0 && Number.isFinite(Number(options.Height))) {
 						const shift = extra * heightRatio * zoom;
 						args[3] = Number(args[3]) - shift;
@@ -635,7 +643,8 @@ function drawBubbleOverhead(C, x, y, zoom) {
 	const headPosY = parseBubbleSetting(settings.posY, DEFAULT_HEAD_SETTINGS.posY);
 	const headScaleX = parseBubbleSetting(settings.scaleX, DEFAULT_HEAD_SETTINGS.scaleX, MIN_HEAD_SCALE, MAX_HEAD_SCALE);
 	const headScaleY = parseBubbleSetting(settings.scaleY, DEFAULT_HEAD_SETTINGS.scaleY, MIN_HEAD_SCALE, MAX_HEAD_SCALE);
-	const left = x + (xOffset + headPosX * heightRatio) * zoom;
+	// The overhead path uses screen coordinates; its character center stays in the 500-width basis.
+	const left = x + (xOffset + (BASE_CHARACTER_CENTER_X + headPosX) * heightRatio) * zoom;
 	const top = y + (yOffset + headPosY * heightRatio) * zoom;
 	const width = BUBBLE_IMAGE_SIZE * headScaleX * heightRatio * zoom;
 	const height = BUBBLE_IMAGE_SIZE * headScaleY * heightRatio * zoom;
@@ -1116,9 +1125,9 @@ function ensureBubblePanel() {
 	<div class="fairy-post-bubble-actions">
 		<div class="fairy-post-bubble-settings">
 			<div class="fairy-post-bubble-setting-title">位置</div>
-			<label class="fairy-post-bubble-setting-row" title="角色画布中的像素位置">
+			<label class="fairy-post-bubble-setting-row" title="相对角色画布中心的像素偏移">
 				<span>X</span>
-				<input type="number" data-bubble-setting="posX" step="1" inputmode="decimal" value="${bubble.headDraft.posX}" aria-label="气泡位置 X">
+				<input type="number" data-bubble-setting="posX" step="1" inputmode="decimal" value="${bubble.headDraft.posX}" aria-label="气泡中心偏移 X">
 				<span class="fairy-post-bubble-setting-unit">px</span>
 			</label>
 			<label class="fairy-post-bubble-setting-row" title="角色画布中的像素位置">

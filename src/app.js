@@ -26,6 +26,7 @@ import {
 	SCRATCH_CARD_REJECT_CONTENT, SCRATCH_CARD_PANEL_ID, SCRATCH_CARD_ROWS_ID,
 	SCRATCH_CARD_MODE_ID, SCRATCH_CARD_SEND_ID, SCRATCH_CARD_STATUS_ID,
 	MAX_SCRATCH_CARD_ROWS, MAX_SCRATCH_CARD_TEXT_LENGTH, MAX_SCRATCH_CARD_COUNT,
+	MESSAGE_LIKE_CONTENT, MESSAGE_RETRACT_CONTENT,
 	PANEL_ID, FILE_PANEL_ID, FILE_INPUT_ID, FILE_NAME_ID, FILE_META_ID,
 	FILE_STATUS_ID, FILE_SIZE_METER_ID, FILE_SIZE_FILL_ID, FILE_SIZE_TEXT_ID,
 	FILE_SEND_ID, FILE_CLEAR_ID, FILE_SELECT_ID, STYLE_ID,
@@ -95,6 +96,7 @@ import {
 	cleanupPeerPresence,
 	markPeer,
 } from "./peer/presence.js";
+import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 
 	/* ================================================================== *
 	 * 0. 常量
@@ -112,6 +114,8 @@ import {
 		SCRATCH_CARD_REQUEST_CONTENT,
 		SCRATCH_CARD_RESULT_CONTENT,
 		SCRATCH_CARD_REJECT_CONTENT,
+		MESSAGE_LIKE_CONTENT,
+		MESSAGE_RETRACT_CONTENT,
 		GIFT_CONTENT,
 		GIFT_ACK_CONTENT,
 		BUBBLE_CONTENT,
@@ -6077,6 +6081,78 @@ import {
 		}
 	}
 
+	function loadDoodleImage(src) {
+		return new Promise((resolve) => {
+			const image = new Image();
+			image.onload = () => resolve(image);
+			image.onerror = () => resolve(null);
+			image.src = src;
+		});
+	}
+
+	async function continueDrawingFromCard(card) {
+		if (!card) return;
+		const sourceImage = card.querySelector("img");
+		const source = sourceImage?.src || "";
+		if (!source) {
+			localToast("该涂鸦已被清除");
+			return;
+		}
+		if (state.sending) return;
+
+		if (state.panel) closePanel();
+		openPanel();
+		if (!state.panel || !state.canvas || !state.ctx) return;
+
+		applyBoardSize(MAX_BOARD_W, MAX_BOARD_H);
+		resetCanvas();
+
+		const loadId = ++state.imageLoadId;
+		state.imageLoading = true;
+		state.canvas.style.pointerEvents = "none";
+
+		try {
+			let image = sourceImage;
+			if (!image.complete || !image.naturalWidth) {
+				image = await loadDoodleImage(source);
+			}
+			if (!image) {
+				localToast("无法读取该涂鸦");
+				return;
+			}
+			if (loadId !== state.imageLoadId || !state.panel || state.panel.hidden) return;
+
+			const width = Number(image.naturalWidth || image.width || 0);
+			const height = Number(image.naturalHeight || image.height || 0);
+			if (!width || !height) {
+				localToast("涂鸦内容无效");
+				return;
+			}
+
+			const scale = Math.min(1, MAX_BOARD_W / width, MAX_BOARD_H / height);
+			const drawWidth = width * scale;
+			const drawHeight = height * scale;
+			const x = (MAX_BOARD_W - drawWidth) / 2;
+			const y = (MAX_BOARD_H - drawHeight) / 2;
+
+			state.ctx.setTransform(1, 0, 0, 1, 0, 0);
+			state.ctx.globalAlpha = 1;
+			state.ctx.globalCompositeOperation = "source-over";
+			state.ctx.drawImage(image, x, y, drawWidth, drawHeight);
+			clearStatus();
+			setDirty(true);
+			scheduleSizeMeterUpdate();
+		} catch (error) {
+			console.warn("[FairyPost] continue drawing failed", error);
+			localToast("无法读取该涂鸦");
+		} finally {
+			if (loadId === state.imageLoadId) {
+				state.imageLoading = false;
+				if (state.canvas) state.canvas.style.pointerEvents = "";
+			}
+		}
+	}
+
 	async function sendFile() {
 		const selection = state.fileSelection;
 		if (!selection || state.sending || state.fileLoading) return;
@@ -6559,6 +6635,349 @@ import {
 		}
 	}
 
+	function findChatMessageElement(messageId) {
+		if (!messageId) return null;
+		const chatLog = document.getElementById("TextAreaChatLog");
+		if (!chatLog) return null;
+		for (const node of chatLog.querySelectorAll("[msgid]")) {
+			if (node.getAttribute("msgid") !== messageId) continue;
+			const messageElement = node.closest(".ChatMessage");
+			if (messageElement) return messageElement;
+		}
+		return null;
+	}
+
+	function makeDoodleTargetId(authorMemberNumber, transferId) {
+		const author = Number(authorMemberNumber) || 0;
+		if (!author || !isTransferId(transferId)) return "";
+		return `doodle:${author}:${transferId}`;
+	}
+
+	function parseDoodleTargetId(targetId) {
+		const prefix = "doodle:";
+		if (typeof targetId !== "string" || !targetId.startsWith(prefix)) return null;
+		const rest = targetId.slice(prefix.length);
+		const separator = rest.indexOf(":");
+		if (separator <= 0) return null;
+		const author = Number(rest.slice(0, separator)) || 0;
+		const transferId = rest.slice(separator + 1);
+		if (!author || !isTransferId(transferId)) return null;
+		return { author, transferId };
+	}
+
+	function getDoodleTarget(messageElement) {
+		if (!messageElement || messageElement.dataset?.fairyPost !== "image") return null;
+		const author = Number(messageElement.dataset.sender) || 0;
+		const transferId = messageElement.dataset.fairyPostTransferId || "";
+		const targetId = makeDoodleTargetId(author, transferId);
+		if (!targetId) return null;
+		return { kind: "doodle", id: targetId, author, transferId };
+	}
+
+	function findDoodleElement(targetId) {
+		const parsed = parseDoodleTargetId(targetId);
+		if (!parsed) return null;
+		const chatLog = document.getElementById("TextAreaChatLog");
+		if (!chatLog) return null;
+		for (const card of chatLog.querySelectorAll('.ChatMessage[data-fairy-post="image"]')) {
+			if (Number(card.dataset.sender) !== parsed.author) continue;
+			if (card.dataset.fairyPostTransferId === parsed.transferId) return card;
+		}
+		return null;
+	}
+
+	function findTargetElement(targetId, kind) {
+		if (kind === "doodle") return findDoodleElement(targetId);
+		return findChatMessageElement(targetId);
+	}
+
+	function getTargetKindFromEntry(entry) {
+		if (!entry || entry.Kind == null || entry.Kind === "message") return "message";
+		if (entry.Kind === "doodle") return "doodle";
+		return null;
+	}
+
+	function messageLikeMembers(messageId) {
+		let members = state.messageLikes.get(messageId);
+		if (!members) {
+			members = new Map();
+			state.messageLikes.set(messageId, members);
+		}
+		return members;
+	}
+
+	function isMessageWithdrawn(messageId, messageElement = null) {
+		return state.withdrawnMessages.has(messageId)
+			|| Boolean(messageElement?.classList?.contains("fairy-post-message-withdrawn-hidden"));
+	}
+
+	function isMessageLikedBySelf(messageId) {
+		const self = Number(window.Player?.MemberNumber) || 0;
+		return Boolean(self && state.messageLikes.get(messageId)?.has(self));
+	}
+
+	function addMessageLike(messageId, memberNumber, nickname) {
+		const member = Number(memberNumber) || 0;
+		if (!member) return false;
+		const members = messageLikeMembers(messageId);
+		if (members.has(member)) return false;
+		members.set(member, nickname || `#${member}`);
+		return true;
+	}
+
+	function findMessageLikeBox(messageElement, messageId) {
+		const parent = messageElement?.parentElement;
+		if (!parent) return null;
+		for (const child of parent.children) {
+			if (child.classList?.contains("fairy-post-message-likes")
+				&& child.dataset.fairyPostLikeFor === messageId) {
+				return child;
+			}
+		}
+		return null;
+	}
+
+	function renderMessageLikes(messageId, messageElement) {
+		if (!messageElement) return;
+		const names = [...messageLikeMembers(messageId).values()];
+		let box = findMessageLikeBox(messageElement, messageId);
+		if (!names.length) {
+			box?.remove();
+			return;
+		}
+		if (!box) {
+			box = document.createElement("div");
+			box.className = "fairy-post-message-likes";
+			box.dataset.fairyPostLikeFor = messageId;
+			const withdrawn = state.withdrawnMessages.get(messageId);
+			const anchor = withdrawn?.messageElement === messageElement
+				&& withdrawn.placeholder?.isConnected
+				? withdrawn.placeholder
+				: messageElement;
+			anchor.insertAdjacentElement("afterend", box);
+		}
+		box.classList.toggle("fairy-post-message-likes-hidden", isMessageWithdrawn(messageId, messageElement));
+		box.textContent = names.length > 5
+			? `${names.slice(0, 5).join("，")}等${names.length}人赞了这条消息。`
+			: `${names.join("，")}赞了这条消息。`;
+	}
+
+	function sendMessageLikePacket(messageId, kind = "message") {
+		if (!window.ChatRoomData || typeof ServerSend !== "function") return false;
+		try {
+			const packet = {
+				Tag: MESSAGE_LIKE_CONTENT,
+				V: PROTO,
+				MV: MOD_VERSION,
+				ID: messageId,
+			};
+			if (kind === "doodle") packet.Kind = "doodle";
+			ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: MESSAGE_LIKE_CONTENT,
+				Dictionary: [packet],
+			});
+			return true;
+		} catch (error) {
+			console.warn("[FairyPost] message like send failed", error);
+			return false;
+		}
+	}
+
+	function likeMessage(messageElement, messageId, kind = "message") {
+		if (!messageElement || !messageId || isMessageWithdrawn(messageId, messageElement)) return;
+		const self = Number(window.Player?.MemberNumber) || 0;
+		if (!self || isMessageLikedBySelf(messageId)) return;
+		if (!sendMessageLikePacket(messageId, kind)) return;
+		addMessageLike(messageId, self, getNickname(window.Player));
+		renderMessageLikes(messageId, messageElement);
+	}
+
+	function applyMessageWithdrawn(messageElement, messageId, nickname) {
+		if (!messageElement || !messageId || isMessageWithdrawn(messageId, messageElement)) return;
+		findMessageLikeBox(messageElement, messageId)?.classList.add("fairy-post-message-likes-hidden");
+		messageElement.classList.add("fairy-post-message-withdrawn-hidden");
+		const placeholder = document.createElement("div");
+		placeholder.className = "ChatMessage fairy-post-message-withdrawn-placeholder";
+		placeholder.dataset.fairyPostWithdrawnId = messageId;
+		const text = document.createElement("span");
+		text.className = "fairy-post-message-withdrawn-text";
+		text.textContent = `${nickname}撤回了一条消息`;
+		placeholder.appendChild(text);
+		messageElement.insertAdjacentElement("afterend", placeholder);
+		state.withdrawnMessages.set(messageId, { messageElement, placeholder });
+	}
+
+	function restoreWithdrawnMessage(placeholder) {
+		if (!placeholder) return;
+		const messageId = placeholder.getAttribute("data-fairy-post-withdrawn-id") || "";
+		const entry = state.withdrawnMessages.get(messageId);
+		if (!entry || entry.placeholder !== placeholder) return;
+		entry.messageElement?.classList.remove("fairy-post-message-withdrawn-hidden");
+		findMessageLikeBox(entry.messageElement, messageId)?.classList.remove("fairy-post-message-likes-hidden");
+		placeholder.remove();
+		state.withdrawnMessages.delete(messageId);
+	}
+
+	function sendMessageRetractPacket(messageId, kind = "message") {
+		if (!window.ChatRoomData || typeof ServerSend !== "function") return false;
+		try {
+			const packet = {
+				Tag: MESSAGE_RETRACT_CONTENT,
+				V: PROTO,
+				MV: MOD_VERSION,
+				ID: messageId,
+			};
+			if (kind === "doodle") packet.Kind = "doodle";
+			ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: MESSAGE_RETRACT_CONTENT,
+				Dictionary: [packet],
+			});
+			return true;
+		} catch (error) {
+			console.warn("[FairyPost] message retract send failed", error);
+			return false;
+		}
+	}
+
+	function retractMessage(messageElement, messageId, kind = "message") {
+		if (!messageElement || !messageId || isMessageWithdrawn(messageId, messageElement)) return;
+		const self = Number(window.Player?.MemberNumber) || 0;
+		const sender = Number(messageElement.getAttribute("data-sender")) || 0;
+		if (!self || sender !== self) return;
+		if (!sendMessageRetractPacket(messageId, kind)) return;
+		applyMessageWithdrawn(messageElement, messageId, getNickname(window.Player));
+	}
+
+	function handleMessageLikePacket(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member) return;
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === MESSAGE_LIKE_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO) return;
+		const messageId = String(entry.ID || "");
+		if (!messageId) return;
+		const kind = getTargetKindFromEntry(entry);
+		if (!kind) return;
+		const messageElement = findTargetElement(messageId, kind);
+		if (!messageElement) return;
+		addMessageLike(messageId, member, getNickname(sender));
+		renderMessageLikes(messageId, messageElement);
+	}
+
+	function handleMessageRetractPacket(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member) return;
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === MESSAGE_RETRACT_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO) return;
+		const messageId = String(entry.ID || "");
+		if (!messageId) return;
+		const kind = getTargetKindFromEntry(entry);
+		if (!kind) return;
+		const messageElement = findTargetElement(messageId, kind);
+		if (!messageElement || isMessageWithdrawn(messageId, messageElement)) return;
+		const originalSender = Number(messageElement.getAttribute("data-sender")) || 0;
+		if (!originalSender || originalSender !== member) return;
+		applyMessageWithdrawn(messageElement, messageId, getNickname(sender));
+	}
+
+	function createMessageLikeMenuItem(messageElement, targetId, kind) {
+		return {
+			type: "button",
+			label: () => (isMessageLikedBySelf(targetId) ? "已点赞" : "点赞"),
+			icon: FOLDER_MENU_ICON || FOLDER_ICON,
+			disabled: () => isMessageLikedBySelf(targetId),
+			callback: () => likeMessage(messageElement, targetId, kind),
+		};
+	}
+
+	function createMessageRetractMenuItem(messageElement, targetId, kind) {
+		return {
+			type: "button",
+			label: "撤回",
+			icon: FOLDER_MENU_ICON || FOLDER_ICON,
+			callback: () => retractMessage(messageElement, targetId, kind),
+		};
+	}
+
+	function buildChatMessageContextMenuItems({ messageElement, msgId }) {
+		if (!messageElement) return [];
+		if (messageElement.classList?.contains("fairy-post-message-withdrawn-placeholder")) {
+			const withdrawnId = messageElement.getAttribute("data-fairy-post-withdrawn-id") || "";
+			if (!withdrawnId || !state.withdrawnMessages.has(withdrawnId)) return [];
+			return [{
+				type: "button",
+				label: "仅本地恢复",
+				icon: FOLDER_MENU_ICON || FOLDER_ICON,
+				callback: () => restoreWithdrawnMessage(messageElement),
+			}];
+		}
+
+		const self = Number(window.Player?.MemberNumber) || 0;
+		const sender = Number(messageElement.getAttribute("data-sender")) || 0;
+		const doodle = getDoodleTarget(messageElement);
+		if (doodle) {
+			if (isMessageWithdrawn(doodle.id, messageElement)) return [];
+			const items = [createMessageLikeMenuItem(messageElement, doodle.id, doodle.kind)];
+			if (self && sender === self) {
+				items.push(createMessageRetractMenuItem(messageElement, doodle.id, doodle.kind));
+			}
+			items.push({
+				type: "button",
+				label: "继续画",
+				icon: FOLDER_MENU_ICON || FOLDER_ICON,
+				disabled: () => !messageElement.querySelector("img"),
+				callback: () => {
+					void continueDrawingFromCard(messageElement);
+				},
+			});
+			return items;
+		}
+
+		if (!msgId || isMessageWithdrawn(msgId, messageElement)) return [];
+		const items = [createMessageLikeMenuItem(messageElement, msgId, "message")];
+		if (self && sender === self) {
+			items.push(createMessageRetractMenuItem(messageElement, msgId, "message"));
+		}
+		return items;
+	}
+
+	function installMessageContextMenu() {
+		if (!window.ContextualMenu || state.contextualMenuApi) return;
+		try {
+			const menuApi = window.ContextualMenu.registerPlugin("fairy-post", "FairyPost");
+			if (!menuApi) return;
+			menuApi.registerItems("chatMessage", buildChatMessageContextMenuItems);
+			state.contextualMenuApi = menuApi;
+		} catch (error) {
+			console.warn("[FairyPost] contextual menu registration failed", error);
+		}
+	}
+
+	function cleanupMessageActions() {
+		for (const entry of state.withdrawnMessages.values()) {
+			entry.placeholder?.remove();
+			entry.messageElement?.classList.remove("fairy-post-message-withdrawn-hidden");
+		}
+		state.messageLikes.clear();
+		state.withdrawnMessages.clear();
+		for (const box of document.querySelectorAll(".fairy-post-message-likes")) {
+			box.remove();
+		}
+		for (const placeholder of document.querySelectorAll(".fairy-post-message-withdrawn-placeholder")) {
+			placeholder.remove();
+		}
+		for (const hidden of document.querySelectorAll(".fairy-post-message-withdrawn-hidden")) {
+			hidden.classList.remove("fairy-post-message-withdrawn-hidden");
+		}
+	}
+
 	function onHiddenMessage(data, sender) {
 		if (!state.active) return false;
 		if (!data || data.Type !== "Hidden") return false;
@@ -6600,6 +7019,14 @@ import {
 		}
 		if (data.Content === SCRATCH_CARD_REJECT_CONTENT) {
 			handleScratchCardReject(data, sender);
+			return true;
+		}
+		if (data.Content === MESSAGE_LIKE_CONTENT) {
+			handleMessageLikePacket(data, sender);
+			return true;
+		}
+		if (data.Content === MESSAGE_RETRACT_CONTENT) {
+			handleMessageRetractPacket(data, sender);
 			return true;
 		}
 		if (data.Content === GIFT_CONTENT) {
@@ -6874,6 +7301,9 @@ import {
 		state.mod = null;
 
 		cleanupPeerPresence();
+		state.contextualMenuApi?.unload();
+		state.contextualMenuApi = null;
+		cleanupMessageActions();
 		closePanel();
 		closeFilePanel();
 		cleanupVoicePanel();
@@ -6986,6 +7416,7 @@ import {
 			closeScratchCardPanel();
 			cleanupScratchCardPanel();
 			cleanupScratchCards();
+			cleanupMessageActions();
 			closeCacheModal();
 			cleanupGiftUi({ preserveReceived: true });
 			cleanupEmojiPanel();
@@ -7046,6 +7477,7 @@ import {
 		} catch (error) {
 			console.error("[FairyPost] message handler registration failed", error);
 		}
+		installMessageContextMenu();
 
 		state.docPointerHandler = onDocumentPointerDown;
 		state.keyHandler = onDocumentKeyDown;

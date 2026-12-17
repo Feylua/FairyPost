@@ -10,6 +10,15 @@ import {
 } from "../core/utils.js";
 import { isValidBoardSize } from "../protocol.js";
 
+function legacyDoodleTransferId(base64) {
+	let hash = 2166136261;
+	for (let index = 0; index < base64.length; index += 1) {
+		hash ^= base64.charCodeAt(index);
+		hash = Math.imul(hash, 16777619);
+	}
+	return `legacy-${(hash >>> 0).toString(36)}`;
+}
+
 export function registerMediaEntry(entry) {
 		entry.createdAt = Date.now();
 		entry.cleared = false;
@@ -65,6 +74,7 @@ export function renderDoodleImage(base64, sender, width, height, transferId = nu
 		card.dataset.time = getChatTime();
 		card.dataset.sender = String(sender.MemberNumber);
 		card.dataset.fairyPost = isEmoji ? "emoji" : "image";
+		if (!isEmoji) card.dataset.fairyPostTransferId = transferId || legacyDoodleTransferId(base64);
 		card.style.maxWidth = "100%";
 		card.style.padding = "4px 0";
 		card.style.setProperty("--label-color", sender.LabelColor || "#888888");

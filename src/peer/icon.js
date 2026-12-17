@@ -1,4 +1,4 @@
-function makeFolderIcon(incompatible) {
+function makeFolderIcon(incompatible, scale = 1) {
 	try {
 		const canvas = document.createElement("canvas");
 		canvas.width = 64;
@@ -7,6 +7,11 @@ function makeFolderIcon(incompatible) {
 		if (!ctx) return "";
 
 		ctx.clearRect(0, 0, 64, 64);
+		if (scale !== 1) {
+			ctx.translate(32, 32);
+			ctx.scale(scale, scale);
+			ctx.translate(-32, -32);
+		}
 		ctx.lineJoin = "round";
 		ctx.lineCap = "round";
 
@@ -52,3 +57,4 @@ function makeFolderIcon(incompatible) {
 
 export const FOLDER_ICON = typeof document !== "undefined" ? makeFolderIcon(false) : "";
 export const FOLDER_ICON_INCOMPATIBLE = typeof document !== "undefined" ? makeFolderIcon(true) : "";
+export const FOLDER_MENU_ICON = typeof document !== "undefined" ? makeFolderIcon(false, 0.72) : "";

@@ -2882,3 +2882,28 @@
 	font: 16px/22px Arial, Helvetica, sans-serif;
 	user-select: none;
 }
+.fairy-post-message-likes {
+	display: block;
+	width: fit-content;
+	max-width: calc(100% - 40px);
+	margin: 2px 20px 4px;
+	padding: 3px 8px;
+	border: 1px solid #000;
+	border-radius: 6px;
+	background: #000;
+	color: #e6e6e6;
+	font: 10px/1.35 Arial, Helvetica, sans-serif;
+	white-space: normal;
+	word-break: break-word;
+	box-sizing: border-box;
+}
+.fairy-post-message-withdrawn-text {
+	color: #aaa;
+	font-style: italic;
+}
+.fairy-post-message-withdrawn-hidden {
+	display: none !important;
+}
+.fairy-post-message-likes-hidden {
+	display: none !important;
+}
