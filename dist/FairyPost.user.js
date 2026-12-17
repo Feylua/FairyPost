@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.4.4
+// @version      1.5.0
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -24,7 +24,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.4.4";
+  var MOD_VERSION = "1.5.0";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -34,6 +34,10 @@
   var RED_PACKET_CLAIM_CONTENT = "FairyPostRedPacketClaim";
   var RED_PACKET_RESULT_CONTENT = "FairyPostRedPacketResult";
   var RED_PACKET_REJECT_CONTENT = "FairyPostRedPacketReject";
+  var SCRATCH_CARD_CONTENT = "FairyPostScratchCard";
+  var SCRATCH_CARD_REQUEST_CONTENT = "FairyPostScratchCardRequest";
+  var SCRATCH_CARD_RESULT_CONTENT = "FairyPostScratchCardResult";
+  var SCRATCH_CARD_REJECT_CONTENT = "FairyPostScratchCardReject";
   var GIFT_CONTENT = "FairyPostGift";
   var GIFT_ACK_CONTENT = "FairyPostGiftAck";
   var GIFT_BEEP_TYPE = "FairyPostGiftBeep";
@@ -48,6 +52,9 @@
   var MAX_GIFT_BEEP_CHUNKS = 2e3;
   var ACTION_PLACEHOLDER = "Beep";
   var MAX_RED_PACKET_COUNT = 20;
+  var MAX_SCRATCH_CARD_ROWS = 8;
+  var MAX_SCRATCH_CARD_TEXT_LENGTH = 20;
+  var MAX_SCRATCH_CARD_COUNT = 99;
   var GIFT_RETENTION_MS = 2 * 60 * 1e3;
   var MAX_GIFT_B64_CHARS = 900 * 1024;
   var MAX_RECEIVED_GIFTS = 50;
@@ -113,6 +120,7 @@
   var FILE_LAUNCHER_ID = "fairy-post-file-launcher";
   var VOICE_LAUNCHER_ID = "fairy-post-voice-launcher";
   var RED_PACKET_LAUNCHER_ID = "fairy-post-redpacket-launcher";
+  var SCRATCH_CARD_LAUNCHER_ID = "fairy-post-scratchcard-launcher";
   var UI_SWITCH_LAUNCHER_ID = "fairy-post-ui-switch-launcher";
   var GIFT_LAUNCHER_ID = "fairy-post-gift-launcher";
   var RECEIVED_GIFT_LAUNCHER_ID = "fairy-post-received-gift-launcher";
@@ -123,6 +131,11 @@
   var RED_PACKET_COUNT_ID = "fairy-post-redpacket-count";
   var RED_PACKET_SEND_ID = "fairy-post-redpacket-send";
   var RED_PACKET_STATUS_ID = "fairy-post-redpacket-status";
+  var SCRATCH_CARD_PANEL_ID = "fairy-post-scratchcard-panel";
+  var SCRATCH_CARD_ROWS_ID = "fairy-post-scratchcard-rows";
+  var SCRATCH_CARD_MODE_ID = "fairy-post-scratchcard-mode";
+  var SCRATCH_CARD_SEND_ID = "fairy-post-scratchcard-send";
+  var SCRATCH_CARD_STATUS_ID = "fairy-post-scratchcard-status";
   var CACHE_MODAL_ID = "fairy-post-cache-modal";
   var EMOJI_PANEL_ID = "fairy-post-emoji-panel";
   var EMOJI_LOCAL_BUTTON_ID = "fairy-post-emoji-local";
@@ -210,6 +223,7 @@
     fileLauncher: null,
     voiceLauncher: null,
     redPacketLauncher: null,
+    scratchCardLauncher: null,
     cacheLauncher: null,
     giftLauncher: null,
     receivedGiftLauncher: null,
@@ -233,8 +247,11 @@
     giftConfirmContext: null,
     cacheModal: null,
     redPacketPanel: null,
+    scratchCardPanel: null,
     outgoingRedPackets: /* @__PURE__ */ new Map(),
     incomingRedPackets: /* @__PURE__ */ new Map(),
+    outgoingScratchCards: /* @__PURE__ */ new Map(),
+    incomingScratchCards: /* @__PURE__ */ new Map(),
     mediaCards: /* @__PURE__ */ new Set(),
     panel: null,
     filePanel: null,
@@ -592,7 +609,7 @@
   }
 
   // src/ui/styles.css
-  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-emoji-launcher,\n#fairy-post-bubble-launcher,\n#fairy-post-share-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-redpacket-launcher,\n#fairy-post-gift-launcher,\n#fairy-post-received-gift-launcher,\n#fairy-post-ui-switch-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-emoji-launcher:hover,\n#fairy-post-bubble-launcher:hover,\n#fairy-post-share-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-redpacket-launcher:hover,\n#fairy-post-gift-launcher:hover,\n#fairy-post-received-gift-launcher:hover,\n#fairy-post-ui-switch-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-redpacket-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-emoji-launcher svg,\n#fairy-post-bubble-launcher svg,\n#fairy-post-share-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-redpacket-launcher svg,\n#fairy-post-gift-launcher svg,\n#fairy-post-received-gift-launcher svg,\n#fairy-post-ui-switch-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-size-meter {\n	flex: 0 1 112px;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	margin-left: auto;\n	box-sizing: border-box;\n}\n.fairy-post-file-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n.fairy-post-file-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n.fairy-post-file-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-redpacket-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 360px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #8a3434;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-redpacket-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #ffd9d9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #6b3a3a;\n	border-radius: 4px;\n	background: #3a2a2a;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 7px;\n	font-size: 12px;\n	color: #ddd;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field label {\n	flex: 0 0 68px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid #5a4242;\n	border-radius: 4px;\n	background: #222229;\n	color: #fff;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-available {\n	margin-top: 8px;\n	font-size: 11px;\n	color: #b9b9b9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send {\n	margin-left: auto;\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {\n	background: #c94646;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status[hidden] {\n	display: none !important;\n}\n.fairy-post-redpacket-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-redpacket-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: linear-gradient(145deg, #b93434, #7f1f1f);\n	color: #ffd9a0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 17px;\n	font-weight: bold;\n	box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.35);\n}\n.fairy-post-redpacket-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-redpacket-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #ffd9a0;\n}\n.fairy-post-redpacket-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-redpacket-claim {\n	flex: 0 0 auto;\n	height: 28px;\n	padding: 0 11px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n.fairy-post-redpacket-claim:hover:not(:disabled) {\n	background: #c94646;\n}\n.fairy-post-redpacket-claim:disabled {\n	opacity: 0.6;\n	cursor: default;\n}\n.fairy-post-redpacket-note {\n	margin-top: 4px;\n	font-size: 0.82em;\n	color: #ffb3b3;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-peer-tooltip-warning {\n	margin-top: 2px;\n	color: #ff6b6b;\n	font-weight: bold;\n}\n#fairy-post-share-toast {\n	position: fixed;\n	z-index: 300000;\n	padding: 5px 9px;\n	border-radius: 4px;\n	background: rgba(0, 0, 0, 0.82);\n	color: #fff;\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	pointer-events: none;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-share-toast[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n\n/* New v1.2.3 toolbar */\n#fairy-post-v2-toolbar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 38px;\n	padding: 2px 4px;\n	box-sizing: border-box;\n	background: #fff;\n	border: none;\n	color: #111;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	overflow-x: auto;\n	overflow-y: hidden;\n	pointer-events: auto;\n	z-index: 5;\n}\n#fairy-post-v2-toolbar[hidden] {\n	display: none !important;\n}\n#fairy-post-v2-toolbar button {\n	display: inline-flex;\n	align-items: center;\n	justify-content: center;\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	border: none;\n	border-radius: 0;\n	background: transparent;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n}\n#fairy-post-v2-toolbar button:hover {\n	background: #eee;\n}\n#fairy-post-v2-toolbar button.is-active {\n	background: #e5e5e5;\n	color: #111;\n}\n#fairy-post-v2-toolbar button svg {\n	width: 30px;\n	height: 30px;\n	stroke: currentColor;\n	stroke-width: 1.7;\n	stroke-linecap: round;\n	stroke-linejoin: round;\n	pointer-events: none;\n}\n\n/* Gift UI */\n#fairy-post-v2-toolbar button {\n	position: relative;\n}\n.fairy-post-gift-badge {\n	position: absolute;\n	top: 0;\n	right: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	min-width: 15px;\n	height: 15px;\n	padding: 0 3px;\n	box-sizing: border-box;\n	border-radius: 8px;\n	background: #d32f2f;\n	color: #fff;\n	font: bold 9px/1 Arial, Helvetica, sans-serif;\n	pointer-events: none;\n	z-index: 2;\n}\n.fairy-post-gift-badge[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-panel,\n#fairy-post-received-gift-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	transform: none;\n	width: 560px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 10px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	gap: 10px;\n	background: #fff;\n	border: 1px solid #111;\n	border-radius: 0;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	overflow-x: hidden;\n	overflow-y: auto;\n}\n#fairy-post-gift-panel[hidden],\n#fairy-post-received-gift-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-received-gift-panel {\n	width: 300px;\n	padding: 8px;\n	gap: 8px;\n}\n.fairy-post-gift-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 14px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-columns {\n	display: flex;\n	gap: 12px;\n	justify-content: center;\n	align-items: flex-start;\n}\n.fairy-post-gift-column {\n	flex: 1 1 0;\n	min-width: 0;\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	gap: 6px;\n}\n.fairy-post-gift-column .fairy-post-gift-buttons {\n	flex-wrap: wrap;\n}\n.fairy-post-gift-preview-block {\n	display: flex;\n	flex-direction: column;\n	gap: 5px;\n	align-items: center;\n}\n.fairy-post-gift-preview-title {\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-preview {\n	width: 170px;\n	height: 122px;\n	padding: 6px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	justify-content: center;\n	gap: 4px;\n	background: #fff;\n	border: 1px solid #111;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon {\n	width: 76px;\n	height: 76px;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: #fff;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-preview-icon img {\n	width: 76px;\n	height: 76px;\n	object-fit: contain;\n}\n.fairy-post-gift-preview-icon canvas {\n	position: static;\n	top: auto;\n	bottom: auto;\n	left: auto;\n	right: auto;\n	margin: 0;\n}\n.fairy-post-gift-preview-icon.is-empty {\n	font-size: 11px;\n	color: #888;\n	background: transparent;\n	border: 0;\n	text-align: center;\n	white-space: nowrap;\n}\n.fairy-post-gift-target-icon svg {\n	width: 54px;\n	height: 54px;\n}\n.fairy-post-gift-preview-name {\n	width: 100%;\n	text-align: center;\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-buttons {\n	display: flex;\n	gap: 8px;\n	justify-content: center;\n}\n.fairy-post-gift-buttons button,\n.fairy-post-gift-send {\n	height: 30px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-buttons button:hover {\n	background: #eee;\n}\n.fairy-post-gift-send {\n	align-self: flex-end;\n	background: #111;\n	color: #fff;\n	font-weight: bold;\n}\n.fairy-post-gift-send:hover {\n	background: #333;\n}\n.fairy-post-gift-send:disabled,\n.fairy-post-gift-buttons button:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n.fairy-post-gift-status {\n	min-height: 15px;\n	font-size: 11px;\n	color: #555;\n	text-align: center;\n}\n.fairy-post-gift-status.is-error {\n	color: #a00000;\n}\n.fairy-post-gift-status[hidden] {\n	display: none !important;\n}\n\n.fairy-post-received-gift-list {\n	display: flex;\n	flex-direction: column;\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n}\n.fairy-post-received-gift-row {\n	display: flex;\n	align-items: center;\n	gap: 2px;\n	padding: 0;\n	border: 0;\n	background: transparent;\n}\n.fairy-post-received-gift-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-received-gift-main {\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	flex: 0 0 196px;\n	width: 196px;\n	max-width: 196px;\n	min-width: 0;\n	gap: 3px;\n}\n.fairy-post-received-gift-main .fairy-post-received-gift-sender {\n	width: 100%;\n	max-width: 100%;\n	text-align: center;\n	line-height: 1.2;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 86px;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon img {\n	width: 52px;\n	height: 52px;\n}\n.fairy-post-received-gift-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-received-gift-sender {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-received-gift-kind {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-received-gift-actions {\n	display: flex;\n	flex-direction: column;\n	flex: 0 0 auto;\n	gap: 4px;\n}\n.fairy-post-received-gift-actions button {\n	width: 48px;\n	min-width: 0;\n	padding: 0 2px 0 4px;\n	height: 28px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #111;\n	color: #fff;\n}\n.fairy-post-received-gift-actions button:hover {\n	background: #eee;\n	color: #111;\n}\n.fairy-post-received-gift-empty {\n	padding: 24px 0;\n	text-align: center;\n	font-size: 12px;\n	color: #666;\n}\n.fairy-post-received-gift-empty[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-picker {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 620px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	z-index: 100020;\n	pointer-events: none;\n}\n#fairy-post-gift-picker[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-picker-sheet {\n	position: relative;\n	width: 100%;\n	max-height: 100%;\n	display: flex;\n	flex-direction: column;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);\n	transform: translateY(18px);\n	opacity: 0;\n	transition: transform 0.16s ease, opacity 0.16s ease;\n	pointer-events: auto;\n}\n#fairy-post-gift-picker.is-open .fairy-post-gift-picker-sheet {\n	transform: translateY(0);\n	opacity: 1;\n}\n#fairy-post-gift-picker.is-grid .fairy-post-gift-picker-sheet {\n	height: 100%;\n}\n#fairy-post-gift-picker.is-character {\n	width: calc(11em + 32px);\n	font-size: 12px;\n	--fairy-post-gift-picker-row-height: 43px;\n}\n#fairy-post-gift-picker.is-list {\n	--fairy-post-gift-picker-row-height: 45px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row {\n	padding: 6px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row,\n#fairy-post-gift-picker.is-list .fairy-post-gift-picker-row {\n	box-sizing: border-box;\n	height: var(--fairy-post-gift-picker-row-height);\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-label {\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-detail {\n	display: block;\n	margin-top: 2px;\n	font-size: 10px;\n	color: #888;\n}\n.fairy-post-gift-picker-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	padding: 8px 10px;\n	border-bottom: 1px solid #111;\n	font-size: 13px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-picker-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-picker-list {\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n	padding: 6px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-list {\n	box-sizing: border-box;\n	max-height: calc(var(--fairy-post-gift-picker-row-height) * 5 + 12px);\n}\n#fairy-post-gift-picker.is-list .fairy-post-gift-picker-list {\n	box-sizing: border-box;\n	max-height: calc(var(--fairy-post-gift-picker-row-height) * 5 + 12px);\n}\n.fairy-post-gift-picker-list.is-grid {\n	display: grid;\n	grid-template-columns: repeat(4, minmax(0, 1fr));\n	gap: 8px;\n	align-content: start;\n}\n.fairy-post-gift-picker-list.is-grid .fairy-post-gift-picker-empty {\n	grid-column: 1 / -1;\n}\n.fairy-post-gift-picker-cell {\n	min-width: 0;\n	padding: 0;\n	border: 0;\n	background: transparent;\n	cursor: pointer;\n}\n.fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	border-color: #555;\n	background: #f4f4f4;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview {\n	width: 100%;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 100%;\n	height: 122px;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 64px;\n	height: 64px;\n}\n.fairy-post-gift-picker-row {\n	width: 100%;\n	display: flex;\n	align-items: center;\n	gap: 10px;\n	padding: 6px;\n	border: 1px solid transparent;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	text-align: left;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-picker-row:hover {\n	border-color: #111;\n	background: #f2f2f2;\n}\n.fairy-post-gift-picker-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 82px;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 48px;\n	height: 48px;\n}\n.fairy-post-gift-picker-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-gift-picker-label {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-picker-detail {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-gift-picker-empty {\n	padding: 28px 0;\n	text-align: center;\n	color: #666;\n	font-size: 12px;\n}\n\n#fairy-post-gift-confirm {\n	position: fixed;\n	inset: 0;\n	z-index: 100030;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.35);\n}\n#fairy-post-gift-confirm[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-confirm-box {\n	width: 360px;\n	max-width: calc(100vw - 24px);\n	padding: 14px;\n	box-sizing: border-box;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font: 12px/1.4 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-title {\n	font-size: 14px;\n	font-weight: bold;\n	margin-bottom: 8px;\n}\n.fairy-post-gift-confirm-message {\n	color: #333;\n}\n.fairy-post-gift-confirm-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 14px;\n}\n.fairy-post-gift-confirm-actions button {\n	height: 28px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #111;\n	color: #fff;\n}\n\n/* Floating UI gift theme, matching the v1.2.2 floating panels */\n#fairy-post-gift-panel.fairy-post-gift-floating,\n#fairy-post-received-gift-panel.fairy-post-gift-floating {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-header {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview {\n	background: #222229;\n	border-color: #444;\n	border-radius: 5px;\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon {\n	background: transparent;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon.is-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-name {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button:hover {\n	background: #4a4a58;\n}\n.fairy-post-gift-floating .fairy-post-gift-send {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	border-radius: 4px;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-send:hover {\n	background: #4f7df5;\n}\n.fairy-post-gift-floating .fairy-post-gift-status {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-status.is-error {\n	color: #ffb3b3;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-row {\n	background: transparent;\n	border-color: transparent;\n	border-radius: 0;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-sender {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-kind,\n.fairy-post-gift-floating .fairy-post-received-gift-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button:hover {\n	background: #4a4a58;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept]:hover {\n	background: #4f7df5;\n}\n\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-sheet {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px 8px 0 0;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header {\n	border-bottom-color: #555;\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row {\n	background: #2b2b34;\n	color: #ddd;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row:hover {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-label {\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-detail,\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-empty {\n	color: #aaa;\n}\n\n#fairy-post-gift-confirm.fairy-post-gift-floating .fairy-post-gift-confirm-box {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-message {\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n\n/* Emoji panel */\n#fairy-post-emoji-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 544px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 6px;\n	box-sizing: border-box;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	display: flex;\n	flex-direction: column;\n	overflow: hidden;\n}\n#fairy-post-emoji-panel[hidden] {\n	display: none !important;\n}\n.fairy-post-emoji-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	gap: 8px;\n	padding: 2px 4px 6px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n.fairy-post-emoji-header > span:first-child {\n	flex: 0 0 auto;\n}\n.fairy-post-emoji-status {\n	flex: 1 1 auto;\n	min-width: 0;\n	overflow: hidden;\n	text-align: right;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n	font-size: 10px;\n	font-weight: normal;\n	color: #aaa;\n}\n.fairy-post-emoji-status[hidden] {\n	display: none !important;\n}\n.fairy-post-emoji-header button {\n	flex: 0 0 auto;\n	margin-left: auto;\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-emoji-grid {\n	display: grid;\n	grid-template-columns: repeat(4, 120px);\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	max-height: 376px;\n	overflow-x: hidden;\n	overflow-y: auto;\n	padding: 0 2px 2px;\n}\n.fairy-post-emoji-cell {\n	width: 120px;\n	height: 120px;\n	padding: 0;\n	box-sizing: border-box;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #aaa;\n	cursor: pointer;\n	overflow: hidden;\n	font: 10px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-emoji-cell:hover {\n	border-color: #7a9cff;\n	background: #30303a;\n}\n.fairy-post-emoji-cell img {\n	display: block;\n	max-width: 100%;\n	max-height: 100%;\n	width: auto;\n	height: auto;\n	object-fit: contain;\n	pointer-events: none;\n}\n.fairy-post-emoji-cell.is-error {\n	padding: 6px;\n	word-break: break-all;\n	text-align: center;\n}\n.fairy-post-emoji-footer {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	flex: 0 0 auto;\n	min-width: 0;\n	margin-top: 4px;\n	padding: 6px 4px 2px;\n	border-top: 1px solid #41414b;\n}\n.fairy-post-emoji-hint {\n	min-width: 0;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n	color: #aaa;\n	font-size: 10px;\n	line-height: 1.2;\n}\n.fairy-post-emoji-footer button {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 12px;\n	line-height: 1.2;\n}\n.fairy-post-emoji-footer button:hover {\n	border-color: #7a9cff;\n	background: #454552;\n}\n.fairy-post-emoji-local-status {\n	margin-left: auto;\n	min-width: 0;\n	overflow: hidden;\n	text-align: right;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n	color: #ff8a8a;\n	font-size: 10px;\n}\n.fairy-post-emoji-local-status[hidden] {\n	display: none !important;\n}\n\n/* Bubble panel */\n#fairy-post-bubble-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 668px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 8px;\n	box-sizing: border-box;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	overflow: auto;\n}\n#fairy-post-bubble-panel[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-content {\n	display: flex;\n	flex-wrap: nowrap;\n	align-items: flex-start;\n	justify-content: flex-start;\n	gap: 10px;\n}\n.fairy-post-bubble-column {\n	display: flex;\n	flex-direction: column;\n	gap: 6px;\n	flex: 0 0 auto;\n}\n.fairy-post-bubble-title {\n	height: 16px;\n	line-height: 16px;\n	font-size: 12px;\n	font-weight: bold;\n	color: #cfd6e6;\n	text-align: left;\n}\n.fairy-post-bubble-board {\n	position: relative;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	isolation: isolate;\n}\n#fairy-post-bubble-canvas {\n	display: block;\n	position: static;\n	top: auto;\n	right: auto;\n	bottom: auto;\n	left: auto;\n	margin: 0;\n	transform: none;\n	width: 256px;\n	height: 256px;\n	background-color: #e8e8e8;\n	background-image:\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%),\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%);\n	background-size: 16px 16px;\n	background-position: 0 0, 8px 8px;\n	cursor: crosshair;\n	touch-action: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666;\n}\n.fairy-post-bubble-guide {\n	position: absolute;\n	left: 0;\n	top: 0;\n	display: block;\n	width: 256px;\n	height: 256px;\n	box-sizing: border-box;\n	pointer-events: none;\n	z-index: 10;\n	overflow: visible;\n}\n.fairy-post-bubble-guide path {\n	fill: rgba(61, 109, 240, 0.1);\n	stroke: #3d6df0;\n	stroke-width: 2;\n	stroke-dasharray: 6 4;\n	stroke-linejoin: round;\n	vector-effect: non-scaling-stroke;\n}\n#fairy-post-bubble-preview {\n	display: block;\n	position: static;\n	top: auto;\n	right: auto;\n	bottom: auto;\n	left: auto;\n	margin: 0;\n	transform: none;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	background-color: transparent;\n	border-radius: 6px;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-preview[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-preview-slot {\n	position: relative;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	overflow: hidden;\n	background: #1b1b21;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666;\n	color: #888;\n	font-size: 14px;\n}\n.fairy-post-bubble-actions {\n	display: flex;\n	flex-direction: column;\n	gap: 6px;\n	width: 116px;\n	flex: 0 0 auto;\n	margin-top: 22px;\n}\n.fairy-post-bubble-actions button {\n	height: 32px;\n	padding: 0 6px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-actions button:hover {\n	background: #4a4a58;\n}\n.fairy-post-bubble-actions button:disabled {\n	opacity: 0.45;\n	cursor: not-allowed;\n}\n.fairy-post-bubble-actions button.fairy-post-bubble-delete {\n	background: #a83232;\n	border-color: #d14a4a;\n	color: #fff;\n}\n.fairy-post-bubble-actions button.fairy-post-bubble-delete:hover {\n	background: #c0392b;\n}\n.fairy-post-bubble-settings {\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	margin-top: 2px;\n}\n.fairy-post-bubble-setting-title {\n	margin-top: 4px;\n	color: #cfd6e6;\n	font-size: 11px;\n	font-weight: bold;\n	line-height: 14px;\n}\n.fairy-post-bubble-setting-row {\n	display: flex;\n	align-items: center;\n	gap: 4px;\n	color: #cfd6e6;\n	font-size: 11px;\n	line-height: 24px;\n}\n.fairy-post-bubble-setting-row > span:first-child {\n	width: 10px;\n	flex: 0 0 10px;\n}\n.fairy-post-bubble-setting-row input {\n	width: 60px;\n	height: 24px;\n	padding: 0 4px;\n	box-sizing: border-box;\n	background: #1e1e25;\n	border: 1px solid #555;\n	border-radius: 3px;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-setting-row input:focus {\n	outline: 1px solid #5b84ff;\n	outline-offset: 0;\n}\n.fairy-post-bubble-setting-row input::-webkit-outer-spin-button,\n.fairy-post-bubble-setting-row input::-webkit-inner-spin-button {\n	margin: 0;\n	-webkit-appearance: none;\n}\n.fairy-post-bubble-setting-unit {\n	width: 14px;\n	flex: 0 0 14px;\n	color: #9da5b5;\n}\n#fairy-post-bubble-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-bubble-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-bubble-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-bubble-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="save"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="save"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-bubble-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n.fairy-post-bubble-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n.fairy-post-bubble-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n#fairy-post-bubble-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-status[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font-size: 12px;\n}\n#fairy-post-bubble-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n.fairy-post-bubble-stage {\n	position: absolute;\n	left: 0;\n	top: 0;\n	display: block;\n	width: 256px;\n	height: 256px;\n	z-index: 20;\n	touch-action: none;\n	border-radius: 6px;\n	background: transparent;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-stage[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-panel.is-placing .fairy-post-bubble-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n.fairy-post-bubble-placement {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	margin-top: 6px;\n	padding: 4px 6px;\n	background: #222229;\n	border: 1px solid #555;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-placement[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-placement-step {\n	flex: 1 1 auto;\n	text-align: center;\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-bubble-placement button {\n	height: 28px;\n	padding: 0 9px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-placement button[data-bubble-place="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n.fairy-post-bubble-text-overlay {\n	position: absolute;\n	z-index: 30;\n	border: 1px dashed #7a9cff;\n	border-radius: 3px;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-text-content {\n	display: block;\n	width: 100%;\n	height: 100%;\n	padding: 6px;\n	border: none;\n	border-radius: 3px;\n	background: transparent;\n	color: inherit;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n.fairy-post-bubble-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	line-height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/18px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n.fairy-post-bubble-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	user-select: none;\n}\n';
+  var styles_default = '#fairy-post-toggle-launcher,\n#fairy-post-emoji-launcher,\n#fairy-post-bubble-launcher,\n#fairy-post-share-launcher,\n#fairy-post-launcher,\n#fairy-post-file-launcher,\n#fairy-post-voice-launcher,\n#fairy-post-redpacket-launcher,\n#fairy-post-scratchcard-launcher,\n#fairy-post-gift-launcher,\n#fairy-post-received-gift-launcher,\n#fairy-post-ui-switch-launcher,\n#fairy-post-cache-launcher {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	margin: 0;\n	border: 1px solid #666;\n	border-radius: 6px;\n	background: rgba(30, 30, 38, 0.92);\n	color: #fff;\n	cursor: pointer;\n	display: none;\n	align-items: center;\n	justify-content: center;\n	z-index: 40;\n	pointer-events: auto;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\n	opacity: 0.92;\n	visibility: hidden;\n}\n#fairy-post-toggle-launcher:hover,\n#fairy-post-emoji-launcher:hover,\n#fairy-post-bubble-launcher:hover,\n#fairy-post-share-launcher:hover,\n#fairy-post-launcher:hover,\n#fairy-post-file-launcher:hover,\n#fairy-post-voice-launcher:hover,\n#fairy-post-redpacket-launcher:hover,\n#fairy-post-scratchcard-launcher:hover,\n#fairy-post-gift-launcher:hover,\n#fairy-post-received-gift-launcher:hover,\n#fairy-post-ui-switch-launcher:hover,\n#fairy-post-cache-launcher:hover {\n	background: #3a3a46;\n	opacity: 1;\n}\n#fairy-post-launcher[aria-expanded="true"],\n#fairy-post-file-launcher[aria-expanded="true"],\n#fairy-post-voice-launcher[aria-expanded="true"],\n#fairy-post-redpacket-launcher[aria-expanded="true"],\n#fairy-post-scratchcard-launcher[aria-expanded="true"],\n#fairy-post-cache-launcher[aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n	opacity: 1;\n}\n#fairy-post-toggle-launcher svg,\n#fairy-post-emoji-launcher svg,\n#fairy-post-bubble-launcher svg,\n#fairy-post-share-launcher svg,\n#fairy-post-launcher svg,\n#fairy-post-file-launcher svg,\n#fairy-post-voice-launcher svg,\n#fairy-post-redpacket-launcher svg,\n#fairy-post-scratchcard-launcher svg,\n#fairy-post-gift-launcher svg,\n#fairy-post-received-gift-launcher svg,\n#fairy-post-ui-switch-launcher svg,\n#fairy-post-cache-launcher svg {\n	display: block;\n	width: 22px;\n	height: 22px;\n	pointer-events: none;\n}\n#fairy-post-toggle-launcher svg {\n	transition: transform 0.15s ease;\n}\n#fairy-post-toggle-launcher.collapsed svg {\n	transform: rotate(180deg);\n}\n\n#fairy-post-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 600px;\n	max-width: calc(100vw - 16px);\n	background: transparent;\n	border: none;\n	box-shadow: none;\n	overflow: visible;\n	z-index: 100000;\n	font-family: Arial, Helvetica, sans-serif;\n	visibility: visible;\n	display: flow-root;\n}\n#fairy-post-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	display: block;\n}\n#fairy-post-file-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-file-panel .fairy-post-file-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-file-panel .fairy-post-file-preview {\n	min-height: 54px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-file-panel .fairy-post-file-name {\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n	word-break: break-all;\n}\n#fairy-post-file-panel .fairy-post-file-meta {\n	margin-top: 4px;\n	font-size: 11px;\n	color: #aaa;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-file-panel .fairy-post-file-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-file-panel .fairy-post-file-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-file-panel #fairy-post-file-send {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-file-panel #fairy-post-file-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-file-panel .fairy-post-file-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-file-panel .fairy-post-file-status[hidden] {\n	display: none !important;\n}\n#fairy-post-file-panel .fairy-post-file-size-meter {\n	flex: 0 1 112px;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	margin-left: auto;\n	box-sizing: border-box;\n}\n.fairy-post-file-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n.fairy-post-file-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n.fairy-post-file-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-file-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-board {\n	position: relative;\n	width: 100%;\n	max-width: 100%;\n	aspect-ratio: 600 / 360;\n}\n#fairy-post-resize-handle {\n	position: absolute;\n	top: 0;\n	right: 0;\n	width: 20px;\n	height: 20px;\n	z-index: 8;\n	cursor: nesw-resize;\n	touch-action: none;\n	border-top-right-radius: 6px;\n	background: linear-gradient(135deg, transparent 0%, transparent 52%, rgba(61, 109, 240, 0.9) 53%, rgba(61, 109, 240, 0.9) 100%);\n	opacity: 0.75;\n}\n#fairy-post-resize-handle:hover {\n	opacity: 1;\n}\n#fairy-post-resize-handle::after {\n	content: "";\n	position: absolute;\n	top: 4px;\n	right: 4px;\n	width: 8px;\n	height: 8px;\n	border-top: 2px solid #fff;\n	border-right: 2px solid #fff;\n	box-sizing: border-box;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-resize-handle {\n	display: none;\n}\n#fairy-post-panel.fairy-post-resizing {\n	user-select: none;\n}\n#fairy-post-text-overlay {\n	position: absolute;\n	z-index: 10;\n	box-sizing: border-box;\n	border: 1px dashed #7a9cff;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n}\n#fairy-post-text-overlay[hidden] {\n	display: none !important;\n}\n#fairy-post-text-overlay.stage2 {\n	border-color: #ffd166;\n	cursor: grab;\n}\n#fairy-post-text-overlay.stage2.rotating {\n	cursor: grabbing;\n}\n#fairy-post-text-content {\n	width: 100%;\n	height: 100%;\n	box-sizing: border-box;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n}\n#fairy-post-text-overlay.stage2 #fairy-post-text-content {\n	cursor: grab;\n	user-select: none;\n}\n#fairy-post-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n#fairy-post-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/16px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n#fairy-post-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	text-align: center;\n	user-select: none;\n}\n#fairy-post-text-rotate[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar button[hidden] {\n	display: none !important;\n}\n#fairy-post-canvas {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	background: #fff;\n	cursor: crosshair;\n	touch-action: none;\n	border: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666, 0 8px 30px rgba(0, 0, 0, 0.55);\n}\n#fairy-post-stage {\n	display: block;\n	position: absolute;\n	inset: 0;\n	width: 100%;\n	height: 100%;\n	z-index: 5;\n	cursor: default;\n	touch-action: none;\n	border-radius: 6px;\n}\n#fairy-post-stage[hidden],\n#fairy-post-toolbar[hidden],\n#fairy-post-placement-bar[hidden] {\n	display: none !important;\n}\n#fairy-post-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n#fairy-post-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-toolbar button[data-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-toolbar button[data-action="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-toolbar button[data-action="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-toolbar button[data-action="send"] {\n	margin-left: 0;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-toolbar button[data-action="send"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-toolbar button[data-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-toolbar button[data-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n#fairy-post-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n#fairy-post-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n#fairy-post-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-panel.fairy-post-placing #fairy-post-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n#fairy-post-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	padding-right: 60px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-status[hidden] {\n	display: none !important;\n}\n#fairy-post-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font: 11px/1.3 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: pre-wrap;\n	word-break: break-word;\n	box-sizing: border-box;\n}\n.fairy-post-file-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-file-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #2f3a55;\n	color: #9bb7ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-file-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-file-card-name {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-card-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-file-download {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #3d6df0;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-file-download:hover {\n	background: #4f7df5;\n}\n.fairy-post-media-actions {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n}\n.fairy-post-media-clear {\n	padding: 3px 9px;\n	border: 1px solid #775;\n	border-radius: 4px;\n	background: #302b23;\n	color: #ffd9a6;\n	cursor: pointer;\n	font: 11px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-media-clear:hover {\n	background: #473b2c;\n}\n.fairy-post-file-clear {\n	margin-left: 6px;\n}\n.fairy-post-cleared {\n	margin-top: 4px;\n	padding: 5px 0;\n	color: #999;\n	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 420px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-voice-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n#fairy-post-voice-panel .fairy-post-voice-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-voice-panel .fairy-post-voice-preview {\n	min-height: 78px;\n	padding: 8px;\n	background: #222229;\n	border: 1px solid #444;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n#fairy-post-voice-time {\n	font-size: 12px;\n	color: #bbb;\n	margin-bottom: 7px;\n}\n#fairy-post-voice-audio {\n	width: 100%;\n	height: 32px;\n}\n#fairy-post-voice-audio[hidden] {\n	display: none !important;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button {\n	height: 30px;\n	padding: 0 11px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-voice-panel .fairy-post-voice-actions button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-voice-panel #fairy-post-voice-send {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-voice-panel #fairy-post-voice-send:hover {\n	background: #4f7df5;\n}\n#fairy-post-voice-panel #fairy-post-voice-record.recording {\n	background: #8e2f2f;\n	border-color: #d05a5a;\n}\n#fairy-post-voice-panel .fairy-post-voice-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-voice-panel .fairy-post-voice-status[hidden] {\n	display: none !important;\n}\n.fairy-post-voice-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-voice-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: #3b2f4f;\n	color: #d6b8ff;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 18px;\n}\n.fairy-post-voice-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-voice-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #000;\n}\n.fairy-post-voice-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-voice-card-audio {\n	display: block;\n	width: 100%;\n	max-width: 520px;\n	height: 32px;\n	margin-top: 5px;\n}\n#fairy-post-redpacket-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 360px;\n	max-width: calc(100vw - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #8a3434;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n}\n#fairy-post-redpacket-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #ffd9d9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #6b3a3a;\n	border-radius: 4px;\n	background: #3a2a2a;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 7px;\n	font-size: 12px;\n	color: #ddd;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field label {\n	flex: 0 0 68px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-field input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid #5a4242;\n	border-radius: 4px;\n	background: #222229;\n	color: #fff;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-available {\n	margin-top: 8px;\n	font-size: 11px;\n	color: #b9b9b9;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-actions {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send {\n	margin-left: auto;\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:hover {\n	background: #c94646;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-send:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-redpacket-panel .fairy-post-redpacket-status[hidden] {\n	display: none !important;\n}\n.fairy-post-redpacket-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-redpacket-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: linear-gradient(145deg, #b93434, #7f1f1f);\n	color: #ffd9a0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 17px;\n	font-weight: bold;\n	box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.35);\n}\n.fairy-post-redpacket-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-redpacket-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #ffd9a0;\n}\n.fairy-post-redpacket-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-redpacket-claim {\n	flex: 0 0 auto;\n	height: 28px;\n	padding: 0 11px;\n	border: 1px solid #d05a5a;\n	border-radius: 4px;\n	background: #b33a3a;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n.fairy-post-redpacket-claim:hover:not(:disabled) {\n	background: #c94646;\n}\n.fairy-post-redpacket-claim:disabled {\n	opacity: 0.6;\n	cursor: default;\n}\n.fairy-post-redpacket-note {\n	margin-top: 4px;\n	font-size: 0.82em;\n	color: #ffb3b3;\n}\n#fairy-post-scratchcard-panel {\n	position: fixed;\n	left: 0;\n	top: 0;\n	width: 460px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 16px);\n	padding: 10px;\n	background: #2b2b34;\n	border: 1px solid #7a632f;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100000;\n	overflow-y: auto;\n}\n#fairy-post-scratchcard-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	margin-bottom: 8px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #ffe8ad;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-close {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #6b5628;\n	border-radius: 4px;\n	background: #3a3221;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-rows {\n	display: flex;\n	flex-direction: column;\n	gap: 6px;\n	max-height: 300px;\n	padding-right: 2px;\n	overflow-y: auto;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-row {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-label,\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-mode-label {\n	flex: 0 0 auto;\n	color: #cfc6ac;\n	font-size: 12px;\n	line-height: 1.2;\n	white-space: nowrap;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-text,\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-count,\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-mode {\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid #5a4d32;\n	border-radius: 4px;\n	background: #222229;\n	color: #fff;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-text {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-count {\n	flex: 0 0 82px;\n	width: 82px;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-remove {\n	flex: 0 0 auto;\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 1px solid #5a4d32;\n	border-radius: 4px;\n	background: #3a3221;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-remove:hover {\n	background: #4b4029;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-add {\n	margin-top: 8px;\n	height: 28px;\n	padding: 0 12px;\n	border: 1px solid #6b5628;\n	border-radius: 4px;\n	background: #3a3221;\n	color: #ffe8ad;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-add:hover:not(:disabled) {\n	background: #4b4029;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-add:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-footer {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	margin-top: 10px;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-mode {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-send {\n	flex: 0 0 auto;\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #c9a84a;\n	border-radius: 4px;\n	background: #8a6d2f;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-send:hover:not(:disabled) {\n	background: #a3833b;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-send:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-status {\n	margin-top: 8px;\n	font-size: 11px;\n	line-height: 1.3;\n	color: #ffb3b3;\n	white-space: pre-wrap;\n	word-break: break-word;\n}\n#fairy-post-scratchcard-panel .fairy-post-scratchcard-status[hidden] {\n	display: none !important;\n}\n.fairy-post-scratchcard-card-row {\n	display: flex;\n	align-items: center;\n	gap: 9px;\n	max-width: 100%;\n}\n.fairy-post-scratchcard-icon {\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	border-radius: 5px;\n	background: linear-gradient(145deg, #8a6d2f, #4d3a16);\n	color: #ffe08a;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	font-size: 17px;\n	font-weight: bold;\n	box-shadow: inset 0 0 0 1px rgba(255, 224, 138, 0.35);\n}\n.fairy-post-scratchcard-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-scratchcard-title {\n	font-size: 0.95em;\n	font-weight: bold;\n	color: #ffe08a;\n}\n.fairy-post-scratchcard-meta {\n	margin-top: 2px;\n	font-size: 0.82em;\n	color: #aaa;\n}\n.fairy-post-scratchcard-button {\n	flex: 0 0 auto;\n	height: 28px;\n	padding: 0 11px;\n	border: 1px solid #c9a84a;\n	border-radius: 4px;\n	background: #8a6d2f;\n	color: #fff;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	font-weight: bold;\n}\n.fairy-post-scratchcard-button:hover:not(:disabled) {\n	background: #a3833b;\n}\n.fairy-post-scratchcard-button:disabled {\n	opacity: 0.6;\n	cursor: default;\n}\n.fairy-post-scratchcard-note {\n	margin-top: 4px;\n	font-size: 0.82em;\n	color: #ffe0a0;\n}\n.fairy-post-scratchcard-note[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal {\n	position: fixed;\n	inset: 0;\n	z-index: 200000;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.55);\n}\n#fairy-post-cache-modal[hidden] {\n	display: none !important;\n}\n#fairy-post-cache-modal .fairy-post-cache-box {\n	width: 380px;\n	max-width: calc(100vw - 30px);\n	padding: 16px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 8px;\n	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);\n	box-sizing: border-box;\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-title {\n	font-size: 14px;\n	font-weight: bold;\n	color: #fff;\n	margin-bottom: 8px;\n}\n#fairy-post-cache-modal .fairy-post-cache-message {\n	font-size: 13px;\n	line-height: 1.5;\n	color: #ccc;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 16px;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button {\n	height: 30px;\n	padding: 0 14px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button:hover {\n	background: #4a4a58;\n}\n#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-peer-tooltip {\n	position: fixed;\n	z-index: 200000;\n	pointer-events: none;\n	padding: 2px 6px;\n	border-radius: 3px;\n	background: rgba(0, 0, 0, 0.85);\n	color: #fff;\n	border: 1px solid rgba(255, 255, 255, 0.45);\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);\n}\n#fairy-post-peer-tooltip[hidden] {\n	display: none !important;\n}\n.fairy-post-peer-tooltip-warning {\n	margin-top: 2px;\n	color: #ff6b6b;\n	font-weight: bold;\n}\n#fairy-post-share-toast {\n	position: fixed;\n	z-index: 300000;\n	padding: 5px 9px;\n	border-radius: 4px;\n	background: rgba(0, 0, 0, 0.82);\n	color: #fff;\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n	pointer-events: none;\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-share-toast[hidden] {\n	display: none !important;\n}\n.fairy-post-failure-row {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	max-width: 100%;\n}\n.fairy-post-failure-text {\n	flex: 1 1 auto;\n	color: #ff8a80;\n	font-size: 0.95em;\n}\n.fairy-post-failure-btn {\n	flex: 0 0 auto;\n	margin-left: auto;\n	padding: 3px 9px;\n	border: 1px solid #a33;\n	border-radius: 4px;\n	background: #3a2525;\n	color: #ffd6d6;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-failure-btn:hover {\n	background: #553030;\n}\n.fairy-post-failure-btn:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n#fairy-post-placement-bar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-placement-bar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-placement-bar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"] {\n	margin-left: auto;\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-placement-bar button[hidden] {\n	display: none !important;\n}\n#fairy-post-placement-step {\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-swatch {\n	display: inline-block;\n	width: 15px;\n	height: 15px;\n	border-radius: 50%;\n	background: #000;\n	border: 2px solid #fff;\n	box-sizing: border-box;\n}\n.fairy-post-size-line {\n	display: inline-block;\n	width: 24px;\n	background: #ddd;\n	border-radius: 2px;\n	flex: 0 0 auto;\n}\n\n.fairy-post-menu {\n	position: absolute;\n	left: 0;\n	bottom: calc(100% + 6px);\n	z-index: 20;\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	min-width: 88px;\n	padding: 6px;\n	background: #2b2b34;\n	border: 1px solid #666;\n	border-radius: 6px;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n\n/* New v1.2.3 toolbar */\n#fairy-post-v2-toolbar {\n	display: flex;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 38px;\n	padding: 2px 4px;\n	box-sizing: border-box;\n	background: #fff;\n	border: none;\n	color: #111;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	overflow-x: auto;\n	overflow-y: hidden;\n	pointer-events: auto;\n	z-index: 5;\n}\n#fairy-post-v2-toolbar[hidden] {\n	display: none !important;\n}\n#fairy-post-v2-toolbar button {\n	display: inline-flex;\n	align-items: center;\n	justify-content: center;\n	flex: 0 0 auto;\n	width: 34px;\n	height: 34px;\n	padding: 0;\n	border: none;\n	border-radius: 0;\n	background: transparent;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n	white-space: nowrap;\n}\n#fairy-post-v2-toolbar button:hover {\n	background: #eee;\n}\n#fairy-post-v2-toolbar button.is-active {\n	background: #e5e5e5;\n	color: #111;\n}\n#fairy-post-v2-toolbar button svg {\n	width: 30px;\n	height: 30px;\n	stroke: currentColor;\n	stroke-width: 1.7;\n	stroke-linecap: round;\n	stroke-linejoin: round;\n	pointer-events: none;\n}\n\n/* Gift UI */\n#fairy-post-v2-toolbar button {\n	position: relative;\n}\n.fairy-post-gift-badge {\n	position: absolute;\n	top: 0;\n	right: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	min-width: 15px;\n	height: 15px;\n	padding: 0 3px;\n	box-sizing: border-box;\n	border-radius: 8px;\n	background: #d32f2f;\n	color: #fff;\n	font: bold 9px/1 Arial, Helvetica, sans-serif;\n	pointer-events: none;\n	z-index: 2;\n}\n.fairy-post-gift-badge[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-panel,\n#fairy-post-received-gift-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	transform: none;\n	width: 560px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 10px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	gap: 10px;\n	background: #fff;\n	border: 1px solid #111;\n	border-radius: 0;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	overflow-x: hidden;\n	overflow-y: auto;\n}\n#fairy-post-gift-panel[hidden],\n#fairy-post-received-gift-panel[hidden] {\n	display: none !important;\n}\n#fairy-post-received-gift-panel {\n	width: 300px;\n	padding: 8px;\n	gap: 8px;\n}\n.fairy-post-gift-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	font-size: 14px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-columns {\n	display: flex;\n	gap: 12px;\n	justify-content: center;\n	align-items: flex-start;\n}\n.fairy-post-gift-column {\n	flex: 1 1 0;\n	min-width: 0;\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	gap: 6px;\n}\n.fairy-post-gift-column .fairy-post-gift-buttons {\n	flex-wrap: wrap;\n}\n.fairy-post-gift-preview-block {\n	display: flex;\n	flex-direction: column;\n	gap: 5px;\n	align-items: center;\n}\n.fairy-post-gift-preview-title {\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-preview {\n	width: 170px;\n	height: 122px;\n	padding: 6px;\n	box-sizing: border-box;\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	justify-content: center;\n	gap: 4px;\n	background: #fff;\n	border: 1px solid #111;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon {\n	width: 76px;\n	height: 76px;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: #fff;\n	color: #111;\n	overflow: hidden;\n}\n.fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-preview-icon img {\n	width: 76px;\n	height: 76px;\n	object-fit: contain;\n}\n.fairy-post-gift-preview-icon canvas {\n	position: static;\n	top: auto;\n	bottom: auto;\n	left: auto;\n	right: auto;\n	margin: 0;\n}\n.fairy-post-gift-preview-icon.is-empty {\n	font-size: 11px;\n	color: #888;\n	background: transparent;\n	border: 0;\n	text-align: center;\n	white-space: nowrap;\n}\n.fairy-post-gift-target-icon svg {\n	width: 54px;\n	height: 54px;\n}\n.fairy-post-gift-preview-name {\n	width: 100%;\n	text-align: center;\n	font-size: 11px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-buttons {\n	display: flex;\n	gap: 8px;\n	justify-content: center;\n}\n.fairy-post-gift-buttons button,\n.fairy-post-gift-send {\n	height: 30px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-buttons button:hover {\n	background: #eee;\n}\n.fairy-post-gift-send {\n	align-self: flex-end;\n	background: #111;\n	color: #fff;\n	font-weight: bold;\n}\n.fairy-post-gift-send:hover {\n	background: #333;\n}\n.fairy-post-gift-send:disabled,\n.fairy-post-gift-buttons button:disabled {\n	opacity: 0.55;\n	cursor: default;\n}\n.fairy-post-gift-status {\n	min-height: 15px;\n	font-size: 11px;\n	color: #555;\n	text-align: center;\n}\n.fairy-post-gift-status.is-error {\n	color: #a00000;\n}\n.fairy-post-gift-status[hidden] {\n	display: none !important;\n}\n\n.fairy-post-received-gift-list {\n	display: flex;\n	flex-direction: column;\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n}\n.fairy-post-received-gift-row {\n	display: flex;\n	align-items: center;\n	gap: 2px;\n	padding: 0;\n	border: 0;\n	background: transparent;\n}\n.fairy-post-received-gift-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-received-gift-main {\n	display: flex;\n	flex-direction: column;\n	align-items: center;\n	flex: 0 0 196px;\n	width: 196px;\n	max-width: 196px;\n	min-width: 0;\n	gap: 3px;\n}\n.fairy-post-received-gift-main .fairy-post-received-gift-sender {\n	width: 100%;\n	max-width: 100%;\n	text-align: center;\n	line-height: 1.2;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 86px;\n}\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon img {\n	width: 52px;\n	height: 52px;\n}\n.fairy-post-received-gift-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-received-gift-sender {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-received-gift-kind {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-received-gift-actions {\n	display: flex;\n	flex-direction: column;\n	flex: 0 0 auto;\n	gap: 4px;\n}\n.fairy-post-received-gift-actions button {\n	width: 48px;\n	min-width: 0;\n	padding: 0 2px 0 4px;\n	height: 28px;\n	border: 1px solid #111;\n	border-radius: 0;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #111;\n	color: #fff;\n}\n.fairy-post-received-gift-actions button:hover {\n	background: #eee;\n	color: #111;\n}\n.fairy-post-received-gift-empty {\n	padding: 24px 0;\n	text-align: center;\n	font-size: 12px;\n	color: #666;\n}\n.fairy-post-received-gift-empty[hidden] {\n	display: none !important;\n}\n\n#fairy-post-gift-picker {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 620px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	z-index: 100020;\n	pointer-events: none;\n}\n#fairy-post-gift-picker[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-picker-sheet {\n	position: relative;\n	width: 100%;\n	max-height: 100%;\n	display: flex;\n	flex-direction: column;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);\n	transform: translateY(18px);\n	opacity: 0;\n	transition: transform 0.16s ease, opacity 0.16s ease;\n	pointer-events: auto;\n}\n#fairy-post-gift-picker.is-open .fairy-post-gift-picker-sheet {\n	transform: translateY(0);\n	opacity: 1;\n}\n#fairy-post-gift-picker.is-grid .fairy-post-gift-picker-sheet {\n	height: 100%;\n}\n#fairy-post-gift-picker.is-character {\n	width: calc(11em + 32px);\n	font-size: 12px;\n	--fairy-post-gift-picker-row-height: 43px;\n}\n#fairy-post-gift-picker.is-list {\n	--fairy-post-gift-picker-row-height: 45px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row {\n	padding: 6px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row,\n#fairy-post-gift-picker.is-list .fairy-post-gift-picker-row {\n	box-sizing: border-box;\n	height: var(--fairy-post-gift-picker-row-height);\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-label {\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-detail {\n	display: block;\n	margin-top: 2px;\n	font-size: 10px;\n	color: #888;\n}\n.fairy-post-gift-picker-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	padding: 8px 10px;\n	border-bottom: 1px solid #111;\n	font-size: 13px;\n	font-weight: bold;\n	color: #111;\n}\n.fairy-post-gift-picker-header button {\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n.fairy-post-gift-picker-list {\n	flex: 1 1 auto;\n	min-height: 0;\n	overflow-y: auto;\n	padding: 6px;\n}\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-list {\n	box-sizing: border-box;\n	max-height: calc(var(--fairy-post-gift-picker-row-height) * 5 + 12px);\n}\n#fairy-post-gift-picker.is-list .fairy-post-gift-picker-list {\n	box-sizing: border-box;\n	max-height: calc(var(--fairy-post-gift-picker-row-height) * 5 + 12px);\n}\n.fairy-post-gift-picker-list.is-grid {\n	display: grid;\n	grid-template-columns: repeat(4, minmax(0, 1fr));\n	gap: 8px;\n	align-content: start;\n}\n.fairy-post-gift-picker-list.is-grid .fairy-post-gift-picker-empty {\n	grid-column: 1 / -1;\n}\n.fairy-post-gift-picker-cell {\n	min-width: 0;\n	padding: 0;\n	border: 0;\n	background: transparent;\n	cursor: pointer;\n}\n.fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	border-color: #555;\n	background: #f4f4f4;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview {\n	width: 100%;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 100%;\n	height: 122px;\n}\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 64px;\n	height: 64px;\n}\n.fairy-post-gift-picker-row {\n	width: 100%;\n	display: flex;\n	align-items: center;\n	gap: 10px;\n	padding: 6px;\n	border: 1px solid transparent;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	text-align: left;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-picker-row:hover {\n	border-color: #111;\n	background: #f2f2f2;\n}\n.fairy-post-gift-picker-preview {\n	flex: 0 0 auto;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview {\n	width: 112px;\n	height: 82px;\n}\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\n	width: 48px;\n	height: 48px;\n}\n.fairy-post-gift-picker-info {\n	flex: 1 1 auto;\n	min-width: 0;\n}\n.fairy-post-gift-picker-label {\n	font-size: 12px;\n	font-weight: bold;\n	color: #111;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n}\n.fairy-post-gift-picker-detail {\n	margin-top: 3px;\n	font-size: 11px;\n	color: #555;\n}\n.fairy-post-gift-picker-empty {\n	padding: 28px 0;\n	text-align: center;\n	color: #666;\n	font-size: 12px;\n}\n\n#fairy-post-gift-confirm {\n	position: fixed;\n	inset: 0;\n	z-index: 100030;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	background: rgba(0, 0, 0, 0.35);\n}\n#fairy-post-gift-confirm[hidden] {\n	display: none !important;\n}\n.fairy-post-gift-confirm-box {\n	width: 360px;\n	max-width: calc(100vw - 24px);\n	padding: 14px;\n	box-sizing: border-box;\n	background: #fff;\n	border: 1px solid #111;\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\n	color: #111;\n	font: 12px/1.4 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-title {\n	font-size: 14px;\n	font-weight: bold;\n	margin-bottom: 8px;\n}\n.fairy-post-gift-confirm-message {\n	color: #333;\n}\n.fairy-post-gift-confirm-actions {\n	display: flex;\n	justify-content: flex-end;\n	gap: 8px;\n	margin-top: 14px;\n}\n.fairy-post-gift-confirm-actions button {\n	height: 28px;\n	padding: 0 12px;\n	border: 1px solid #111;\n	background: #fff;\n	color: #111;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #111;\n	color: #fff;\n}\n\n/* Floating UI gift theme, matching the v1.2.2 floating panels */\n#fairy-post-gift-panel.fairy-post-gift-floating,\n#fairy-post-received-gift-panel.fairy-post-gift-floating {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-header {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview {\n	background: #222229;\n	border-color: #444;\n	border-radius: 5px;\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon {\n	background: transparent;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-icon.is-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-preview-name {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-buttons button:hover {\n	background: #4a4a58;\n}\n.fairy-post-gift-floating .fairy-post-gift-send {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	border-radius: 4px;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-send:hover {\n	background: #4f7df5;\n}\n.fairy-post-gift-floating .fairy-post-gift-status {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-gift-status.is-error {\n	color: #ffb3b3;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-row {\n	background: transparent;\n	border-color: transparent;\n	border-radius: 0;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-sender {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-kind,\n.fairy-post-gift-floating .fairy-post-received-gift-empty {\n	color: #aaa;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button:hover {\n	background: #4a4a58;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept]:hover {\n	background: #4f7df5;\n}\n\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-sheet {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px 8px 0 0;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header {\n	border-bottom-color: #555;\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row {\n	background: #2b2b34;\n	color: #ddd;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row:hover {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\n	background: #3a3a45;\n	border-color: #666;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-label {\n	color: #fff;\n}\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-detail,\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-empty {\n	color: #aaa;\n}\n\n#fairy-post-gift-confirm.fairy-post-gift-floating .fairy-post-gift-confirm-box {\n	background: #2b2b34;\n	border-color: #555;\n	border-radius: 8px;\n	color: #ddd;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-title {\n	color: #fff;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-message {\n	color: #ddd;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button {\n	background: #3a3a45;\n	border-color: #555;\n	border-radius: 4px;\n	color: #eee;\n}\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	color: #fff;\n}\n\n/* Emoji panel */\n#fairy-post-emoji-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 544px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 6px;\n	box-sizing: border-box;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	display: flex;\n	flex-direction: column;\n	overflow: hidden;\n}\n#fairy-post-emoji-panel[hidden] {\n	display: none !important;\n}\n.fairy-post-emoji-header {\n	display: flex;\n	align-items: center;\n	justify-content: space-between;\n	gap: 8px;\n	padding: 2px 4px 6px;\n	font-size: 13px;\n	font-weight: bold;\n	color: #fff;\n}\n.fairy-post-emoji-header > span:first-child {\n	flex: 0 0 auto;\n}\n.fairy-post-emoji-status {\n	flex: 1 1 auto;\n	min-width: 0;\n	overflow: hidden;\n	text-align: right;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n	font-size: 10px;\n	font-weight: normal;\n	color: #aaa;\n}\n.fairy-post-emoji-status[hidden] {\n	display: none !important;\n}\n.fairy-post-emoji-header button {\n	flex: 0 0 auto;\n	margin-left: auto;\n	width: 26px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 16px;\n	line-height: 1;\n}\n#fairy-post-emoji-grid {\n	display: grid;\n	grid-template-columns: repeat(4, 120px);\n	gap: 8px;\n	flex: 1 1 auto;\n	min-height: 0;\n	max-height: 376px;\n	overflow-x: hidden;\n	overflow-y: auto;\n	padding: 0 2px 2px;\n}\n.fairy-post-emoji-cell {\n	width: 120px;\n	height: 120px;\n	padding: 0;\n	box-sizing: border-box;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #aaa;\n	cursor: pointer;\n	overflow: hidden;\n	font: 10px/1.2 Arial, Helvetica, sans-serif;\n}\n.fairy-post-emoji-cell:hover {\n	border-color: #7a9cff;\n	background: #30303a;\n}\n.fairy-post-emoji-cell img {\n	display: block;\n	max-width: 100%;\n	max-height: 100%;\n	width: auto;\n	height: auto;\n	object-fit: contain;\n	pointer-events: none;\n}\n.fairy-post-emoji-cell.is-error {\n	padding: 6px;\n	word-break: break-all;\n	text-align: center;\n}\n.fairy-post-emoji-footer {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	flex: 0 0 auto;\n	min-width: 0;\n	margin-top: 4px;\n	padding: 6px 4px 2px;\n	border-top: 1px solid #41414b;\n}\n.fairy-post-emoji-hint {\n	min-width: 0;\n	overflow: hidden;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n	color: #aaa;\n	font-size: 10px;\n	line-height: 1.2;\n}\n.fairy-post-emoji-footer button {\n	flex: 0 0 auto;\n	padding: 4px 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font-size: 12px;\n	line-height: 1.2;\n}\n.fairy-post-emoji-footer button:hover {\n	border-color: #7a9cff;\n	background: #454552;\n}\n.fairy-post-emoji-local-status {\n	margin-left: auto;\n	min-width: 0;\n	overflow: hidden;\n	text-align: right;\n	text-overflow: ellipsis;\n	white-space: nowrap;\n	color: #ff8a8a;\n	font-size: 10px;\n}\n.fairy-post-emoji-local-status[hidden] {\n	display: none !important;\n}\n\n/* Bubble panel */\n#fairy-post-bubble-panel {\n	position: fixed;\n	left: 8px;\n	top: auto;\n	bottom: 150px;\n	width: 668px;\n	max-width: calc(100vw - 16px);\n	max-height: calc(100vh - 32px);\n	padding: 8px;\n	box-sizing: border-box;\n	background: #2b2b34;\n	border: 1px solid #555;\n	border-radius: 8px;\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\n	color: #ddd;\n	font-family: Arial, Helvetica, sans-serif;\n	z-index: 100010;\n	overflow: auto;\n}\n#fairy-post-bubble-panel[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-content {\n	display: flex;\n	flex-wrap: nowrap;\n	align-items: flex-start;\n	justify-content: flex-start;\n	gap: 10px;\n}\n.fairy-post-bubble-column {\n	display: flex;\n	flex-direction: column;\n	gap: 6px;\n	flex: 0 0 auto;\n}\n.fairy-post-bubble-title {\n	height: 16px;\n	line-height: 16px;\n	font-size: 12px;\n	font-weight: bold;\n	color: #cfd6e6;\n	text-align: left;\n}\n.fairy-post-bubble-board {\n	position: relative;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	isolation: isolate;\n}\n#fairy-post-bubble-canvas {\n	display: block;\n	position: static;\n	top: auto;\n	right: auto;\n	bottom: auto;\n	left: auto;\n	margin: 0;\n	transform: none;\n	width: 256px;\n	height: 256px;\n	background-color: #e8e8e8;\n	background-image:\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%),\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%);\n	background-size: 16px 16px;\n	background-position: 0 0, 8px 8px;\n	cursor: crosshair;\n	touch-action: none;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666;\n}\n.fairy-post-bubble-guide {\n	position: absolute;\n	left: 0;\n	top: 0;\n	display: block;\n	width: 256px;\n	height: 256px;\n	box-sizing: border-box;\n	pointer-events: none;\n	z-index: 10;\n	overflow: visible;\n}\n.fairy-post-bubble-guide path {\n	fill: rgba(61, 109, 240, 0.1);\n	stroke: #3d6df0;\n	stroke-width: 2;\n	stroke-dasharray: 6 4;\n	stroke-linejoin: round;\n	vector-effect: non-scaling-stroke;\n}\n#fairy-post-bubble-preview {\n	display: block;\n	position: static;\n	top: auto;\n	right: auto;\n	bottom: auto;\n	left: auto;\n	margin: 0;\n	transform: none;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	background-color: transparent;\n	border-radius: 6px;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-preview[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-preview-slot {\n	position: relative;\n	width: 256px;\n	height: 256px;\n	flex: 0 0 auto;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n	overflow: hidden;\n	background: #1b1b21;\n	border-radius: 6px;\n	box-shadow: 0 0 0 1px #666;\n	color: #888;\n	font-size: 14px;\n}\n.fairy-post-bubble-actions {\n	display: flex;\n	flex-direction: column;\n	gap: 6px;\n	width: 116px;\n	flex: 0 0 auto;\n	margin-top: 22px;\n}\n.fairy-post-bubble-actions button {\n	height: 32px;\n	padding: 0 6px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-actions button:hover {\n	background: #4a4a58;\n}\n.fairy-post-bubble-actions button:disabled {\n	opacity: 0.45;\n	cursor: not-allowed;\n}\n.fairy-post-bubble-actions button.fairy-post-bubble-delete {\n	background: #a83232;\n	border-color: #d14a4a;\n	color: #fff;\n}\n.fairy-post-bubble-actions button.fairy-post-bubble-delete:hover {\n	background: #c0392b;\n}\n.fairy-post-bubble-settings {\n	display: flex;\n	flex-direction: column;\n	gap: 4px;\n	margin-top: 2px;\n}\n.fairy-post-bubble-setting-title {\n	margin-top: 4px;\n	color: #cfd6e6;\n	font-size: 11px;\n	font-weight: bold;\n	line-height: 14px;\n}\n.fairy-post-bubble-setting-row {\n	display: flex;\n	align-items: center;\n	gap: 4px;\n	color: #cfd6e6;\n	font-size: 11px;\n	line-height: 24px;\n}\n.fairy-post-bubble-setting-row > span:first-child {\n	width: 10px;\n	flex: 0 0 10px;\n}\n.fairy-post-bubble-setting-row input {\n	width: 60px;\n	height: 24px;\n	padding: 0 4px;\n	box-sizing: border-box;\n	background: #1e1e25;\n	border: 1px solid #555;\n	border-radius: 3px;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-setting-row input:focus {\n	outline: 1px solid #5b84ff;\n	outline-offset: 0;\n}\n.fairy-post-bubble-setting-row input::-webkit-outer-spin-button,\n.fairy-post-bubble-setting-row input::-webkit-inner-spin-button {\n	margin: 0;\n	-webkit-appearance: none;\n}\n.fairy-post-bubble-setting-unit {\n	width: 14px;\n	flex: 0 0 14px;\n	color: #9da5b5;\n}\n#fairy-post-bubble-toolbar {\n	display: flex;\n	position: relative;\n	align-items: center;\n	gap: 8px;\n	width: 100%;\n	height: 44px;\n	padding: 0 10px;\n	margin-top: 8px;\n	background: #2b2b34;\n	color: #ddd;\n	box-sizing: border-box;\n	border: 1px solid #555;\n	border-radius: 6px;\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\n}\n#fairy-post-bubble-toolbar button {\n	height: 28px;\n	padding: 0 10px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n#fairy-post-bubble-toolbar button:hover {\n	background: #4a4a58;\n}\n#fairy-post-bubble-toolbar button:active {\n	transform: translateY(1px);\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="close"] {\n	width: 28px;\n	padding: 0;\n	font-size: 18px;\n	line-height: 1;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] {\n	width: 34px;\n	padding: 0;\n	display: flex;\n	align-items: center;\n	justify-content: center;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] svg {\n	display: block;\n	width: 20px;\n	height: 20px;\n	pointer-events: none;\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="save"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n#fairy-post-bubble-toolbar button[data-bubble-action="save"]:hover {\n	background: #4f7df5;\n}\n#fairy-post-bubble-toolbar button:disabled {\n	opacity: 0.5;\n	cursor: not-allowed;\n	transform: none;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu] {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	white-space: nowrap;\n}\n#fairy-post-bubble-toolbar button[data-bubble-menu][aria-expanded="true"] {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n.fairy-post-bubble-size-meter {\n	margin-left: auto;\n	display: flex;\n	flex-direction: column;\n	justify-content: center;\n	gap: 3px;\n	width: 112px;\n	min-width: 96px;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-size-track {\n	width: 100%;\n	height: 6px;\n	background: #17171d;\n	border: 1px solid #555;\n	border-radius: 3px;\n	overflow: hidden;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-size-fill {\n	width: 0%;\n	height: 100%;\n	background: #43a047;\n	transition: width 0.15s linear, background-color 0.15s linear;\n}\n.fairy-post-bubble-size-text {\n	color: #bbb;\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\n	text-align: right;\n	white-space: nowrap;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button {\n	display: flex;\n	align-items: center;\n	justify-content: flex-start;\n	gap: 8px;\n	width: 100%;\n	height: 30px;\n	padding: 0 8px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.is-active {\n	background: #3d6df0;\n	border-color: #7a9cff;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="image"] {\n	left: auto;\n	right: 0;\n	min-width: 300px;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url {\n	display: flex;\n	align-items: center;\n	gap: 5px;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url input {\n	flex: 1 1 auto;\n	min-width: 0;\n	height: 28px;\n	padding: 0 7px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #222229;\n	color: #eee;\n	font: 11px/1 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url input::placeholder {\n	color: #888;\n}\n#fairy-post-bubble-toolbar .fairy-post-image-url button {\n	flex: 0 0 auto;\n	width: auto;\n	padding: 0 10px;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"] {\n	display: grid;\n	grid-template-columns: repeat(4, 30px);\n	gap: 6px;\n	min-width: 0;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option {\n	width: 30px;\n	height: 30px;\n	padding: 0;\n	border: 2px solid #ddd;\n	border-radius: 50%;\n	background: var(--swatch, #000);\n	box-sizing: border-box;\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\n	border-color: #fff;\n	transform: scale(1.08);\n}\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\n	border-color: #fff;\n	box-shadow: 0 0 0 2px #3d6df0;\n}\n#fairy-post-bubble-status {\n	display: flex;\n	justify-content: flex-end;\n	margin-top: 4px;\n	pointer-events: none;\n	box-sizing: border-box;\n}\n#fairy-post-bubble-status[hidden] {\n	display: none !important;\n}\n#fairy-post-bubble-status > span {\n	max-width: 100%;\n	padding: 3px 7px;\n	background: rgba(30, 30, 38, 0.94);\n	border: 1px solid #7a3b3b;\n	border-radius: 4px;\n	color: #ffb3b3;\n	font-size: 12px;\n}\n#fairy-post-bubble-image-input {\n	position: fixed;\n	left: -10000px;\n	top: 0;\n	width: 1px;\n	height: 1px;\n	opacity: 0;\n	pointer-events: none;\n}\n.fairy-post-bubble-stage {\n	position: absolute;\n	left: 0;\n	top: 0;\n	display: block;\n	width: 256px;\n	height: 256px;\n	z-index: 20;\n	touch-action: none;\n	border-radius: 6px;\n	background: transparent;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-stage[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-panel.is-placing .fairy-post-bubble-toolbar button {\n	pointer-events: none;\n	opacity: 0.35;\n}\n.fairy-post-bubble-placement {\n	display: flex;\n	align-items: center;\n	gap: 6px;\n	margin-top: 6px;\n	padding: 4px 6px;\n	background: #222229;\n	border: 1px solid #555;\n	border-radius: 5px;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-placement[hidden] {\n	display: none !important;\n}\n.fairy-post-bubble-placement-step {\n	flex: 1 1 auto;\n	text-align: center;\n	color: #bbb;\n	font-size: 12px;\n	white-space: nowrap;\n}\n.fairy-post-bubble-placement button {\n	height: 28px;\n	padding: 0 9px;\n	border: 1px solid #555;\n	border-radius: 4px;\n	background: #3a3a45;\n	color: #eee;\n	cursor: pointer;\n	font: 12px/1 Arial, Helvetica, sans-serif;\n}\n.fairy-post-bubble-placement button[data-bubble-place="confirm"] {\n	background: #3d6df0;\n	border-color: #5b86ff;\n	font-weight: bold;\n}\n.fairy-post-bubble-text-overlay {\n	position: absolute;\n	z-index: 30;\n	border: 1px dashed #7a9cff;\n	border-radius: 3px;\n	background: rgba(61, 109, 240, 0.08);\n	transform-origin: center center;\n	touch-action: none;\n	overflow: visible;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-text-content {\n	display: block;\n	width: 100%;\n	height: 100%;\n	padding: 6px;\n	border: none;\n	border-radius: 3px;\n	background: transparent;\n	color: inherit;\n	outline: none;\n	overflow: hidden;\n	white-space: pre;\n	word-break: normal;\n	cursor: text;\n	box-sizing: border-box;\n}\n.fairy-post-bubble-text-content:empty::before {\n	content: attr(data-placeholder);\n	color: rgba(160, 160, 170, 0.85);\n	pointer-events: none;\n}\n.fairy-post-bubble-text-drag {\n	position: absolute;\n	left: 0;\n	top: -23px;\n	height: 18px;\n	line-height: 18px;\n	padding: 0 7px;\n	border: 1px solid #5b86ff;\n	border-radius: 4px;\n	background: #2b2b34;\n	color: #dbe6ff;\n	cursor: move;\n	font: 11px/18px Arial, Helvetica, sans-serif;\n	user-select: none;\n	white-space: nowrap;\n}\n.fairy-post-bubble-text-rotate {\n	position: absolute;\n	right: -12px;\n	top: -12px;\n	width: 24px;\n	height: 24px;\n	padding: 0;\n	border: 1px solid #ffd166;\n	border-radius: 50%;\n	background: #2b2b34;\n	color: #ffd166;\n	cursor: grab;\n	font: 16px/22px Arial, Helvetica, sans-serif;\n	user-select: none;\n}\n';
 
   // src/ui/media.js
   function registerMediaEntry(entry) {
@@ -4863,6 +4880,10 @@
     RED_PACKET_CLAIM_CONTENT,
     RED_PACKET_RESULT_CONTENT,
     RED_PACKET_REJECT_CONTENT,
+    SCRATCH_CARD_CONTENT,
+    SCRATCH_CARD_REQUEST_CONTENT,
+    SCRATCH_CARD_RESULT_CONTENT,
+    SCRATCH_CARD_REJECT_CONTENT,
     GIFT_CONTENT,
     GIFT_ACK_CONTENT,
     BUBBLE_CONTENT,
@@ -4982,6 +5003,13 @@
     const toast = document.getElementById("fairy-post-share-toast");
     if (toast) toast.hidden = true;
   }
+  function scratchCardIcon() {
+    return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<rect x="3" y="5.5" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+	<path d="M7 9.8h6M7 12.5h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+	<circle cx="17" cy="12" r="2.6" fill="none" stroke="#ffd166" stroke-width="1.5" stroke-dasharray="1.5 1.5"/>
+</svg>`;
+  }
   function onDocumentFocusIn(event) {
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -5019,7 +5047,8 @@
       closeFilePanel();
       closeVoicePanel();
       closeRedPacketPanel();
-      for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+      closeScratchCardPanel();
+      for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.scratchCardLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
         if (button) {
           button.style.display = "none";
           button.style.visibility = "hidden";
@@ -5069,6 +5098,12 @@
       document.body.appendChild(redPacketLauncher);
     }
     state.redPacketLauncher = redPacketLauncher;
+    let scratchCardLauncher = document.getElementById(SCRATCH_CARD_LAUNCHER_ID);
+    if (!scratchCardLauncher) {
+      scratchCardLauncher = createScratchCardLauncher();
+      document.body.appendChild(scratchCardLauncher);
+    }
+    state.scratchCardLauncher = scratchCardLauncher;
     let cacheLauncher = document.getElementById(CACHE_LAUNCHER_ID);
     if (!cacheLauncher) {
       cacheLauncher = createCacheLauncher();
@@ -5103,7 +5138,7 @@
     const top = inputRect.top - 34 - 6;
     state.floatingBase = { left, top };
     positionFloatingLaunchers();
-    for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
+    for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, scratchCardLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
       installFloatingDrag(button);
     }
     applyLauncherVisibility();
@@ -5111,7 +5146,7 @@
   }
   function applyLauncherVisibility() {
     const show = !state.buttonsCollapsed;
-    for (const button of [state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+    for (const button of [state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.scratchCardLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
       if (!button) continue;
       button.style.display = show ? "flex" : "none";
       button.style.visibility = show ? "visible" : "hidden";
@@ -5131,6 +5166,7 @@
       closeFilePanel();
       closeVoicePanel();
       closeRedPacketPanel();
+      closeScratchCardPanel();
       closeCacheModal();
       closeGiftUi();
       closeEmojiPanel();
@@ -5154,6 +5190,7 @@
     state.fileLauncher?.remove();
     state.voiceLauncher?.remove();
     state.redPacketLauncher?.remove();
+    state.scratchCardLauncher?.remove();
     state.cacheLauncher?.remove();
     state.toggleLauncher = null;
     state.emojiLauncher = null;
@@ -5166,10 +5203,11 @@
     state.fileLauncher = null;
     state.voiceLauncher = null;
     state.redPacketLauncher = null;
+    state.scratchCardLauncher = null;
     state.cacheLauncher = null;
   }
   function removeLegacyLaunchers() {
-    for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+    for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, SCRATCH_CARD_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
       const element = document.getElementById(id);
       if (element) element.remove();
     }
@@ -5184,6 +5222,7 @@
     state.fileLauncher = null;
     state.voiceLauncher = null;
     state.redPacketLauncher = null;
+    state.scratchCardLauncher = null;
     state.cacheLauncher = null;
   }
   function createUiSwitchLauncher() {
@@ -5217,11 +5256,12 @@
       [state.fileLauncher, 114],
       [state.voiceLauncher, 152],
       [state.redPacketLauncher, 190],
-      [state.giftLauncher, 228],
-      [state.receivedGiftLauncher, 266],
-      [state.shareLauncher, 304],
-      [state.cacheLauncher, 342],
-      [state.uiSwitchLauncher, 380]
+      [state.scratchCardLauncher, 228],
+      [state.giftLauncher, 266],
+      [state.receivedGiftLauncher, 304],
+      [state.shareLauncher, 342],
+      [state.cacheLauncher, 380],
+      [state.uiSwitchLauncher, 418]
     ];
     for (const [button, offset] of items) {
       if (!button) continue;
@@ -5259,6 +5299,7 @@
         closeFilePanel();
         closeVoicePanel();
         closeRedPacketPanel();
+        closeScratchCardPanel();
         closeCacheModal();
         closeEmojiPanel();
         closeBubbleUi();
@@ -5268,7 +5309,7 @@
       const base = state.floatingBase;
       if (!base) return;
       const minX = 4 - (base.left - 38);
-      const maxX = window.innerWidth - 4 - (base.left + 414);
+      const maxX = window.innerWidth - 4 - (base.left + 452);
       const minY = 4 - base.top;
       const maxY = window.innerHeight - 4 - (base.top + 34);
       state.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -5306,6 +5347,7 @@
     closeFilePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeScratchCardPanel();
     closeCacheModal();
     closeMenus();
     closeGiftUi();
@@ -5380,6 +5422,9 @@
 		<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
 	</svg>
 </button>
+<button type="button" data-v2-panel="scratchcard" title="FairyPost\u522E\u522E\u5361" aria-label="FairyPost\u522E\u522E\u5361">
+	${scratchCardIcon()}
+</button>
 <button type="button" data-v2-gift="send" title="\u8D60\u9001\u793C\u7269" aria-label="\u8D60\u9001\u793C\u7269">
 	${giftIcon("send")}
 </button>
@@ -5414,6 +5459,7 @@
         closeFilePanel();
         closeVoicePanel();
         closeRedPacketPanel();
+        closeScratchCardPanel();
         closeCacheModal();
         closeGiftPicker(false);
         closeGiftConfirm();
@@ -5458,11 +5504,14 @@
         toggleVoicePanel();
       } else if (panel === "redpacket") {
         toggleRedPacketPanel();
+      } else if (panel === "scratchcard") {
+        toggleScratchCardPanel();
       } else if (panel === "cache") {
         closePanel();
         closeFilePanel();
         closeVoicePanel();
         closeRedPacketPanel();
+        closeScratchCardPanel();
         if (state.cacheModal && !state.cacheModal.hidden) closeCacheModal();
         else openCacheModal();
       }
@@ -5483,6 +5532,7 @@
       file: Boolean(state.filePanel && !state.filePanel.hidden),
       voice: Boolean(state.voicePanel && !state.voicePanel.hidden),
       redpacket: Boolean(state.redPacketPanel && !state.redPacketPanel.hidden),
+      scratchcard: Boolean(state.scratchCardPanel && !state.scratchCardPanel.hidden),
       cache: Boolean(state.cacheModal && !state.cacheModal.hidden)
     };
     for (const [name, button] of state.v2Buttons) {
@@ -5501,6 +5551,7 @@
     closeFilePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeScratchCardPanel();
     closeCacheModal();
     closeGiftUi();
     closeEmojiPanel();
@@ -5775,6 +5826,7 @@
     closeFilePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeScratchCardPanel();
     closeGiftUi();
     closeBubbleUi();
     const panel = ensureEmojiPanel();
@@ -6183,6 +6235,22 @@
     });
     return button;
   }
+  function createScratchCardLauncher() {
+    injectStyle();
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = SCRATCH_CARD_LAUNCHER_ID;
+    button.title = "FairyPost\u522E\u522E\u5361";
+    button.setAttribute("aria-label", "FairyPost\u522E\u522E\u5361");
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML = scratchCardIcon();
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleScratchCardPanel();
+    });
+    return button;
+  }
   function createCacheLauncher() {
     injectStyle();
     const button = document.createElement("button");
@@ -6215,6 +6283,7 @@
     closeFilePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeScratchCardPanel();
     closeGiftUi();
     closeEmojiPanel();
     closeBubbleUi();
@@ -6425,6 +6494,7 @@
     closePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeScratchCardPanel();
     closeGiftUi();
     closeEmojiPanel();
     closeBubbleUi();
@@ -6565,6 +6635,7 @@
     closePanel();
     closeFilePanel();
     closeRedPacketPanel();
+    closeScratchCardPanel();
     closeGiftUi();
     closeEmojiPanel();
     closeBubbleUi();
@@ -6897,6 +6968,7 @@
     closePanel();
     closeFilePanel();
     closeVoicePanel();
+    closeScratchCardPanel();
     closeGiftUi();
     closeEmojiPanel();
     closeBubbleUi();
@@ -7407,6 +7479,583 @@
     state.incomingRedPackets.clear();
     state.outgoingRedPackets.clear();
   }
+  function createScratchCardRow() {
+    const panel = state.scratchCardPanel;
+    const rows = panel?.querySelector(`#${SCRATCH_CARD_ROWS_ID}`);
+    if (!rows || rows.children.length >= MAX_SCRATCH_CARD_ROWS) return null;
+    const row = document.createElement("div");
+    row.className = "fairy-post-scratchcard-row";
+    row.innerHTML = `
+	<span class="fairy-post-scratchcard-label">\u522E\u522E\u5361\u5185\u5BB9</span>
+	<input type="text" class="fairy-post-scratchcard-text" maxlength="${MAX_SCRATCH_CARD_TEXT_LENGTH}" placeholder="\u6587\u5B57\u5185\u5BB9" aria-label="\u6587\u5B57\u5185\u5BB9" autocomplete="off">
+	<span class="fairy-post-scratchcard-label">\u6570\u91CF</span>
+	<input type="number" class="fairy-post-scratchcard-count" min="1" max="${MAX_SCRATCH_CARD_COUNT}" step="1" inputmode="numeric" value="1" placeholder="\u540C\u7B7E\u6570\u91CF" aria-label="\u540C\u7B7E\u6570\u91CF">
+	<button type="button" class="fairy-post-scratchcard-remove" data-scratchcard-action="remove" title="\u5220\u9664\u7B7E\u79CD\u7C7B" aria-label="\u5220\u9664\u7B7E\u79CD\u7C7B">\xD7</button>`;
+    rows.appendChild(row);
+    updateScratchCardPanel();
+    return row;
+  }
+  function createScratchCardPanel() {
+    if (state.scratchCardPanel) return;
+    injectStyle();
+    const panel = document.createElement("div");
+    panel.id = SCRATCH_CARD_PANEL_ID;
+    panel.hidden = true;
+    panel.innerHTML = `
+<div class="fairy-post-scratchcard-header">
+	<span>\u522E\u522E\u5361</span>
+	<button type="button" class="fairy-post-scratchcard-close" data-scratchcard-action="close" title="\u5173\u95ED\u522E\u522E\u5361\u9762\u677F">\xD7</button>
+</div>
+<div id="${SCRATCH_CARD_ROWS_ID}" class="fairy-post-scratchcard-rows"></div>
+<button type="button" class="fairy-post-scratchcard-add" data-scratchcard-action="add" title="\u6DFB\u52A0\u7B7E\u79CD\u7C7B\uFF08\u6700\u591A${MAX_SCRATCH_CARD_ROWS}\u884C\uFF09" aria-label="\u6DFB\u52A0\u7B7E\u79CD\u7C7B">\uFF0B</button>
+<div class="fairy-post-scratchcard-footer">
+	<span class="fairy-post-scratchcard-mode-label">\u53D1\u5E03\u6A21\u5F0F</span>
+	<select id="${SCRATCH_CARD_MODE_ID}" class="fairy-post-scratchcard-mode" aria-label="\u522E\u522E\u5361\u6A21\u5F0F">
+		<option value="blind">\u5B8C\u5168\u76F2\u76D2</option>
+		<option value="public">\u516C\u5F00\u5185\u5BB9</option>
+	</select>
+	<button type="button" class="fairy-post-scratchcard-send" id="${SCRATCH_CARD_SEND_ID}" data-scratchcard-action="send">\u53D1\u9001</button>
+</div>
+<div id="${SCRATCH_CARD_STATUS_ID}" class="fairy-post-scratchcard-status" hidden></div>`;
+    document.body.appendChild(panel);
+    state.scratchCardPanel = panel;
+    panel.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const button = target?.closest("[data-scratchcard-action]");
+      if (!button) return;
+      const action = button.dataset.scratchcardAction;
+      if (action === "close") {
+        closeScratchCardPanel();
+      } else if (action === "add") {
+        createScratchCardRow();
+      } else if (action === "remove") {
+        button.closest(".fairy-post-scratchcard-row")?.remove();
+        updateScratchCardPanel();
+      } else if (action === "send") {
+        void sendScratchCard();
+      }
+    });
+    panel.addEventListener("input", () => updateScratchCardPanel());
+    panel.addEventListener("change", () => updateScratchCardPanel());
+    createScratchCardRow();
+    updateScratchCardPanel();
+  }
+  function setScratchCardStatus(text) {
+    if (!state.scratchCardPanel) return;
+    const status = state.scratchCardPanel.querySelector(`#${SCRATCH_CARD_STATUS_ID}`);
+    if (!status) return;
+    status.textContent = String(text || "");
+    status.hidden = !text;
+    if (!state.scratchCardPanel.hidden) positionScratchCardPanel();
+  }
+  function scratchCardFormValue() {
+    const panel = state.scratchCardPanel;
+    if (!panel) return { entries: [], total: 0, mode: "blind", valid: false };
+    const rows = Array.from(panel.querySelectorAll(".fairy-post-scratchcard-row"));
+    const entries = [];
+    let total = 0;
+    let valid = rows.length > 0 && rows.length <= MAX_SCRATCH_CARD_ROWS;
+    for (const row of rows) {
+      const text = String(row.querySelector(".fairy-post-scratchcard-text")?.value || "").trim();
+      const count = Number(row.querySelector(".fairy-post-scratchcard-count")?.value);
+      if (!text || text.length > MAX_SCRATCH_CARD_TEXT_LENGTH || !Number.isInteger(count) || count < 1 || count > MAX_SCRATCH_CARD_COUNT) {
+        valid = false;
+      }
+      entries.push({ text, count: Number.isInteger(count) ? count : 0 });
+      if (Number.isInteger(count) && count >= 1 && count <= MAX_SCRATCH_CARD_COUNT) {
+        total += count;
+      }
+    }
+    const modeValue = panel.querySelector(`#${SCRATCH_CARD_MODE_ID}`)?.value;
+    const mode = modeValue === "public" ? "public" : modeValue === "blind" ? "blind" : "";
+    if (!mode) valid = false;
+    return { entries, total, mode, valid };
+  }
+  function updateScratchCardPanel() {
+    if (!state.scratchCardPanel) return;
+    const panel = state.scratchCardPanel;
+    const rows = panel.querySelectorAll(".fairy-post-scratchcard-row");
+    const add = panel.querySelector(".fairy-post-scratchcard-add");
+    const send = panel.querySelector(`#${SCRATCH_CARD_SEND_ID}`);
+    if (add) add.disabled = rows.length >= MAX_SCRATCH_CARD_ROWS;
+    if (send) send.disabled = state.sending || !scratchCardFormValue().valid;
+  }
+  function positionScratchCardPanel() {
+    const anchor = state.uiMode === "embedded" ? state.v2Buttons.get("scratchcard") : state.scratchCardLauncher;
+    if (!state.scratchCardPanel || state.scratchCardPanel.hidden || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const width = state.scratchCardPanel.offsetWidth || 460;
+    const height = state.scratchCardPanel.offsetHeight || 300;
+    let left = rect.left;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    let bottom = window.innerHeight - rect.top + 8;
+    const maxBottom = window.innerHeight - height - 8;
+    if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
+    bottom = Math.max(8, bottom);
+    state.scratchCardPanel.style.left = `${Math.round(left)}px`;
+    state.scratchCardPanel.style.top = "auto";
+    state.scratchCardPanel.style.bottom = `${Math.round(bottom)}px`;
+  }
+  function openScratchCardPanel() {
+    closePanel();
+    closeFilePanel();
+    closeVoicePanel();
+    closeRedPacketPanel();
+    closeGiftUi();
+    closeEmojiPanel();
+    closeBubbleUi();
+    if (!state.scratchCardPanel) createScratchCardPanel();
+    if (!state.scratchCardPanel) return;
+    if (!state.scratchCardPanel.querySelector(".fairy-post-scratchcard-row")) {
+      createScratchCardRow();
+    }
+    closeMenus();
+    setScratchCardStatus("");
+    updateScratchCardPanel();
+    state.scratchCardPanel.hidden = false;
+    state.scratchCardPanel.style.visibility = "hidden";
+    state.scratchCardLauncher?.setAttribute("aria-expanded", "true");
+    state.v2Buttons.get("scratchcard")?.setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => {
+      if (!state.scratchCardPanel || state.scratchCardPanel.hidden) return;
+      positionScratchCardPanel();
+      state.scratchCardPanel.style.visibility = "";
+    });
+  }
+  function closeScratchCardPanel() {
+    if (!state.scratchCardPanel) return;
+    state.scratchCardPanel.hidden = true;
+    state.scratchCardPanel.style.visibility = "";
+    state.scratchCardLauncher?.setAttribute("aria-expanded", "false");
+    state.v2Buttons.get("scratchcard")?.setAttribute("aria-expanded", "false");
+  }
+  function toggleScratchCardPanel() {
+    if (state.scratchCardPanel && !state.scratchCardPanel.hidden) {
+      closeScratchCardPanel();
+    } else {
+      openScratchCardPanel();
+    }
+  }
+  function resetScratchCardForm() {
+    const panel = state.scratchCardPanel;
+    if (!panel) return;
+    const rows = panel.querySelector(`#${SCRATCH_CARD_ROWS_ID}`);
+    if (rows) rows.replaceChildren();
+    const mode = panel.querySelector(`#${SCRATCH_CARD_MODE_ID}`);
+    if (mode) mode.value = "blind";
+    createScratchCardRow();
+    updateScratchCardPanel();
+  }
+  async function sendScratchCard() {
+    if (state.sending) return;
+    const { entries, total, mode, valid } = scratchCardFormValue();
+    if (!valid) {
+      setScratchCardStatus("\u8BF7\u586B\u5199\u5B8C\u6574\u7684\u6587\u5B57\u5185\u5BB9\u548C\u540C\u7B7E\u6570\u91CF\uFF081-99\uFF09");
+      return;
+    }
+    if (!window.ChatRoomData || typeof ServerSend !== "function") {
+      setScratchCardStatus("\u5F53\u524D\u4E0D\u5728\u804A\u5929\u5BA4");
+      return;
+    }
+    const id = makeTransferId();
+    const senderName = getNickname(window.Player);
+    const rows = entries.map(({ text, count }) => ({ text, count }));
+    const record = {
+      id,
+      mode,
+      rows,
+      total,
+      tickets: rows.flatMap((row) => Array(row.count).fill(row.text)),
+      drawCount: 0,
+      claimed: /* @__PURE__ */ new Map(),
+      createdAt: Date.now(),
+      senderName
+    };
+    const publicContent = rows.map(({ text, count }) => `${count}\u6761\u201C${text}\u201D`).join("\uFF0C");
+    const actionText = mode === "public" ? `${senderName}\u53D1\u5E03\u4E86\u4E00\u5F20\u522E\u522E\u5361\uFF0C\u5176\u4E2D\u6709${publicContent}` : `${senderName}\u53D1\u5E03\u4E86\u4E00\u5F20\u522E\u522E\u5361\uFF0C\u5171\u6709${total}\u6761\u5185\u5BB9`;
+    state.sending = true;
+    updateScratchCardPanel();
+    setScratchCardStatus("\u6B63\u5728\u53D1\u9001...");
+    try {
+      ServerSend("ChatRoomChat", {
+        Type: "Action",
+        Content: ACTION_PLACEHOLDER,
+        Dictionary: [{
+          Tag: ACTION_PLACEHOLDER,
+          Text: actionText
+        }]
+      });
+      state.outgoingScratchCards.set(id, record);
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: SCRATCH_CARD_CONTENT,
+        Dictionary: [{
+          Tag: SCRATCH_CARD_CONTENT,
+          V: PROTO,
+          MV: MOD_VERSION,
+          ID: id,
+          N: total,
+          M: mode
+        }]
+      });
+      const selfMember = Number(window.Player?.MemberNumber) || 0;
+      const ownPacket = {
+        id,
+        total,
+        mode,
+        sender: window.Player,
+        senderMemberNumber: selfMember,
+        senderName,
+        claimed: false,
+        requesting: false,
+        finished: false,
+        timer: null
+      };
+      state.incomingScratchCards.set(id, ownPacket);
+      createScratchCardCard(ownPacket);
+      resetScratchCardForm();
+      closeScratchCardPanel();
+    } catch (error) {
+      console.error("[FairyPost] scratch card send failed", error);
+      state.outgoingScratchCards.delete(id);
+      setScratchCardStatus("\u522E\u522E\u5361\u53D1\u9001\u5931\u8D25");
+    } finally {
+      state.sending = false;
+      updateScratchCardPanel();
+      updateFilePanelState();
+      if (state.redPacketPanel && !state.redPacketPanel.hidden) updateRedPacketPanel();
+    }
+  }
+  function cleanupScratchCardPanel() {
+    state.scratchCardPanel?.remove();
+    state.scratchCardPanel = null;
+  }
+  function createScratchCardCard(entry) {
+    const card = document.createElement("div");
+    card.className = "ChatMessage ChatMessageAction";
+    card.dataset.time = getChatTime();
+    card.dataset.sender = String(entry.senderMemberNumber);
+    card.dataset.fairyPost = "scratchcard";
+    card.style.maxWidth = "100%";
+    card.style.padding = "4px 0";
+    card.style.setProperty("--label-color", entry.sender?.LabelColor || "#888888");
+    const row = document.createElement("div");
+    row.className = "fairy-post-scratchcard-card-row";
+    const icon = document.createElement("div");
+    icon.className = "fairy-post-scratchcard-icon";
+    icon.textContent = "\u{1F3AB}";
+    const info = document.createElement("div");
+    info.className = "fairy-post-scratchcard-info";
+    const title = document.createElement("div");
+    title.className = "fairy-post-scratchcard-title";
+    title.textContent = "\u522E\u522E\u5361";
+    const meta = document.createElement("div");
+    meta.className = "fairy-post-scratchcard-meta";
+    meta.textContent = `${entry.mode === "public" ? "\u516C\u5F00\u5185\u5BB9" : "\u5B8C\u5168\u76F2\u76D2"} \xB7 \u5171${entry.total}\u6761`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fairy-post-scratchcard-button";
+    button.textContent = "\u522E\u5F00";
+    const note = document.createElement("div");
+    note.className = "fairy-post-scratchcard-note";
+    note.hidden = true;
+    info.append(title, meta);
+    row.append(icon, info, button);
+    card.append(row, note);
+    try {
+      appendChatCard(card);
+    } catch (error) {
+      console.warn("[FairyPost] append scratch card failed", error);
+      document.getElementById("TextAreaChatLog")?.appendChild(card);
+    }
+    entry.card = card;
+    entry.button = button;
+    entry.note = note;
+    entry.claimed = Boolean(entry.claimed);
+    entry.finished = Boolean(entry.finished);
+    entry.requesting = Boolean(entry.requesting);
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      drawScratchCard(entry);
+    });
+  }
+  function clearScratchCardTimer(packet) {
+    if (packet?.timer) {
+      clearTimeout(packet.timer);
+      packet.timer = null;
+    }
+  }
+  function sendScratchCardRequest(packet) {
+    ServerSend("ChatRoomChat", {
+      Type: "Hidden",
+      Content: SCRATCH_CARD_REQUEST_CONTENT,
+      Target: packet.senderMemberNumber,
+      Dictionary: [{
+        Tag: SCRATCH_CARD_REQUEST_CONTENT,
+        V: PROTO,
+        MV: MOD_VERSION,
+        ID: packet.id,
+        To: packet.senderMemberNumber
+      }]
+    });
+  }
+  function scheduleScratchCardRetry(packet, attempt) {
+    const delays = [500, 1e3, 2e3, 4e3];
+    const delay = delays[attempt];
+    if (!Number.isFinite(delay)) {
+      packet.timer = setTimeout(() => {
+        if (!packet.requesting || packet.claimed || packet.finished) return;
+        packet.requesting = false;
+        if (packet.button) {
+          packet.button.disabled = false;
+          packet.button.textContent = "\u522E\u5F00";
+        }
+        if (packet.note) {
+          packet.note.hidden = false;
+          packet.note.textContent = "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5";
+        }
+      }, 4e3);
+      return;
+    }
+    packet.timer = setTimeout(() => {
+      if (!packet.requesting || packet.claimed || packet.finished) return;
+      try {
+        sendScratchCardRequest(packet);
+      } catch (error) {
+        console.warn("[FairyPost] scratch card retry failed", error);
+      }
+      scheduleScratchCardRetry(packet, attempt + 1);
+    }, delay);
+  }
+  function drawScratchCard(packet) {
+    if (!packet || packet.finished || packet.claimed || packet.requesting) return;
+    if (!window.ChatRoomData || typeof ServerSend !== "function") return;
+    if (packet.senderMemberNumber === Number(window.Player?.MemberNumber)) {
+      const outgoing = state.outgoingScratchCards.get(packet.id);
+      if (!outgoing) {
+        packet.finished = true;
+        if (packet.button) {
+          packet.button.disabled = true;
+          packet.button.textContent = "\u5DF2\u8FC7\u671F";
+        }
+        if (packet.note) {
+          packet.note.hidden = false;
+          packet.note.textContent = "\u522E\u522E\u5361\u8BB0\u5F55\u5DF2\u5931\u6548";
+        }
+        return;
+      }
+      const result = assignScratchCardDraw(outgoing, Number(window.Player?.MemberNumber));
+      if (!result) {
+        packet.finished = true;
+        if (packet.button) {
+          packet.button.disabled = true;
+          packet.button.textContent = "\u5DF2\u522E\u5B8C";
+        }
+        if (packet.note) {
+          packet.note.hidden = false;
+          packet.note.textContent = "\u522E\u522E\u5361\u5DF2\u7ECF\u522E\u5B8C";
+        }
+        return;
+      }
+      settleScratchCardDraw(packet, result);
+      return;
+    }
+    packet.requesting = true;
+    if (packet.button) {
+      packet.button.disabled = true;
+      packet.button.textContent = "\u8BF7\u6C42\u4E2D...";
+    }
+    if (packet.note) {
+      packet.note.hidden = true;
+      packet.note.textContent = "";
+    }
+    try {
+      sendScratchCardRequest(packet);
+    } catch (error) {
+      console.warn("[FairyPost] scratch card request failed, retrying", error);
+      if (packet.note) {
+        packet.note.hidden = false;
+        packet.note.textContent = "\u8BF7\u6C42\u53D1\u9001\u5931\u8D25\uFF0C\u6B63\u5728\u91CD\u8BD5";
+      }
+    }
+    scheduleScratchCardRetry(packet, 0);
+  }
+  function handleScratchCardEnvelope(data, sender) {
+    if (!sender || !window.ChatRoomData) return;
+    const member = Number(sender.MemberNumber) || 0;
+    if (!member || member === Number(window.Player?.MemberNumber)) return;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === SCRATCH_CARD_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    const total = Number(entry.N);
+    if (!Number.isInteger(total) || total < 1 || total > MAX_SCRATCH_CARD_ROWS * MAX_SCRATCH_CARD_COUNT) return;
+    const mode = entry.M === "public" ? "public" : "blind";
+    if (state.incomingScratchCards.has(entry.ID)) return;
+    const packet = {
+      id: entry.ID,
+      total,
+      mode,
+      sender,
+      senderMemberNumber: member,
+      senderName: getNickname(sender),
+      claimed: false,
+      requesting: false,
+      finished: false,
+      timer: null
+    };
+    state.incomingScratchCards.set(packet.id, packet);
+    createScratchCardCard(packet);
+  }
+  function assignScratchCardDraw(packet, memberNumber) {
+    const member = Number(memberNumber) || 0;
+    if (!packet || !member) return null;
+    if (!(packet.claimed instanceof Map)) packet.claimed = /* @__PURE__ */ new Map();
+    const previous = packet.claimed.get(member);
+    if (previous) return previous;
+    if (!Array.isArray(packet.tickets) || packet.tickets.length === 0) return null;
+    const index = packet.drawCount + 1;
+    const ticketIndex = Math.floor(Math.random() * packet.tickets.length);
+    const content = packet.tickets.splice(ticketIndex, 1)[0];
+    const result = { index, total: packet.total, content };
+    packet.drawCount = index;
+    packet.claimed.set(member, result);
+    return result;
+  }
+  function sendScratchCardResult(member, id, result) {
+    try {
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: SCRATCH_CARD_RESULT_CONTENT,
+        Target: member,
+        Dictionary: [{
+          Tag: SCRATCH_CARD_RESULT_CONTENT,
+          V: PROTO,
+          MV: MOD_VERSION,
+          ID: id,
+          To: member,
+          I: result.index,
+          N: result.total,
+          C: result.content
+        }]
+      });
+    } catch (error) {
+      console.warn("[FairyPost] scratch card result failed", error);
+    }
+  }
+  function sendScratchCardReject(member, id, reason) {
+    try {
+      ServerSend("ChatRoomChat", {
+        Type: "Hidden",
+        Content: SCRATCH_CARD_REJECT_CONTENT,
+        Target: member,
+        Dictionary: [{
+          Tag: SCRATCH_CARD_REJECT_CONTENT,
+          V: PROTO,
+          MV: MOD_VERSION,
+          ID: id,
+          To: member,
+          R: reason
+        }]
+      });
+    } catch (error) {
+      console.warn("[FairyPost] scratch card reject failed", error);
+    }
+  }
+  function handleScratchCardRequest(data, sender) {
+    if (!sender) return;
+    const member = Number(sender.MemberNumber) || 0;
+    if (!member || member === Number(window.Player?.MemberNumber)) return;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === SCRATCH_CARD_REQUEST_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
+    const packet = state.outgoingScratchCards.get(entry.ID);
+    if (!packet) return;
+    const result = assignScratchCardDraw(packet, member);
+    if (!result) {
+      sendScratchCardReject(member, entry.ID, "finished");
+      return;
+    }
+    sendScratchCardResult(member, entry.ID, result);
+    setTimeout(() => {
+      if (state.outgoingScratchCards.get(entry.ID) === packet) {
+        sendScratchCardResult(member, entry.ID, result);
+      }
+    }, 300);
+  }
+  function settleScratchCardDraw(packet, result) {
+    if (!packet || !result) return;
+    if (packet.claimed) return;
+    clearScratchCardTimer(packet);
+    packet.claimed = true;
+    packet.requesting = false;
+    const remaining = Math.max(0, packet.total - result.index);
+    if (packet.note) {
+      packet.note.hidden = false;
+      packet.note.textContent = `\u53D1\u73B0\uFF1A\u201C${result.content}\u201D`;
+    }
+    if (packet.button) {
+      packet.button.disabled = true;
+      packet.button.textContent = "\u5DF2\u522E\u5F00";
+    }
+    const claimant = getNickname(window.Player);
+    try {
+      ServerSend("ChatRoomChat", {
+        Type: "Action",
+        Content: ACTION_PLACEHOLDER,
+        Dictionary: [{
+          Tag: ACTION_PLACEHOLDER,
+          Text: `${claimant} \u522E\u5F00\u4E86 ${packet.senderName} \u7684\u522E\u522E\u5361\uFF0C\u53D1\u73B0\u4E0A\u9762\u5199\u7740\u201C${result.content}\u201D\uFF1B\u522E\u522E\u5361\u5269\u4F59${remaining}/${packet.total}\u6761`
+        }]
+      });
+    } catch (error) {
+      console.warn("[FairyPost] scratch card action failed", error);
+    }
+  }
+  function handleScratchCardResult(data, sender) {
+    if (!sender || !window.ChatRoomData) return;
+    const member = Number(sender.MemberNumber) || 0;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === SCRATCH_CARD_RESULT_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
+    const packet = state.incomingScratchCards.get(entry.ID);
+    if (!packet || packet.senderMemberNumber !== member) return;
+    if (packet.claimed || packet.finished) return;
+    const index = Number(entry.I);
+    const total = Number(entry.N);
+    const content = String(entry.C || "");
+    if (!Number.isInteger(index) || !Number.isInteger(total)) return;
+    if (index < 1 || index > total || total !== packet.total) return;
+    if (!content || content.length > MAX_SCRATCH_CARD_TEXT_LENGTH) return;
+    settleScratchCardDraw(packet, { index, total, content });
+  }
+  function handleScratchCardReject(data, sender) {
+    if (!sender) return;
+    const member = Number(sender.MemberNumber) || 0;
+    const entry = Array.isArray(data.Dictionary) ? data.Dictionary.find((item) => item && item.Tag === SCRATCH_CARD_REJECT_CONTENT) : null;
+    if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+    if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
+    const packet = state.incomingScratchCards.get(entry.ID);
+    if (!packet || packet.senderMemberNumber !== member) return;
+    if (packet.claimed || packet.finished) return;
+    clearScratchCardTimer(packet);
+    packet.requesting = false;
+    packet.finished = true;
+    if (packet.button) {
+      packet.button.disabled = true;
+      packet.button.textContent = "\u5DF2\u522E\u5B8C";
+    }
+    if (packet.note) {
+      packet.note.hidden = false;
+      packet.note.textContent = "\u522E\u522E\u5361\u5DF2\u7ECF\u522E\u5B8C";
+    }
+  }
+  function cleanupScratchCards() {
+    for (const entry of state.incomingScratchCards.values()) {
+      clearScratchCardTimer(entry);
+    }
+    state.incomingScratchCards.clear();
+    state.outgoingScratchCards.clear();
+  }
   function createCacheModal() {
     if (state.cacheModal) return;
     const modal = document.createElement("div");
@@ -7453,6 +8102,7 @@
     closeFilePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeScratchCardPanel();
     closeEmojiPanel();
     closeBubbleUi();
   }
@@ -7461,6 +8111,7 @@
     closeFilePanel();
     closeVoicePanel();
     closeRedPacketPanel();
+    closeScratchCardPanel();
     closeGiftUi();
     closeEmojiPanel();
   }
@@ -9805,6 +10456,22 @@
       handleRedPacketReject(data, sender);
       return true;
     }
+    if (data.Content === SCRATCH_CARD_CONTENT) {
+      handleScratchCardEnvelope(data, sender);
+      return true;
+    }
+    if (data.Content === SCRATCH_CARD_REQUEST_CONTENT) {
+      handleScratchCardRequest(data, sender);
+      return true;
+    }
+    if (data.Content === SCRATCH_CARD_RESULT_CONTENT) {
+      handleScratchCardResult(data, sender);
+      return true;
+    }
+    if (data.Content === SCRATCH_CARD_REJECT_CONTENT) {
+      handleScratchCardReject(data, sender);
+      return true;
+    }
     if (data.Content === GIFT_CONTENT) {
       handleGiftPacket(data, sender);
       return true;
@@ -9846,12 +10513,13 @@
     const fileOpen = Boolean(state.filePanel && !state.filePanel.hidden);
     const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
     const redPacketOpen = Boolean(state.redPacketPanel && !state.redPacketPanel.hidden);
+    const scratchCardOpen = Boolean(state.scratchCardPanel && !state.scratchCardPanel.hidden);
     const emojiOpen = Boolean(state.emojiPanel && !state.emojiPanel.hidden);
     const bubbleOpen = isBubblePanelOpen();
     const giftOpen = Boolean(
       state.giftPanel && !state.giftPanel.hidden || state.receivedGiftPanel && !state.receivedGiftPanel.hidden || state.giftPicker && !state.giftPicker.hidden || state.giftConfirm && !state.giftConfirm.hidden
     );
-    if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !giftOpen && !emojiOpen && !bubbleOpen) return;
+    if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !scratchCardOpen && !giftOpen && !emojiOpen && !bubbleOpen) return;
     const target = event.target;
     if (!(target instanceof Node)) return;
     if (state.activeMenu) {
@@ -9872,6 +10540,9 @@
     const insideRedPacket = Boolean(
       state.redPacketPanel?.contains(target) || state.redPacketLauncher?.contains(target)
     );
+    const insideScratchCard = Boolean(
+      state.scratchCardPanel?.contains(target) || state.scratchCardLauncher?.contains(target)
+    );
     const insideV2Toolbar = Boolean(state.v2Toolbar?.contains(target));
     const insideGift = Boolean(
       isGiftUiTarget(target) || state.giftLauncher?.contains(target) || state.receivedGiftLauncher?.contains(target)
@@ -9881,11 +10552,12 @@
     );
     const insideShare = Boolean(state.shareLauncher?.contains(target));
     const insideBubble = isBubbleUiTarget(target);
-    if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift || insideEmoji || insideShare || insideBubble) return;
+    if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideScratchCard || insideV2Toolbar || insideGift || insideEmoji || insideShare || insideBubble) return;
     if (drawingOpen) closePanel();
     if (fileOpen) closeFilePanel();
     if (voiceOpen) closeVoicePanel();
     if (redPacketOpen) closeRedPacketPanel();
+    if (scratchCardOpen) closeScratchCardPanel();
     if (giftOpen) closeGiftUi();
     if (emojiOpen) closeEmojiPanel();
     if (bubbleOpen) closeBubbleUi();
@@ -9928,6 +10600,10 @@
       closeRedPacketPanel();
       return;
     }
+    if (state.scratchCardPanel && !state.scratchCardPanel.hidden) {
+      closeScratchCardPanel();
+      return;
+    }
     if (state.filePanel && !state.filePanel.hidden) {
       closeFilePanel();
       return;
@@ -9954,6 +10630,7 @@
     if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
     if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
     if (state.redPacketPanel && !state.redPacketPanel.hidden) positionRedPacketPanel();
+    if (state.scratchCardPanel && !state.scratchCardPanel.hidden) positionScratchCardPanel();
     positionEmojiPanel();
     positionBubblePanelUi();
     if (state.textPlacement) updateTextOverlayGeometry(state.textPlacement);
@@ -9971,12 +10648,13 @@
       closeFilePanel();
       closeVoicePanel();
       closeRedPacketPanel();
+      closeScratchCardPanel();
       closeCacheModal();
       closeGiftUi();
       closeEmojiPanel();
       closeBubbleUi();
       if (state.v2Toolbar) state.v2Toolbar.hidden = true;
-      for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+      for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.scratchCardLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
         if (button) {
           button.style.display = "none";
           button.style.visibility = "hidden";
@@ -9991,6 +10669,10 @@
     if (state.redPacketPanel && !state.redPacketPanel.hidden) {
       positionRedPacketPanel();
       updateRedPacketPanel();
+    }
+    if (state.scratchCardPanel && !state.scratchCardPanel.hidden) {
+      positionScratchCardPanel();
+      updateScratchCardPanel();
     }
     updateV2ToolbarState();
     updateGiftBadge();
@@ -10027,6 +10709,8 @@
     cleanupVoicePanel();
     cleanupRedPacketPanel();
     cleanupRedPackets();
+    cleanupScratchCardPanel();
+    cleanupScratchCards();
     closeCacheModal();
     cleanupGiftUi();
     cleanupEmojiPanel();
@@ -10100,6 +10784,8 @@
         cleanupVoicePanel();
         closeRedPacketPanel();
         cleanupRedPacketPanel();
+        closeScratchCardPanel();
+        cleanupScratchCardPanel();
         closeCacheModal();
         closeGiftUi();
         closeEmojiPanel();
@@ -10117,6 +10803,9 @@
       closeRedPacketPanel();
       cleanupRedPacketPanel();
       cleanupRedPackets();
+      closeScratchCardPanel();
+      cleanupScratchCardPanel();
+      cleanupScratchCards();
       closeCacheModal();
       cleanupGiftUi({ preserveReceived: true });
       cleanupEmojiPanel();

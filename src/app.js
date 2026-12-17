@@ -11,7 +11,8 @@ import {
 	EMOJI_IMAGE_MIMES, EMOJI_MAX_BYTES, EMOJI_MAX_B64_CHARS, EMOJI_TOO_LARGE_NOTICE,
 	HANDLE_RADIUS, CROP_MIN_SIZE, MAX_CROP_DIMENSION,
 	TOGGLE_LAUNCHER_ID, LAUNCHER_ID, EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID,
-	RED_PACKET_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
+	RED_PACKET_LAUNCHER_ID, SCRATCH_CARD_LAUNCHER_ID,
+	UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
 	EMOJI_PANEL_ID, EMOJI_GRID_ID, EMOJI_STATUS_ID,
 	EMOJI_LOCAL_BUTTON_ID, EMOJI_LOCAL_INPUT_ID, EMOJI_LOCAL_STATUS_ID,
 	GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, SHARE_TEXT, GIFT_CONTENT, GIFT_ACK_CONTENT,
@@ -21,6 +22,10 @@ import {
 	RED_PACKET_REJECT_CONTENT, RED_PACKET_PANEL_ID, RED_PACKET_TOTAL_ID,
 	RED_PACKET_COUNT_ID, RED_PACKET_SEND_ID, RED_PACKET_STATUS_ID,
 	MAX_RED_PACKET_COUNT,
+	SCRATCH_CARD_CONTENT, SCRATCH_CARD_REQUEST_CONTENT, SCRATCH_CARD_RESULT_CONTENT,
+	SCRATCH_CARD_REJECT_CONTENT, SCRATCH_CARD_PANEL_ID, SCRATCH_CARD_ROWS_ID,
+	SCRATCH_CARD_MODE_ID, SCRATCH_CARD_SEND_ID, SCRATCH_CARD_STATUS_ID,
+	MAX_SCRATCH_CARD_ROWS, MAX_SCRATCH_CARD_TEXT_LENGTH, MAX_SCRATCH_CARD_COUNT,
 	PANEL_ID, FILE_PANEL_ID, FILE_INPUT_ID, FILE_NAME_ID, FILE_META_ID,
 	FILE_STATUS_ID, FILE_SIZE_METER_ID, FILE_SIZE_FILL_ID, FILE_SIZE_TEXT_ID,
 	FILE_SEND_ID, FILE_CLEAR_ID, FILE_SELECT_ID, STYLE_ID,
@@ -103,6 +108,10 @@ import {
 		RED_PACKET_CLAIM_CONTENT,
 		RED_PACKET_RESULT_CONTENT,
 		RED_PACKET_REJECT_CONTENT,
+		SCRATCH_CARD_CONTENT,
+		SCRATCH_CARD_REQUEST_CONTENT,
+		SCRATCH_CARD_RESULT_CONTENT,
+		SCRATCH_CARD_REJECT_CONTENT,
 		GIFT_CONTENT,
 		GIFT_ACK_CONTENT,
 		BUBBLE_CONTENT,
@@ -244,6 +253,14 @@ import {
 		if (toast) toast.hidden = true;
 	}
 
+	function scratchCardIcon() {
+		return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<rect x="3" y="5.5" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+	<path d="M7 9.8h6M7 12.5h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+	<circle cx="17" cy="12" r="2.6" fill="none" stroke="#ffd166" stroke-width="1.5" stroke-dasharray="1.5 1.5"/>
+</svg>`;
+	}
+
 	function onDocumentFocusIn(event) {
 		const target = event.target;
 		if (!(target instanceof Element)) return;
@@ -296,7 +313,8 @@ import {
 			closeFilePanel();
 			closeVoicePanel();
 			closeRedPacketPanel();
-			for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+			closeScratchCardPanel();
+			for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.scratchCardLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -355,6 +373,13 @@ import {
 		}
 		state.redPacketLauncher = redPacketLauncher;
 
+		let scratchCardLauncher = document.getElementById(SCRATCH_CARD_LAUNCHER_ID);
+		if (!scratchCardLauncher) {
+			scratchCardLauncher = createScratchCardLauncher();
+			document.body.appendChild(scratchCardLauncher);
+		}
+		state.scratchCardLauncher = scratchCardLauncher;
+
 		let cacheLauncher = document.getElementById(CACHE_LAUNCHER_ID);
 		if (!cacheLauncher) {
 			cacheLauncher = createCacheLauncher();
@@ -396,7 +421,7 @@ import {
 		state.floatingBase = { left, top };
 		positionFloatingLaunchers();
 
-		for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
+		for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, scratchCardLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
 			installFloatingDrag(button);
 		}
 
@@ -406,7 +431,7 @@ import {
 
 	function applyLauncherVisibility() {
 		const show = !state.buttonsCollapsed;
-		for (const button of [state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+		for (const button of [state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.scratchCardLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 			if (!button) continue;
 			button.style.display = show ? "flex" : "none";
 			button.style.visibility = show ? "visible" : "hidden";
@@ -427,6 +452,7 @@ import {
 			closeFilePanel();
 			closeVoicePanel();
 			closeRedPacketPanel();
+			closeScratchCardPanel();
 			closeCacheModal();
 			closeGiftUi();
 			closeEmojiPanel();
@@ -451,6 +477,7 @@ import {
 		state.fileLauncher?.remove();
 		state.voiceLauncher?.remove();
 		state.redPacketLauncher?.remove();
+		state.scratchCardLauncher?.remove();
 		state.cacheLauncher?.remove();
 		state.toggleLauncher = null;
 		state.emojiLauncher = null;
@@ -463,11 +490,12 @@ import {
 		state.fileLauncher = null;
 		state.voiceLauncher = null;
 		state.redPacketLauncher = null;
+		state.scratchCardLauncher = null;
 		state.cacheLauncher = null;
 	}
 
 	function removeLegacyLaunchers() {
-		for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+		for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, SCRATCH_CARD_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
 			const element = document.getElementById(id);
 			if (element) element.remove();
 		}
@@ -482,6 +510,7 @@ import {
 		state.fileLauncher = null;
 		state.voiceLauncher = null;
 		state.redPacketLauncher = null;
+		state.scratchCardLauncher = null;
 		state.cacheLauncher = null;
 	}
 
@@ -517,11 +546,12 @@ import {
 			[state.fileLauncher, 114],
 			[state.voiceLauncher, 152],
 			[state.redPacketLauncher, 190],
-			[state.giftLauncher, 228],
-			[state.receivedGiftLauncher, 266],
-			[state.shareLauncher, 304],
-			[state.cacheLauncher, 342],
-			[state.uiSwitchLauncher, 380],
+			[state.scratchCardLauncher, 228],
+			[state.giftLauncher, 266],
+			[state.receivedGiftLauncher, 304],
+			[state.shareLauncher, 342],
+			[state.cacheLauncher, 380],
+			[state.uiSwitchLauncher, 418],
 		];
 		for (const [button, offset] of items) {
 			if (!button) continue;
@@ -563,6 +593,7 @@ import {
 				closeFilePanel();
 				closeVoicePanel();
 				closeRedPacketPanel();
+				closeScratchCardPanel();
 				closeCacheModal();
 				closeEmojiPanel();
 				closeBubbleUi();
@@ -573,7 +604,7 @@ import {
 			const base = state.floatingBase;
 			if (!base) return;
 			const minX = 4 - (base.left - 38);
-			const maxX = window.innerWidth - 4 - (base.left + 414);
+			const maxX = window.innerWidth - 4 - (base.left + 452);
 			const minY = 4 - base.top;
 			const maxY = window.innerHeight - 4 - (base.top + 34);
 			state.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -614,6 +645,7 @@ import {
 		closeFilePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeScratchCardPanel();
 		closeCacheModal();
 		closeMenus();
 		closeGiftUi();
@@ -693,6 +725,9 @@ import {
 		<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
 	</svg>
 </button>
+<button type="button" data-v2-panel="scratchcard" title="FairyPost刮刮卡" aria-label="FairyPost刮刮卡">
+	${scratchCardIcon()}
+</button>
 <button type="button" data-v2-gift="send" title="赠送礼物" aria-label="赠送礼物">
 	${giftIcon("send")}
 </button>
@@ -728,6 +763,7 @@ import {
 				closeFilePanel();
 				closeVoicePanel();
 				closeRedPacketPanel();
+				closeScratchCardPanel();
 				closeCacheModal();
 				closeGiftPicker(false);
 				closeGiftConfirm();
@@ -772,11 +808,14 @@ import {
 				toggleVoicePanel();
 			} else if (panel === "redpacket") {
 				toggleRedPacketPanel();
+			} else if (panel === "scratchcard") {
+				toggleScratchCardPanel();
 			} else if (panel === "cache") {
 				closePanel();
 				closeFilePanel();
 				closeVoicePanel();
 				closeRedPacketPanel();
+				closeScratchCardPanel();
 				if (state.cacheModal && !state.cacheModal.hidden) closeCacheModal();
 				else openCacheModal();
 			}
@@ -799,6 +838,7 @@ import {
 			file: Boolean(state.filePanel && !state.filePanel.hidden),
 			voice: Boolean(state.voicePanel && !state.voicePanel.hidden),
 			redpacket: Boolean(state.redPacketPanel && !state.redPacketPanel.hidden),
+			scratchcard: Boolean(state.scratchCardPanel && !state.scratchCardPanel.hidden),
 			cache: Boolean(state.cacheModal && !state.cacheModal.hidden),
 		};
 		for (const [name, button] of state.v2Buttons) {
@@ -820,6 +860,7 @@ import {
 		closeFilePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeScratchCardPanel();
 		closeCacheModal();
 		closeGiftUi();
 		closeEmojiPanel();
@@ -1129,6 +1170,7 @@ import {
 		closeFilePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeScratchCardPanel();
 		closeGiftUi();
 		closeBubbleUi();
 		const panel = ensureEmojiPanel();
@@ -1575,6 +1617,23 @@ import {
 		return button;
 	}
 
+	function createScratchCardLauncher() {
+		injectStyle();
+		const button = document.createElement("button");
+		button.type = "button";
+		button.id = SCRATCH_CARD_LAUNCHER_ID;
+		button.title = "FairyPost刮刮卡";
+		button.setAttribute("aria-label", "FairyPost刮刮卡");
+		button.setAttribute("aria-expanded", "false");
+		button.innerHTML = scratchCardIcon();
+		button.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			toggleScratchCardPanel();
+		});
+		return button;
+	}
+
 	function createCacheLauncher() {
 		injectStyle();
 		const button = document.createElement("button");
@@ -1609,6 +1668,7 @@ import {
 		closeFilePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeScratchCardPanel();
 		closeGiftUi();
 		closeEmojiPanel();
 		closeBubbleUi();
@@ -1855,6 +1915,7 @@ import {
 		closePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeScratchCardPanel();
 		closeGiftUi();
 		closeEmojiPanel();
 		closeBubbleUi();
@@ -2018,6 +2079,7 @@ import {
 		closePanel();
 		closeFilePanel();
 		closeRedPacketPanel();
+		closeScratchCardPanel();
 		closeGiftUi();
 		closeEmojiPanel();
 		closeBubbleUi();
@@ -2405,6 +2467,7 @@ import {
 		closePanel();
 		closeFilePanel();
 		closeVoicePanel();
+		closeScratchCardPanel();
 		closeGiftUi();
 		closeEmojiPanel();
 		closeBubbleUi();
@@ -3002,6 +3065,676 @@ import {
 		state.outgoingRedPackets.clear();
 	}
 
+	function createScratchCardRow() {
+		const panel = state.scratchCardPanel;
+		const rows = panel?.querySelector(`#${SCRATCH_CARD_ROWS_ID}`);
+		if (!rows || rows.children.length >= MAX_SCRATCH_CARD_ROWS) return null;
+
+		const row = document.createElement("div");
+		row.className = "fairy-post-scratchcard-row";
+		row.innerHTML = `
+	<span class="fairy-post-scratchcard-label">刮刮卡内容</span>
+	<input type="text" class="fairy-post-scratchcard-text" maxlength="${MAX_SCRATCH_CARD_TEXT_LENGTH}" placeholder="文字内容" aria-label="文字内容" autocomplete="off">
+	<span class="fairy-post-scratchcard-label">数量</span>
+	<input type="number" class="fairy-post-scratchcard-count" min="1" max="${MAX_SCRATCH_CARD_COUNT}" step="1" inputmode="numeric" value="1" placeholder="同签数量" aria-label="同签数量">
+	<button type="button" class="fairy-post-scratchcard-remove" data-scratchcard-action="remove" title="删除签种类" aria-label="删除签种类">×</button>`;
+		rows.appendChild(row);
+		updateScratchCardPanel();
+		return row;
+	}
+
+	function createScratchCardPanel() {
+		if (state.scratchCardPanel) return;
+		injectStyle();
+
+		const panel = document.createElement("div");
+		panel.id = SCRATCH_CARD_PANEL_ID;
+		panel.hidden = true;
+		panel.innerHTML = `
+<div class="fairy-post-scratchcard-header">
+	<span>刮刮卡</span>
+	<button type="button" class="fairy-post-scratchcard-close" data-scratchcard-action="close" title="关闭刮刮卡面板">×</button>
+</div>
+<div id="${SCRATCH_CARD_ROWS_ID}" class="fairy-post-scratchcard-rows"></div>
+<button type="button" class="fairy-post-scratchcard-add" data-scratchcard-action="add" title="添加签种类（最多${MAX_SCRATCH_CARD_ROWS}行）" aria-label="添加签种类">＋</button>
+<div class="fairy-post-scratchcard-footer">
+	<span class="fairy-post-scratchcard-mode-label">发布模式</span>
+	<select id="${SCRATCH_CARD_MODE_ID}" class="fairy-post-scratchcard-mode" aria-label="刮刮卡模式">
+		<option value="blind">完全盲盒</option>
+		<option value="public">公开内容</option>
+	</select>
+	<button type="button" class="fairy-post-scratchcard-send" id="${SCRATCH_CARD_SEND_ID}" data-scratchcard-action="send">发送</button>
+</div>
+<div id="${SCRATCH_CARD_STATUS_ID}" class="fairy-post-scratchcard-status" hidden></div>`;
+
+		document.body.appendChild(panel);
+		state.scratchCardPanel = panel;
+
+		panel.addEventListener("click", (event) => {
+			const target = event.target instanceof Element ? event.target : null;
+			const button = target?.closest("[data-scratchcard-action]");
+			if (!button) return;
+			const action = button.dataset.scratchcardAction;
+			if (action === "close") {
+				closeScratchCardPanel();
+			} else if (action === "add") {
+				createScratchCardRow();
+			} else if (action === "remove") {
+				button.closest(".fairy-post-scratchcard-row")?.remove();
+				updateScratchCardPanel();
+			} else if (action === "send") {
+				void sendScratchCard();
+			}
+		});
+		panel.addEventListener("input", () => updateScratchCardPanel());
+		panel.addEventListener("change", () => updateScratchCardPanel());
+		createScratchCardRow();
+		updateScratchCardPanel();
+	}
+
+	function setScratchCardStatus(text) {
+		if (!state.scratchCardPanel) return;
+		const status = state.scratchCardPanel.querySelector(`#${SCRATCH_CARD_STATUS_ID}`);
+		if (!status) return;
+		status.textContent = String(text || "");
+		status.hidden = !text;
+		if (!state.scratchCardPanel.hidden) positionScratchCardPanel();
+	}
+
+	function scratchCardFormValue() {
+		const panel = state.scratchCardPanel;
+		if (!panel) return { entries: [], total: 0, mode: "blind", valid: false };
+
+		const rows = Array.from(panel.querySelectorAll(".fairy-post-scratchcard-row"));
+		const entries = [];
+		let total = 0;
+		let valid = rows.length > 0 && rows.length <= MAX_SCRATCH_CARD_ROWS;
+
+		for (const row of rows) {
+			const text = String(row.querySelector(".fairy-post-scratchcard-text")?.value || "").trim();
+			const count = Number(row.querySelector(".fairy-post-scratchcard-count")?.value);
+			if (!text || text.length > MAX_SCRATCH_CARD_TEXT_LENGTH
+				|| !Number.isInteger(count) || count < 1 || count > MAX_SCRATCH_CARD_COUNT) {
+				valid = false;
+			}
+			entries.push({ text, count: Number.isInteger(count) ? count : 0 });
+			if (Number.isInteger(count) && count >= 1 && count <= MAX_SCRATCH_CARD_COUNT) {
+				total += count;
+			}
+		}
+
+		const modeValue = panel.querySelector(`#${SCRATCH_CARD_MODE_ID}`)?.value;
+		const mode = modeValue === "public" ? "public" : modeValue === "blind" ? "blind" : "";
+		if (!mode) valid = false;
+		return { entries, total, mode, valid };
+	}
+
+	function updateScratchCardPanel() {
+		if (!state.scratchCardPanel) return;
+		const panel = state.scratchCardPanel;
+		const rows = panel.querySelectorAll(".fairy-post-scratchcard-row");
+		const add = panel.querySelector(".fairy-post-scratchcard-add");
+		const send = panel.querySelector(`#${SCRATCH_CARD_SEND_ID}`);
+		if (add) add.disabled = rows.length >= MAX_SCRATCH_CARD_ROWS;
+		if (send) send.disabled = state.sending || !scratchCardFormValue().valid;
+	}
+
+	function positionScratchCardPanel() {
+		const anchor = state.uiMode === "embedded"
+			? state.v2Buttons.get("scratchcard")
+			: state.scratchCardLauncher;
+		if (!state.scratchCardPanel || state.scratchCardPanel.hidden || !anchor) return;
+
+		const rect = anchor.getBoundingClientRect();
+		const width = state.scratchCardPanel.offsetWidth || 460;
+		const height = state.scratchCardPanel.offsetHeight || 300;
+		let left = rect.left;
+		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+
+		let bottom = window.innerHeight - rect.top + 8;
+		const maxBottom = window.innerHeight - height - 8;
+		if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
+		bottom = Math.max(8, bottom);
+
+		state.scratchCardPanel.style.left = `${Math.round(left)}px`;
+		state.scratchCardPanel.style.top = "auto";
+		state.scratchCardPanel.style.bottom = `${Math.round(bottom)}px`;
+	}
+
+	function openScratchCardPanel() {
+		closePanel();
+		closeFilePanel();
+		closeVoicePanel();
+		closeRedPacketPanel();
+		closeGiftUi();
+		closeEmojiPanel();
+		closeBubbleUi();
+		if (!state.scratchCardPanel) createScratchCardPanel();
+		if (!state.scratchCardPanel) return;
+		if (!state.scratchCardPanel.querySelector(".fairy-post-scratchcard-row")) {
+			createScratchCardRow();
+		}
+
+		closeMenus();
+		setScratchCardStatus("");
+		updateScratchCardPanel();
+		state.scratchCardPanel.hidden = false;
+		state.scratchCardPanel.style.visibility = "hidden";
+		state.scratchCardLauncher?.setAttribute("aria-expanded", "true");
+		state.v2Buttons.get("scratchcard")?.setAttribute("aria-expanded", "true");
+
+		requestAnimationFrame(() => {
+			if (!state.scratchCardPanel || state.scratchCardPanel.hidden) return;
+			positionScratchCardPanel();
+			state.scratchCardPanel.style.visibility = "";
+		});
+	}
+
+	function closeScratchCardPanel() {
+		if (!state.scratchCardPanel) return;
+		state.scratchCardPanel.hidden = true;
+		state.scratchCardPanel.style.visibility = "";
+		state.scratchCardLauncher?.setAttribute("aria-expanded", "false");
+		state.v2Buttons.get("scratchcard")?.setAttribute("aria-expanded", "false");
+	}
+
+	function toggleScratchCardPanel() {
+		if (state.scratchCardPanel && !state.scratchCardPanel.hidden) {
+			closeScratchCardPanel();
+		} else {
+			openScratchCardPanel();
+		}
+	}
+
+	function resetScratchCardForm() {
+		const panel = state.scratchCardPanel;
+		if (!panel) return;
+		const rows = panel.querySelector(`#${SCRATCH_CARD_ROWS_ID}`);
+		if (rows) rows.replaceChildren();
+		const mode = panel.querySelector(`#${SCRATCH_CARD_MODE_ID}`);
+		if (mode) mode.value = "blind";
+		createScratchCardRow();
+		updateScratchCardPanel();
+	}
+
+	async function sendScratchCard() {
+		if (state.sending) return;
+		const { entries, total, mode, valid } = scratchCardFormValue();
+		if (!valid) {
+			setScratchCardStatus("请填写完整的文字内容和同签数量（1-99）");
+			return;
+		}
+		if (!window.ChatRoomData || typeof ServerSend !== "function") {
+			setScratchCardStatus("当前不在聊天室");
+			return;
+		}
+
+		const id = makeTransferId();
+		const senderName = getNickname(window.Player);
+		const rows = entries.map(({ text, count }) => ({ text, count }));
+		const record = {
+			id,
+			mode,
+			rows,
+			total,
+			tickets: rows.flatMap((row) => Array(row.count).fill(row.text)),
+			drawCount: 0,
+			claimed: new Map(),
+			createdAt: Date.now(),
+			senderName,
+		};
+		const publicContent = rows
+			.map(({ text, count }) => `${count}条“${text}”`)
+			.join("，");
+		const actionText = mode === "public"
+			? `${senderName}发布了一张刮刮卡，其中有${publicContent}`
+			: `${senderName}发布了一张刮刮卡，共有${total}条内容`;
+
+		state.sending = true;
+		updateScratchCardPanel();
+		setScratchCardStatus("正在发送...");
+
+		try {
+			ServerSend("ChatRoomChat", {
+				Type: "Action",
+				Content: ACTION_PLACEHOLDER,
+				Dictionary: [{
+					Tag: ACTION_PLACEHOLDER,
+					Text: actionText,
+				}],
+			});
+
+			state.outgoingScratchCards.set(id, record);
+			ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: SCRATCH_CARD_CONTENT,
+				Dictionary: [{
+					Tag: SCRATCH_CARD_CONTENT,
+					V: PROTO,
+					MV: MOD_VERSION,
+					ID: id,
+					N: total,
+					M: mode,
+				}],
+			});
+
+			const selfMember = Number(window.Player?.MemberNumber) || 0;
+			const ownPacket = {
+				id,
+				total,
+				mode,
+				sender: window.Player,
+				senderMemberNumber: selfMember,
+				senderName,
+				claimed: false,
+				requesting: false,
+				finished: false,
+				timer: null,
+			};
+			state.incomingScratchCards.set(id, ownPacket);
+			createScratchCardCard(ownPacket);
+
+			resetScratchCardForm();
+			closeScratchCardPanel();
+		} catch (error) {
+			console.error("[FairyPost] scratch card send failed", error);
+			state.outgoingScratchCards.delete(id);
+			setScratchCardStatus("刮刮卡发送失败");
+		} finally {
+			state.sending = false;
+			updateScratchCardPanel();
+			updateFilePanelState();
+			if (state.redPacketPanel && !state.redPacketPanel.hidden) updateRedPacketPanel();
+		}
+	}
+
+	function cleanupScratchCardPanel() {
+		state.scratchCardPanel?.remove();
+		state.scratchCardPanel = null;
+	}
+
+	function createScratchCardCard(entry) {
+		const card = document.createElement("div");
+		card.className = "ChatMessage ChatMessageAction";
+		card.dataset.time = getChatTime();
+		card.dataset.sender = String(entry.senderMemberNumber);
+		card.dataset.fairyPost = "scratchcard";
+		card.style.maxWidth = "100%";
+		card.style.padding = "4px 0";
+		card.style.setProperty("--label-color", entry.sender?.LabelColor || "#888888");
+
+		const row = document.createElement("div");
+		row.className = "fairy-post-scratchcard-card-row";
+
+		const icon = document.createElement("div");
+		icon.className = "fairy-post-scratchcard-icon";
+		icon.textContent = "🎫";
+
+		const info = document.createElement("div");
+		info.className = "fairy-post-scratchcard-info";
+
+		const title = document.createElement("div");
+		title.className = "fairy-post-scratchcard-title";
+		title.textContent = "刮刮卡";
+
+		const meta = document.createElement("div");
+		meta.className = "fairy-post-scratchcard-meta";
+		meta.textContent = `${entry.mode === "public" ? "公开内容" : "完全盲盒"} · 共${entry.total}条`;
+
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = "fairy-post-scratchcard-button";
+		button.textContent = "刮开";
+
+		const note = document.createElement("div");
+		note.className = "fairy-post-scratchcard-note";
+		note.hidden = true;
+
+		info.append(title, meta);
+		row.append(icon, info, button);
+		card.append(row, note);
+
+		try {
+			appendChatCard(card);
+		} catch (error) {
+			console.warn("[FairyPost] append scratch card failed", error);
+			document.getElementById("TextAreaChatLog")?.appendChild(card);
+		}
+
+		entry.card = card;
+		entry.button = button;
+		entry.note = note;
+		entry.claimed = Boolean(entry.claimed);
+		entry.finished = Boolean(entry.finished);
+		entry.requesting = Boolean(entry.requesting);
+
+		button.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			drawScratchCard(entry);
+		});
+	}
+
+	function clearScratchCardTimer(packet) {
+		if (packet?.timer) {
+			clearTimeout(packet.timer);
+			packet.timer = null;
+		}
+	}
+
+	function sendScratchCardRequest(packet) {
+		ServerSend("ChatRoomChat", {
+			Type: "Hidden",
+			Content: SCRATCH_CARD_REQUEST_CONTENT,
+			Target: packet.senderMemberNumber,
+			Dictionary: [{
+				Tag: SCRATCH_CARD_REQUEST_CONTENT,
+				V: PROTO,
+				MV: MOD_VERSION,
+				ID: packet.id,
+				To: packet.senderMemberNumber,
+			}],
+		});
+	}
+
+	function scheduleScratchCardRetry(packet, attempt) {
+		const delays = [500, 1000, 2000, 4000];
+		const delay = delays[attempt];
+		if (!Number.isFinite(delay)) {
+			packet.timer = setTimeout(() => {
+				if (!packet.requesting || packet.claimed || packet.finished) return;
+				packet.requesting = false;
+				if (packet.button) {
+					packet.button.disabled = false;
+					packet.button.textContent = "刮开";
+				}
+				if (packet.note) {
+					packet.note.hidden = false;
+					packet.note.textContent = "请求超时，请重试";
+				}
+			}, 4000);
+			return;
+		}
+
+		packet.timer = setTimeout(() => {
+			if (!packet.requesting || packet.claimed || packet.finished) return;
+			try {
+				sendScratchCardRequest(packet);
+			} catch (error) {
+				console.warn("[FairyPost] scratch card retry failed", error);
+			}
+			scheduleScratchCardRetry(packet, attempt + 1);
+		}, delay);
+	}
+
+	function drawScratchCard(packet) {
+		if (!packet || packet.finished || packet.claimed || packet.requesting) return;
+		if (!window.ChatRoomData || typeof ServerSend !== "function") return;
+
+		if (packet.senderMemberNumber === Number(window.Player?.MemberNumber)) {
+			const outgoing = state.outgoingScratchCards.get(packet.id);
+			if (!outgoing) {
+				packet.finished = true;
+				if (packet.button) {
+					packet.button.disabled = true;
+					packet.button.textContent = "已过期";
+				}
+				if (packet.note) {
+					packet.note.hidden = false;
+					packet.note.textContent = "刮刮卡记录已失效";
+				}
+				return;
+			}
+			const result = assignScratchCardDraw(outgoing, Number(window.Player?.MemberNumber));
+			if (!result) {
+				packet.finished = true;
+				if (packet.button) {
+					packet.button.disabled = true;
+					packet.button.textContent = "已刮完";
+				}
+				if (packet.note) {
+					packet.note.hidden = false;
+					packet.note.textContent = "刮刮卡已经刮完";
+				}
+				return;
+			}
+			settleScratchCardDraw(packet, result);
+			return;
+		}
+
+		packet.requesting = true;
+		if (packet.button) {
+			packet.button.disabled = true;
+			packet.button.textContent = "请求中...";
+		}
+		if (packet.note) {
+			packet.note.hidden = true;
+			packet.note.textContent = "";
+		}
+
+		try {
+			sendScratchCardRequest(packet);
+		} catch (error) {
+			console.warn("[FairyPost] scratch card request failed, retrying", error);
+			if (packet.note) {
+				packet.note.hidden = false;
+				packet.note.textContent = "请求发送失败，正在重试";
+			}
+		}
+		scheduleScratchCardRetry(packet, 0);
+	}
+
+	function handleScratchCardEnvelope(data, sender) {
+		if (!sender || !window.ChatRoomData) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member || member === Number(window.Player?.MemberNumber)) return;
+
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === SCRATCH_CARD_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+
+		const total = Number(entry.N);
+		if (!Number.isInteger(total) || total < 1 || total > MAX_SCRATCH_CARD_ROWS * MAX_SCRATCH_CARD_COUNT) return;
+		const mode = entry.M === "public" ? "public" : "blind";
+
+		if (state.incomingScratchCards.has(entry.ID)) return;
+		const packet = {
+			id: entry.ID,
+			total,
+			mode,
+			sender,
+			senderMemberNumber: member,
+			senderName: getNickname(sender),
+			claimed: false,
+			requesting: false,
+			finished: false,
+			timer: null,
+		};
+		state.incomingScratchCards.set(packet.id, packet);
+		createScratchCardCard(packet);
+	}
+
+	function assignScratchCardDraw(packet, memberNumber) {
+		const member = Number(memberNumber) || 0;
+		if (!packet || !member) return null;
+		if (!(packet.claimed instanceof Map)) packet.claimed = new Map();
+		const previous = packet.claimed.get(member);
+		if (previous) return previous;
+		if (!Array.isArray(packet.tickets) || packet.tickets.length === 0) return null;
+
+		const index = packet.drawCount + 1;
+		const ticketIndex = Math.floor(Math.random() * packet.tickets.length);
+		const content = packet.tickets.splice(ticketIndex, 1)[0];
+		const result = { index, total: packet.total, content };
+		packet.drawCount = index;
+		packet.claimed.set(member, result);
+		return result;
+	}
+
+	function sendScratchCardResult(member, id, result) {
+		try {
+			ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: SCRATCH_CARD_RESULT_CONTENT,
+				Target: member,
+				Dictionary: [{
+					Tag: SCRATCH_CARD_RESULT_CONTENT,
+					V: PROTO,
+					MV: MOD_VERSION,
+					ID: id,
+					To: member,
+					I: result.index,
+					N: result.total,
+					C: result.content,
+				}],
+			});
+		} catch (error) {
+			console.warn("[FairyPost] scratch card result failed", error);
+		}
+	}
+
+	function sendScratchCardReject(member, id, reason) {
+		try {
+			ServerSend("ChatRoomChat", {
+				Type: "Hidden",
+				Content: SCRATCH_CARD_REJECT_CONTENT,
+				Target: member,
+				Dictionary: [{
+					Tag: SCRATCH_CARD_REJECT_CONTENT,
+					V: PROTO,
+					MV: MOD_VERSION,
+					ID: id,
+					To: member,
+					R: reason,
+				}],
+			});
+		} catch (error) {
+			console.warn("[FairyPost] scratch card reject failed", error);
+		}
+	}
+
+	function handleScratchCardRequest(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member || member === Number(window.Player?.MemberNumber)) return;
+
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === SCRATCH_CARD_REQUEST_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+		if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
+
+		const packet = state.outgoingScratchCards.get(entry.ID);
+		if (!packet) return;
+
+		const result = assignScratchCardDraw(packet, member);
+		if (!result) {
+			sendScratchCardReject(member, entry.ID, "finished");
+			return;
+		}
+		sendScratchCardResult(member, entry.ID, result);
+
+		// One redundant copy improves delivery on a lossy Hidden channel;
+		// the receiver deduplicates by packet ID + result index.
+		setTimeout(() => {
+			if (state.outgoingScratchCards.get(entry.ID) === packet) {
+				sendScratchCardResult(member, entry.ID, result);
+			}
+		}, 300);
+	}
+
+	function settleScratchCardDraw(packet, result) {
+		if (!packet || !result) return;
+		if (packet.claimed) return;
+
+		clearScratchCardTimer(packet);
+		packet.claimed = true;
+		packet.requesting = false;
+		const remaining = Math.max(0, packet.total - result.index);
+		if (packet.note) {
+			packet.note.hidden = false;
+			packet.note.textContent = `发现：“${result.content}”`;
+		}
+		if (packet.button) {
+			packet.button.disabled = true;
+			packet.button.textContent = "已刮开";
+		}
+
+		const claimant = getNickname(window.Player);
+		try {
+			ServerSend("ChatRoomChat", {
+				Type: "Action",
+				Content: ACTION_PLACEHOLDER,
+				Dictionary: [{
+					Tag: ACTION_PLACEHOLDER,
+					Text: `${claimant} 刮开了 ${packet.senderName} 的刮刮卡，发现上面写着“${result.content}”；刮刮卡剩余${remaining}/${packet.total}条`,
+				}],
+			});
+		} catch (error) {
+			console.warn("[FairyPost] scratch card action failed", error);
+		}
+	}
+
+	function handleScratchCardResult(data, sender) {
+		if (!sender || !window.ChatRoomData) return;
+		const member = Number(sender.MemberNumber) || 0;
+
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === SCRATCH_CARD_RESULT_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+		if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
+
+		const packet = state.incomingScratchCards.get(entry.ID);
+		if (!packet || packet.senderMemberNumber !== member) return;
+		if (packet.claimed || packet.finished) return;
+
+		const index = Number(entry.I);
+		const total = Number(entry.N);
+		const content = String(entry.C || "");
+		if (!Number.isInteger(index) || !Number.isInteger(total)) return;
+		if (index < 1 || index > total || total !== packet.total) return;
+		if (!content || content.length > MAX_SCRATCH_CARD_TEXT_LENGTH) return;
+
+		settleScratchCardDraw(packet, { index, total, content });
+	}
+
+	function handleScratchCardReject(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === SCRATCH_CARD_REJECT_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO || !isTransferId(entry.ID)) return;
+		if (Number(entry.To) !== Number(window.Player?.MemberNumber)) return;
+
+		const packet = state.incomingScratchCards.get(entry.ID);
+		if (!packet || packet.senderMemberNumber !== member) return;
+		if (packet.claimed || packet.finished) return;
+
+		clearScratchCardTimer(packet);
+		packet.requesting = false;
+		packet.finished = true;
+		if (packet.button) {
+			packet.button.disabled = true;
+			packet.button.textContent = "已刮完";
+		}
+		if (packet.note) {
+			packet.note.hidden = false;
+			packet.note.textContent = "刮刮卡已经刮完";
+		}
+	}
+
+	function cleanupScratchCards() {
+		for (const entry of state.incomingScratchCards.values()) {
+			clearScratchCardTimer(entry);
+		}
+		state.incomingScratchCards.clear();
+		state.outgoingScratchCards.clear();
+	}
+
 	function createCacheModal() {
 		if (state.cacheModal) return;
 
@@ -3056,6 +3789,7 @@ import {
 		closeFilePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeScratchCardPanel();
 		closeEmojiPanel();
 		closeBubbleUi();
 	}
@@ -3065,6 +3799,7 @@ import {
 		closeFilePanel();
 		closeVoicePanel();
 		closeRedPacketPanel();
+		closeScratchCardPanel();
 		closeGiftUi();
 		closeEmojiPanel();
 	}
@@ -5851,6 +6586,22 @@ import {
 			handleRedPacketReject(data, sender);
 			return true;
 		}
+		if (data.Content === SCRATCH_CARD_CONTENT) {
+			handleScratchCardEnvelope(data, sender);
+			return true;
+		}
+		if (data.Content === SCRATCH_CARD_REQUEST_CONTENT) {
+			handleScratchCardRequest(data, sender);
+			return true;
+		}
+		if (data.Content === SCRATCH_CARD_RESULT_CONTENT) {
+			handleScratchCardResult(data, sender);
+			return true;
+		}
+		if (data.Content === SCRATCH_CARD_REJECT_CONTENT) {
+			handleScratchCardReject(data, sender);
+			return true;
+		}
 		if (data.Content === GIFT_CONTENT) {
 			handleGiftPacket(data, sender);
 			return true;
@@ -5905,6 +6656,7 @@ import {
 		const fileOpen = Boolean(state.filePanel && !state.filePanel.hidden);
 		const voiceOpen = Boolean(state.voicePanel && !state.voicePanel.hidden);
 		const redPacketOpen = Boolean(state.redPacketPanel && !state.redPacketPanel.hidden);
+		const scratchCardOpen = Boolean(state.scratchCardPanel && !state.scratchCardPanel.hidden);
 		const emojiOpen = Boolean(state.emojiPanel && !state.emojiPanel.hidden);
 		const bubbleOpen = isBubblePanelOpen();
 		const giftOpen = Boolean(
@@ -5913,7 +6665,7 @@ import {
 			|| (state.giftPicker && !state.giftPicker.hidden)
 			|| (state.giftConfirm && !state.giftConfirm.hidden)
 		);
-		if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !giftOpen && !emojiOpen && !bubbleOpen) return;
+		if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !scratchCardOpen && !giftOpen && !emojiOpen && !bubbleOpen) return;
 
 		const target = event.target;
 		if (!(target instanceof Node)) return;
@@ -5939,6 +6691,9 @@ import {
 		const insideRedPacket = Boolean(
 			state.redPacketPanel?.contains(target) || state.redPacketLauncher?.contains(target)
 		);
+		const insideScratchCard = Boolean(
+			state.scratchCardPanel?.contains(target) || state.scratchCardLauncher?.contains(target)
+		);
 		const insideV2Toolbar = Boolean(state.v2Toolbar?.contains(target));
 		const insideGift = Boolean(
 			isGiftUiTarget(target)
@@ -5951,12 +6706,13 @@ import {
 		const insideShare = Boolean(state.shareLauncher?.contains(target));
 		const insideBubble = isBubbleUiTarget(target);
 
-		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideV2Toolbar || insideGift || insideEmoji || insideShare || insideBubble) return;
+		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideScratchCard || insideV2Toolbar || insideGift || insideEmoji || insideShare || insideBubble) return;
 
 		if (drawingOpen) closePanel();
 		if (fileOpen) closeFilePanel();
 		if (voiceOpen) closeVoicePanel();
 		if (redPacketOpen) closeRedPacketPanel();
+		if (scratchCardOpen) closeScratchCardPanel();
 		if (giftOpen) closeGiftUi();
 		if (emojiOpen) closeEmojiPanel();
 		if (bubbleOpen) closeBubbleUi();
@@ -6004,6 +6760,10 @@ import {
 			closeRedPacketPanel();
 			return;
 		}
+		if (state.scratchCardPanel && !state.scratchCardPanel.hidden) {
+			closeScratchCardPanel();
+			return;
+		}
 
 		if (state.filePanel && !state.filePanel.hidden) {
 			closeFilePanel();
@@ -6033,6 +6793,7 @@ import {
 		if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
 		if (state.voicePanel && !state.voicePanel.hidden) positionVoicePanel();
 		if (state.redPacketPanel && !state.redPacketPanel.hidden) positionRedPacketPanel();
+		if (state.scratchCardPanel && !state.scratchCardPanel.hidden) positionScratchCardPanel();
 		positionEmojiPanel();
 		positionBubblePanelUi();
 		if (state.textPlacement) updateTextOverlayGeometry(state.textPlacement);
@@ -6053,12 +6814,13 @@ import {
 			closeFilePanel();
 			closeVoicePanel();
 			closeRedPacketPanel();
+			closeScratchCardPanel();
 			closeCacheModal();
 			closeGiftUi();
 			closeEmojiPanel();
 			closeBubbleUi();
 			if (state.v2Toolbar) state.v2Toolbar.hidden = true;
-			for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
+			for (const button of [state.toggleLauncher, state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.scratchCardLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 				if (button) {
 					button.style.display = "none";
 					button.style.visibility = "hidden";
@@ -6074,6 +6836,10 @@ import {
 		if (state.redPacketPanel && !state.redPacketPanel.hidden) {
 			positionRedPacketPanel();
 			updateRedPacketPanel();
+		}
+		if (state.scratchCardPanel && !state.scratchCardPanel.hidden) {
+			positionScratchCardPanel();
+			updateScratchCardPanel();
 		}
 		updateV2ToolbarState();
 		updateGiftBadge();
@@ -6113,6 +6879,8 @@ import {
 		cleanupVoicePanel();
 		cleanupRedPacketPanel();
 		cleanupRedPackets();
+		cleanupScratchCardPanel();
+		cleanupScratchCards();
 		closeCacheModal();
 		cleanupGiftUi();
 		cleanupEmojiPanel();
@@ -6195,6 +6963,8 @@ import {
 				cleanupVoicePanel();
 				closeRedPacketPanel();
 				cleanupRedPacketPanel();
+				closeScratchCardPanel();
+				cleanupScratchCardPanel();
 				closeCacheModal();
 				closeGiftUi();
 				closeEmojiPanel();
@@ -6213,6 +6983,9 @@ import {
 			closeRedPacketPanel();
 			cleanupRedPacketPanel();
 			cleanupRedPackets();
+			closeScratchCardPanel();
+			cleanupScratchCardPanel();
+			cleanupScratchCards();
 			closeCacheModal();
 			cleanupGiftUi({ preserveReceived: true });
 			cleanupEmojiPanel();
