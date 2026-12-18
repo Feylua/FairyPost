@@ -27,7 +27,8 @@ import {
 	SCRATCH_CARD_REJECT_CONTENT, SCRATCH_CARD_PANEL_ID, SCRATCH_CARD_ROWS_ID,
 	SCRATCH_CARD_MODE_ID, SCRATCH_CARD_SEND_ID, SCRATCH_CARD_STATUS_ID,
 	MAX_SCRATCH_CARD_ROWS, MAX_SCRATCH_CARD_TEXT_LENGTH, MAX_SCRATCH_CARD_COUNT,
-	MESSAGE_LIKE_CONTENT, MESSAGE_STRIKE_CONTENT,
+	MESSAGE_LIKE_CONTENT, MESSAGE_UNLIKE_CONTENT, MESSAGE_QUESTION_CONTENT,
+	MESSAGE_UNQUESTION_CONTENT, MESSAGE_STRIKE_CONTENT,
 	PANEL_ID, FILE_PANEL_ID, FILE_INPUT_ID, FILE_NAME_ID, FILE_META_ID,
 	FILE_STATUS_ID, FILE_SIZE_METER_ID, FILE_SIZE_FILL_ID, FILE_SIZE_TEXT_ID,
 	FILE_SEND_ID, FILE_CLEAR_ID, FILE_SELECT_ID, STYLE_ID,
@@ -38,7 +39,7 @@ import {
 	BUBBLE_CONTENT, BUBBLE_SETTINGS_CONTENT,
 } from "./constants.js";
 import { state } from "./core/state.js";
-import { decodeImageSource } from "./core/image.js";
+import { decodeImageSource, saveCanvasImage } from "./core/image.js";
 import {
 	sleep, clamp, getNickname, getChatTime, appendChatCard,
 	formatFileSize, getFileExtension, sanitizeDownloadName,
@@ -116,6 +117,9 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		SCRATCH_CARD_RESULT_CONTENT,
 		SCRATCH_CARD_REJECT_CONTENT,
 		MESSAGE_LIKE_CONTENT,
+		MESSAGE_UNLIKE_CONTENT,
+		MESSAGE_QUESTION_CONTENT,
+		MESSAGE_UNQUESTION_CONTENT,
 		MESSAGE_STRIKE_CONTENT,
 		GIFT_CONTENT,
 		GIFT_ACK_CONTENT,
@@ -1200,7 +1204,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 </div>
 <div class="fairy-post-emoji-grid" id="${EMOJI_GRID_ID}"></div>
 <div class="fairy-post-emoji-footer">
-	<button type="button" id="${EMOJI_LOCAL_BUTTON_ID}" data-emoji-local title="发送本地图片为表情包">本地文件</button>
+	<button type="button" id="${EMOJI_LOCAL_BUTTON_ID}" data-emoji-local title="发送本地文件为表情包">发送本地文件</button>
 	<span class="fairy-post-emoji-hint">大于120KB的图片会自动压缩</span>
 	<span class="fairy-post-emoji-local-status" id="${EMOJI_LOCAL_STATUS_ID}" hidden></span>
 </div>
@@ -2741,7 +2745,6 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 				if (countInput) countInput.value = "1";
 			}
 			closeRedPacketPanel();
-			localToast(`已发放${count}个红包`);
 		} catch (error) {
 			console.error("[FairyPost] red packet send failed", error);
 			if (deducted) changeMoney(total);
@@ -3961,9 +3964,10 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		${BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("")}
 	</div>
 	<div class="fairy-post-menu" data-menu-panel="image" hidden>
-		<button type="button" data-image-source="file">本地文件</button>
-		<button type="button" data-image-source="clipboard">剪贴板</button>
-		<button type="button" data-image-source="url">外部链接</button>
+		<button type="button" class="fairy-post-export-option" data-image-source="export">导出当前画板</button>
+		<button type="button" data-image-source="file">导入本地文件</button>
+		<button type="button" data-image-source="clipboard">导入剪贴板</button>
+		<button type="button" data-image-source="url">导入外部链接</button>
 		<div class="fairy-post-image-url" data-image-url-box hidden>
 			<input id="${IMAGE_URL_ID}" type="url" inputmode="url" spellcheck="false" placeholder="https://example.com/image.png">
 			<button type="button" id="${IMAGE_URL_LOAD_ID}" data-image-url-load>插入</button>
@@ -4072,7 +4076,9 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 				}
 
 				closeMenus();
-				if (source === "clipboard") {
+				if (source === "export") {
+					void exportDoodleBoard();
+				} else if (source === "clipboard") {
 					void importClipboardImage();
 				} else if (source === "file") {
 					openImagePicker();
@@ -4940,6 +4946,22 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 	/* ================================================================== *
 	 * 3.5 本地图片：裁剪 → 平移/缩放 → 栅格化
 	 * ================================================================== */
+
+	async function exportDoodleBoard() {
+		if (!state.canvas) {
+			localToast("导出失败");
+			return;
+		}
+		try {
+			const result = await saveCanvasImage(state.canvas, {
+				suggestedName: "FairyPost-doodle",
+			});
+			if (!result?.cancelled) localToast("已导出当前画板");
+		} catch (error) {
+			console.warn("[FairyPost] doodle export failed", error);
+			localToast("导出失败");
+		}
+	}
 
 	function openImagePicker() {
 		if (state.placement || state.textPlacement || state.imageLoading || state.sending || !state.imageInput) return;
@@ -6791,6 +6813,15 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		return members;
 	}
 
+	function messageQuestionMembers(messageId) {
+		let members = state.messageQuestions.get(messageId);
+		if (!members) {
+			members = new Map();
+			state.messageQuestions.set(messageId, members);
+		}
+		return members;
+	}
+
 	function isMessageStruck(messageId, messageElement = null) {
 		return state.struckMessages.has(messageId)
 			|| Boolean(messageElement?.classList?.contains("fairy-post-message-struck"))
@@ -6802,12 +6833,42 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		return Boolean(self && state.messageLikes.get(messageId)?.has(self));
 	}
 
+	function isMessageQuestionedBySelf(messageId) {
+		const self = Number(window.Player?.MemberNumber) || 0;
+		return Boolean(self && state.messageQuestions.get(messageId)?.has(self));
+	}
+
 	function addMessageLike(messageId, memberNumber, nickname) {
 		const member = Number(memberNumber) || 0;
 		if (!member) return false;
 		const members = messageLikeMembers(messageId);
 		if (members.has(member)) return false;
 		members.set(member, nickname || `#${member}`);
+		return true;
+	}
+
+	function removeMessageLike(messageId, memberNumber) {
+		const member = Number(memberNumber) || 0;
+		if (!member) return false;
+		const members = state.messageLikes.get(messageId);
+		if (!members?.delete(member)) return false;
+		return true;
+	}
+
+	function addMessageQuestion(messageId, memberNumber, nickname) {
+		const member = Number(memberNumber) || 0;
+		if (!member) return false;
+		const members = messageQuestionMembers(messageId);
+		if (members.has(member)) return false;
+		members.set(member, nickname || `#${member}`);
+		return true;
+	}
+
+	function removeMessageQuestion(messageId, memberNumber) {
+		const member = Number(memberNumber) || 0;
+		if (!member) return false;
+		const members = state.messageQuestions.get(messageId);
+		if (!members?.delete(member)) return false;
 		return true;
 	}
 
@@ -6857,6 +6918,18 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		return null;
 	}
 
+	function findMessageQuestionBox(messageElement, messageId) {
+		const box = findMessageReactionsBox(messageElement, messageId);
+		if (!box) return null;
+		for (const child of box.children) {
+			if (child.classList?.contains("fairy-post-message-question")
+				&& child.dataset.fairyPostQuestionFor === messageId) {
+				return child;
+			}
+		}
+		return null;
+	}
+
 	function renderMessageLikes(messageId, messageElement) {
 		if (!messageElement) return;
 		const names = [...messageLikeMembers(messageId).values()];
@@ -6872,18 +6945,42 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			box = document.createElement("div");
 			box.className = "fairy-post-message-likes";
 			box.dataset.fairyPostLikeFor = messageId;
+			const questionBox = findMessageQuestionBox(messageElement, messageId);
+			if (questionBox) wrapper.insertBefore(box, questionBox);
+			else wrapper.appendChild(box);
+		}
+		box.textContent = names.length > 5
+			? `${names.slice(0, 5).join("，")}等${names.length}人点赞`
+			: `${names.join("，")}点赞`;
+	}
+
+	function renderMessageQuestions(messageId, messageElement) {
+		if (!messageElement) return;
+		const names = [...messageQuestionMembers(messageId).values()];
+		let box = findMessageQuestionBox(messageElement, messageId);
+		if (!names.length) {
+			box?.remove();
+			const wrapper = findMessageReactionsBox(messageElement, messageId);
+			if (wrapper && !wrapper.children.length) wrapper.remove();
+			return;
+		}
+		if (!box) {
+			const wrapper = ensureMessageReactionsBox(messageElement, messageId);
+			box = document.createElement("div");
+			box.className = "fairy-post-message-question";
+			box.dataset.fairyPostQuestionFor = messageId;
 			wrapper.appendChild(box);
 		}
 		box.textContent = names.length > 5
-			? `${names.slice(0, 5).join("，")}等${names.length}人赞了这条消息。`
-			: `${names.join("，")}赞了这条消息。`;
+			? `${names.slice(0, 5).join("，")}等${names.length}人表示质疑`
+			: `${names.join("，")}表示质疑`;
 	}
 
-	function sendMessageLikePacket(messageId, kind = "message") {
+	function sendMessageReactionPacket(content, messageId, kind = "message") {
 		if (!window.ChatRoomData || typeof ServerSend !== "function") return false;
 		try {
 			const packet = {
-				Tag: MESSAGE_LIKE_CONTENT,
+				Tag: content,
 				V: PROTO,
 				MV: MOD_VERSION,
 				ID: messageId,
@@ -6891,14 +6988,30 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			if (kind === "doodle") packet.Kind = "doodle";
 			ServerSend("ChatRoomChat", {
 				Type: "Hidden",
-				Content: MESSAGE_LIKE_CONTENT,
+				Content: content,
 				Dictionary: [packet],
 			});
 			return true;
 		} catch (error) {
-			console.warn("[FairyPost] message like send failed", error);
+			console.warn(`[FairyPost] ${content} send failed`, error);
 			return false;
 		}
+	}
+
+	function sendMessageLikePacket(messageId, kind = "message") {
+		return sendMessageReactionPacket(MESSAGE_LIKE_CONTENT, messageId, kind);
+	}
+
+	function sendMessageUnlikePacket(messageId, kind = "message") {
+		return sendMessageReactionPacket(MESSAGE_UNLIKE_CONTENT, messageId, kind);
+	}
+
+	function sendMessageQuestionPacket(messageId, kind = "message") {
+		return sendMessageReactionPacket(MESSAGE_QUESTION_CONTENT, messageId, kind);
+	}
+
+	function sendMessageUnquestionPacket(messageId, kind = "message") {
+		return sendMessageReactionPacket(MESSAGE_UNQUESTION_CONTENT, messageId, kind);
 	}
 
 	function likeMessage(messageElement, messageId, kind = "message") {
@@ -6908,6 +7021,33 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		if (!sendMessageLikePacket(messageId, kind)) return;
 		addMessageLike(messageId, self, getNickname(window.Player));
 		renderMessageLikes(messageId, messageElement);
+	}
+
+	function unlikeMessage(messageElement, messageId, kind = "message") {
+		if (!messageElement || !messageId) return;
+		const self = Number(window.Player?.MemberNumber) || 0;
+		if (!self || !isMessageLikedBySelf(messageId)) return;
+		if (!sendMessageUnlikePacket(messageId, kind)) return;
+		removeMessageLike(messageId, self);
+		renderMessageLikes(messageId, messageElement);
+	}
+
+	function questionMessage(messageElement, messageId, kind = "message") {
+		if (!messageElement || !messageId) return;
+		const self = Number(window.Player?.MemberNumber) || 0;
+		if (!self || isMessageQuestionedBySelf(messageId)) return;
+		if (!sendMessageQuestionPacket(messageId, kind)) return;
+		addMessageQuestion(messageId, self, getNickname(window.Player));
+		renderMessageQuestions(messageId, messageElement);
+	}
+
+	function unquestionMessage(messageElement, messageId, kind = "message") {
+		if (!messageElement || !messageId) return;
+		const self = Number(window.Player?.MemberNumber) || 0;
+		if (!self || !isMessageQuestionedBySelf(messageId)) return;
+		if (!sendMessageUnquestionPacket(messageId, kind)) return;
+		removeMessageQuestion(messageId, self);
+		renderMessageQuestions(messageId, messageElement);
 	}
 
 	function applyMessageStrike(messageElement, messageId, nickname) {
@@ -6972,6 +7112,60 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		renderMessageLikes(messageId, messageElement);
 	}
 
+	function handleMessageUnlikePacket(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member) return;
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === MESSAGE_UNLIKE_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO) return;
+		const messageId = String(entry.ID || "");
+		if (!messageId) return;
+		const kind = getTargetKindFromEntry(entry);
+		if (!kind) return;
+		const messageElement = findTargetElement(messageId, kind);
+		if (!messageElement) return;
+		removeMessageLike(messageId, member);
+		renderMessageLikes(messageId, messageElement);
+	}
+
+	function handleMessageQuestionPacket(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member) return;
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === MESSAGE_QUESTION_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO) return;
+		const messageId = String(entry.ID || "");
+		if (!messageId) return;
+		const kind = getTargetKindFromEntry(entry);
+		if (!kind) return;
+		const messageElement = findTargetElement(messageId, kind);
+		if (!messageElement) return;
+		addMessageQuestion(messageId, member, getNickname(sender));
+		renderMessageQuestions(messageId, messageElement);
+	}
+
+	function handleMessageUnquestionPacket(data, sender) {
+		if (!sender) return;
+		const member = Number(sender.MemberNumber) || 0;
+		if (!member) return;
+		const entry = Array.isArray(data.Dictionary)
+			? data.Dictionary.find((item) => item && item.Tag === MESSAGE_UNQUESTION_CONTENT)
+			: null;
+		if (!entry || entry.V !== PROTO) return;
+		const messageId = String(entry.ID || "");
+		if (!messageId) return;
+		const kind = getTargetKindFromEntry(entry);
+		if (!kind) return;
+		const messageElement = findTargetElement(messageId, kind);
+		if (!messageElement) return;
+		removeMessageQuestion(messageId, member);
+		renderMessageQuestions(messageId, messageElement);
+	}
+
 	function handleMessageStrikePacket(data, sender) {
 		if (!sender) return;
 		const member = Number(sender.MemberNumber) || 0;
@@ -6994,10 +7188,24 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 	function createMessageLikeMenuItem(messageElement, targetId, kind) {
 		return {
 			type: "button",
-			label: () => (isMessageLikedBySelf(targetId) ? "已点赞" : "点赞"),
+			label: () => (isMessageLikedBySelf(targetId) ? "取消点赞" : "点赞"),
 			icon: FOLDER_MENU_ICON || FOLDER_ICON,
-			disabled: () => isMessageLikedBySelf(targetId),
-			callback: () => likeMessage(messageElement, targetId, kind),
+			callback: () => {
+				if (isMessageLikedBySelf(targetId)) unlikeMessage(messageElement, targetId, kind);
+				else likeMessage(messageElement, targetId, kind);
+			},
+		};
+	}
+
+	function createMessageQuestionMenuItem(messageElement, targetId, kind) {
+		return {
+			type: "button",
+			label: () => (isMessageQuestionedBySelf(targetId) ? "取消质疑" : "质疑"),
+			icon: FOLDER_MENU_ICON || FOLDER_ICON,
+			callback: () => {
+				if (isMessageQuestionedBySelf(targetId)) unquestionMessage(messageElement, targetId, kind);
+				else questionMessage(messageElement, targetId, kind);
+			},
 		};
 	}
 
@@ -7017,7 +7225,10 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		const sender = Number(messageElement.getAttribute("data-sender")) || 0;
 		const doodle = getDoodleTarget(messageElement);
 		if (doodle) {
-			const items = [createMessageLikeMenuItem(messageElement, doodle.id, doodle.kind)];
+			const items = [
+				createMessageLikeMenuItem(messageElement, doodle.id, doodle.kind),
+				createMessageQuestionMenuItem(messageElement, doodle.id, doodle.kind),
+			];
 			items.push({
 				type: "button",
 				label: "继续画",
@@ -7031,7 +7242,10 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		}
 
 		if (!msgId) return [];
-		const items = [createMessageLikeMenuItem(messageElement, msgId, "message")];
+		const items = [
+			createMessageLikeMenuItem(messageElement, msgId, "message"),
+			createMessageQuestionMenuItem(messageElement, msgId, "message"),
+		];
 		if (self && sender === self && !isMessageStruck(msgId, messageElement)) {
 			items.push(createMessageStrikeMenuItem(messageElement, msgId));
 		}
@@ -7052,6 +7266,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 
 	function cleanupMessageActions() {
 		state.messageLikes.clear();
+		state.messageQuestions.clear();
 		state.struckMessages.clear();
 		for (const wrapper of document.querySelectorAll(".fairy-post-message-reactions")) {
 			wrapper.remove();
@@ -7060,6 +7275,9 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			box.remove();
 		}
 		for (const box of document.querySelectorAll(".fairy-post-message-strike")) {
+			box.remove();
+		}
+		for (const box of document.querySelectorAll(".fairy-post-message-question")) {
 			box.remove();
 		}
 		for (const content of document.querySelectorAll(".fairy-post-message-struck-text")) {
@@ -7115,6 +7333,18 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		}
 		if (data.Content === MESSAGE_LIKE_CONTENT) {
 			handleMessageLikePacket(data, sender);
+			return true;
+		}
+		if (data.Content === MESSAGE_UNLIKE_CONTENT) {
+			handleMessageUnlikePacket(data, sender);
+			return true;
+		}
+		if (data.Content === MESSAGE_QUESTION_CONTENT) {
+			handleMessageQuestionPacket(data, sender);
+			return true;
+		}
+		if (data.Content === MESSAGE_UNQUESTION_CONTENT) {
+			handleMessageUnquestionPacket(data, sender);
 			return true;
 		}
 		if (data.Content === MESSAGE_STRIKE_CONTENT) {

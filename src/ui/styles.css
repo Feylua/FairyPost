@@ -2928,7 +2928,8 @@
 	margin: 2px 20px 4px;
 }
 .fairy-post-message-likes,
-.fairy-post-message-strike {
+.fairy-post-message-strike,
+.fairy-post-message-question {
 	display: block;
 	width: fit-content;
 	max-width: calc(100% - 4px);
@@ -2943,13 +2944,21 @@
 	box-sizing: border-box;
 }
 .fairy-post-message-likes {
-	background: #000;
-	border-color: #000;
+	background: #c2185b;
+	border-color: #c2185b;
 }
 .fairy-post-message-strike {
 	background: #b00000;
 	border-color: #b00000;
 }
+.fairy-post-message-question {
+	background: #6a1b9a;
+	border-color: #6a1b9a;
+}
 .fairy-post-message-struck-text {
 	text-decoration: line-through;
+}
+#fairy-post-toolbar .fairy-post-menu button.fairy-post-export-option,
+#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-export-option {
+	color: #ffd166;
 }

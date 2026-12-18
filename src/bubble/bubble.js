@@ -23,9 +23,9 @@ import {
 	STAGE_PAD,
 	CROP_MIN_SIZE,
 } from "../constants.js";
-import { clamp } from "../core/utils.js";
+import { clamp, base64ToBytes } from "../core/utils.js";
 import { state } from "../core/state.js";
-import { decodeImageSource } from "../core/image.js";
+import { decodeImageSource, saveCanvasImage } from "../core/image.js";
 import { BUBBLE_MASK_PATH } from "./bubble-mask.js";
 
 const BUBBLE_ICON_REPO = "Feylua/FairyPost";
@@ -1188,10 +1188,11 @@ function ensureBubblePanel() {
 		${BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-bubble-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("")}
 	</div>
 	<div class="fairy-post-menu" data-menu-panel="image" hidden>
-		<button type="button" data-bubble-image-source="current">从当前气泡导入</button>
-		<button type="button" data-bubble-image-source="file">本地文件</button>
-		<button type="button" data-bubble-image-source="clipboard">剪贴板</button>
-		<button type="button" data-bubble-image-source="url">外部链接</button>
+		<button type="button" class="fairy-post-export-option" data-bubble-image-source="export">导出当前画板</button>
+		<button type="button" data-bubble-image-source="current">导入当前气泡</button>
+		<button type="button" data-bubble-image-source="file">导入本地文件</button>
+		<button type="button" data-bubble-image-source="clipboard">导入剪贴板</button>
+		<button type="button" data-bubble-image-source="url">导入外部链接</button>
 		<div class="fairy-post-image-url" data-bubble-image-url-box hidden>
 			<input type="url" inputmode="url" spellcheck="false" placeholder="https://example.com/image.png">
 			<button type="button" data-bubble-image-url-load>插入</button>
@@ -1354,7 +1355,8 @@ function onBubbleToolbarClick(event) {
 			return;
 		}
 		closeBubbleMenus();
-		if (source === "current") importBubbleFromCurrent();
+		if (source === "export") void exportBubbleBoard();
+		else if (source === "current") void importBubbleFromCurrent();
 		else if (source === "clipboard") void insertBubbleImageFromClipboard();
 		else if (source === "file") bubble.imageInput?.click();
 		return;
@@ -1967,27 +1969,34 @@ function saveBubblePreview() {
 	setBubbleStatus("");
 }
 
-function importBubbleFromCurrent() {
-	if (!bubble.ctx || !bubble.preview) return;
+async function importBubbleFromCurrent() {
 	if (!bubble.savedContentBase64) {
 		setBubbleStatus("当前没有气泡内容");
 		return;
 	}
-	pushBubbleHistory();
-	bubble.ctx.save();
 	try {
-		const mask = new Path2D(BUBBLE_MASK_PATH);
-		bubble.ctx.clip(mask);
-		bubble.ctx.drawImage(bubble.preview, 0, 0);
-	} catch {
-		setBubbleStatus("导入失败");
-		return;
-	} finally {
-		bubble.ctx.restore();
+		const bytes = base64ToBytes(bubble.savedContentBase64);
+		await startBubbleImagePlacement(new Blob([bytes], { type: "image/png" }));
+	} catch (error) {
+		console.warn("[FairyPost] bubble current-content import failed", error);
+		setBubbleStatus(error?.message || "导入失败");
 	}
-	setBubbleDirty(true);
-	scheduleBubbleSizeUpdate();
-	setBubbleStatus("");
+}
+
+async function exportBubbleBoard() {
+	if (!bubble.canvas) {
+		setBubbleStatus("导出失败");
+		return;
+	}
+	try {
+		const result = await saveCanvasImage(bubble.canvas, {
+			suggestedName: "FairyPost-bubble",
+		});
+		if (!result?.cancelled) setBubbleStatus("已导出当前画板");
+	} catch (error) {
+		console.warn("[FairyPost] bubble export failed", error);
+		setBubbleStatus("导出失败");
+	}
 }
 
 function deleteBubblePreview() {

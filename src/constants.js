@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.6.2";
+export const MOD_VERSION = "1.6.4";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -16,6 +16,9 @@ export const SCRATCH_CARD_REQUEST_CONTENT = "FairyPostScratchCardRequest";
 export const SCRATCH_CARD_RESULT_CONTENT = "FairyPostScratchCardResult";
 export const SCRATCH_CARD_REJECT_CONTENT = "FairyPostScratchCardReject";
 export const MESSAGE_LIKE_CONTENT = "FairyPostMessageLike";
+export const MESSAGE_UNLIKE_CONTENT = "FairyPostMessageUnlike";
+export const MESSAGE_QUESTION_CONTENT = "FairyPostMessageQuestion";
+export const MESSAGE_UNQUESTION_CONTENT = "FairyPostMessageUnquestion";
 export const MESSAGE_STRIKE_CONTENT = "FairyPostMessageStrike";
 export const GIFT_CONTENT = "FairyPostGift";
 export const GIFT_ACK_CONTENT = "FairyPostGiftAck";
