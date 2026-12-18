@@ -39,6 +39,7 @@ export const state = {
 	giftLauncher: null,
 	receivedGiftLauncher: null,
 	shareLauncher: null,
+	shareMenu: null,
 	giftPanel: null,
 	receivedGiftPanel: null,
 	giftPicker: null,

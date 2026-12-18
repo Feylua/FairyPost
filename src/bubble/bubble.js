@@ -2182,7 +2182,7 @@ function confirmBubbleCrop() {
 	const maxScale = Math.min(BOARD_SIZE / cw, BOARD_SIZE / ch);
 	placement.maxScale = Math.max(0.01, maxScale);
 	placement.minScale = Math.max(0.01, placement.maxScale * 0.2);
-	placement.scale = placement.maxScale * 0.8;
+	placement.scale = Math.min(1, placement.maxScale);
 	placement.x = (BOARD_SIZE - cw * placement.scale) / 2;
 	placement.y = (BOARD_SIZE - ch * placement.scale) / 2;
 	placement.drag = null;

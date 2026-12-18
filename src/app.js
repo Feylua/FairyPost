@@ -15,7 +15,8 @@ import {
 	UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, CACHE_MODAL_ID,
 	EMOJI_PANEL_ID, EMOJI_GRID_ID, EMOJI_STATUS_ID,
 	EMOJI_LOCAL_BUTTON_ID, EMOJI_LOCAL_INPUT_ID, EMOJI_LOCAL_STATUS_ID,
-	GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, SHARE_TEXT, GIFT_CONTENT, GIFT_ACK_CONTENT,
+	GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, SHARE_MENU_ID,
+	SHARE_GITHUB_TEXT, SHARE_TAMPERMONKEY_TEXT, SHARE_USERSCRIPTS_TEXT, GIFT_CONTENT, GIFT_ACK_CONTENT,
 	VOICE_PANEL_ID, VOICE_PREVIEW_ID, VOICE_AUDIO_ID, VOICE_TIME_ID,
 	VOICE_RECORD_ID, VOICE_CLEAR_ID, VOICE_SEND_ID, VOICE_STATUS_ID,
 	RED_PACKET_CONTENT, RED_PACKET_CLAIM_CONTENT, RED_PACKET_RESULT_CONTENT,
@@ -201,18 +202,100 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		}
 	}
 
-	async function copyShareText() {
+	async function copyShareLink(text) {
 		let copied = false;
 		try {
 			if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-				await navigator.clipboard.writeText(SHARE_TEXT);
+				await navigator.clipboard.writeText(text);
 				copied = true;
 			}
 		} catch {
 			/* fall back below */
 		}
-		if (!copied) copied = copyShareTextFallback(SHARE_TEXT);
-		showShareToast(copied ? "安装链接已复制进剪贴板" : "复制失败，请手动复制");
+		if (!copied) copied = copyShareTextFallback(text);
+		showShareToast(copied ? "链接已复制到剪贴板" : "复制失败，请手动复制");
+	}
+
+	function getShareAnchor() {
+		return state.uiMode === "embedded"
+			? document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`)
+			: state.shareLauncher;
+	}
+
+	function updateShareButtonState(expanded) {
+		const v2ShareButton = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`);
+		if (v2ShareButton) v2ShareButton.setAttribute("aria-expanded", String(expanded));
+		if (state.shareLauncher) state.shareLauncher.setAttribute("aria-expanded", String(expanded));
+	}
+
+	function positionShareMenu(anchor = getShareAnchor()) {
+		const menu = state.shareMenu;
+		if (!menu || menu.hidden || !anchor) return;
+		const rect = anchor.getBoundingClientRect();
+		const width = menu.offsetWidth || 220;
+		const height = menu.offsetHeight || 96;
+		const gap = 8;
+		const left = Math.max(
+			8,
+			Math.min(
+				window.innerWidth - width - 8,
+				rect.left + rect.width / 2 - width / 2
+			)
+		);
+		let top = rect.top - height - gap;
+		if (top < 8) top = Math.min(window.innerHeight - height - 8, rect.bottom + gap);
+		menu.style.left = `${Math.round(left)}px`;
+		menu.style.top = `${Math.max(8, Math.round(top))}px`;
+	}
+
+	function ensureShareMenu() {
+		if (state.shareMenu) return state.shareMenu;
+		const menu = document.createElement("div");
+		menu.id = SHARE_MENU_ID;
+		menu.className = "fairy-post-share-menu";
+		menu.setAttribute("role", "menu");
+		menu.setAttribute("aria-label", "FairyPost 分享链接");
+		menu.hidden = true;
+		menu.innerHTML = `
+<button type="button" role="menuitem" data-share-link="github">Github链接</button>
+<button type="button" role="menuitem" data-share-link="tampermonkey">Tampermonkey安装链接</button>
+<button type="button" role="menuitem" data-share-link="userscripts">Userscripts安装链接</button>`;
+		menu.addEventListener("click", (event) => {
+			const target = event.target instanceof Element ? event.target : null;
+			const option = target?.closest("[data-share-link]");
+			if (!option) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const text = {
+				github: SHARE_GITHUB_TEXT,
+				tampermonkey: SHARE_TAMPERMONKEY_TEXT,
+				userscripts: SHARE_USERSCRIPTS_TEXT,
+			}[option.dataset.shareLink];
+			if (!text) return;
+			closeShareMenu();
+			void copyShareLink(text);
+		});
+		document.body.appendChild(menu);
+		state.shareMenu = menu;
+		return menu;
+	}
+
+	function closeShareMenu() {
+		if (!state.shareMenu) return;
+		state.shareMenu.hidden = true;
+		updateShareButtonState(false);
+	}
+
+	function toggleShareMenu(anchor = getShareAnchor()) {
+		const menu = ensureShareMenu();
+		if (!menu.hidden) {
+			closeShareMenu();
+			return;
+		}
+		menu.hidden = false;
+		updateShareButtonState(true);
+		positionShareMenu(anchor);
+		requestAnimationFrame(() => positionShareMenu(anchor));
 	}
 
 	function showShareToast(text) {
@@ -226,9 +309,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		toast.textContent = text;
 		toast.hidden = false;
 
-		const anchor = state.uiMode === "embedded"
-			? document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`)
-			: state.shareLauncher;
+		const anchor = getShareAnchor();
 		if (anchor) {
 			const rect = anchor.getBoundingClientRect();
 			const left = Math.max(
@@ -435,6 +516,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 
 	function applyLauncherVisibility() {
 		const show = !state.buttonsCollapsed;
+		if (!show) closeShareMenu();
 		for (const button of [state.emojiLauncher, state.bubbleLauncher, state.launcher, state.fileLauncher, state.voiceLauncher, state.redPacketLauncher, state.scratchCardLauncher, state.cacheLauncher, state.giftLauncher, state.receivedGiftLauncher, state.shareLauncher, state.uiSwitchLauncher]) {
 			if (!button) continue;
 			button.style.display = show ? "flex" : "none";
@@ -655,6 +737,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		closeGiftUi();
 		closeEmojiPanel();
 		closeBubbleUi();
+		closeShareMenu();
 
 		removeLauncher();
 		state.uiMode = target;
@@ -739,7 +822,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 	${giftIcon("received")}
 	<span class="fairy-post-gift-badge" id="fairy-post-received-gift-badge" hidden>0</span>
 </button>
-<button type="button" data-v2-share title="分享FairyPost" aria-label="分享FairyPost">
+<button type="button" data-v2-share title="分享FairyPost" aria-label="分享FairyPost" aria-haspopup="menu" aria-expanded="false">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M10.2 13.8a4.2 4.2 0 0 0 5.9 0l2.8-2.8a4.2 4.2 0 0 0-5.9-5.9l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
 		<path d="M13.8 10.2a4.2 4.2 0 0 0-5.9 0l-2.8 2.8a4.2 4.2 0 0 0 5.9 5.9l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
@@ -780,7 +863,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			if (shareButton) {
 				event.preventDefault();
 				event.stopPropagation();
-				void copyShareText();
+				toggleShareMenu(shareButton);
 				return;
 			}
 			const switchButton = target?.closest("[data-v2-switch]");
@@ -1515,6 +1598,8 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		button.id = SHARE_LAUNCHER_ID;
 		button.title = "分享FairyPost";
 		button.setAttribute("aria-label", "分享FairyPost");
+		button.setAttribute("aria-haspopup", "menu");
+		button.setAttribute("aria-expanded", "false");
 		button.innerHTML = `
 <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 	<path d="M10.2 13.8a4.2 4.2 0 0 0 5.9 0l2.8-2.8a4.2 4.2 0 0 0-5.9-5.9l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1523,7 +1608,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		button.addEventListener("click", (event) => {
 			event.preventDefault();
 			event.stopPropagation();
-			void copyShareText();
+			toggleShareMenu(button);
 		});
 		return button;
 	}
@@ -5268,7 +5353,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 
 		placement.maxScale = Math.max(0.01, maxScale);
 		placement.minScale = Math.max(0.01, placement.maxScale * 0.2);
-		placement.scale = placement.maxScale * 0.8;
+		placement.scale = Math.min(1, placement.maxScale);
 		placement.x = (state.boardW - placement.croppedW * placement.scale) / 2;
 		placement.y = (state.boardH - placement.croppedH * placement.scale) / 2;
 		placement.drag = null;
@@ -7078,6 +7163,17 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 
 	function onDocumentPointerDown(event) {
 		if (state.cacheModal && !state.cacheModal.hidden) return;
+		const target = event.target;
+		if (!(target instanceof Node)) return;
+
+		if (state.shareMenu && !state.shareMenu.hidden) {
+			const insideShareMenu = Boolean(
+				state.shareMenu.contains(target)
+				|| state.shareLauncher?.contains(target)
+				|| (target instanceof Element && target.closest("[data-v2-share]"))
+			);
+			if (!insideShareMenu) closeShareMenu();
+		}
 
 		const drawingOpen = Boolean(state.panel && !state.panel.hidden);
 		const fileOpen = Boolean(state.filePanel && !state.filePanel.hidden);
@@ -7093,9 +7189,6 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			|| (state.giftConfirm && !state.giftConfirm.hidden)
 		);
 		if (!drawingOpen && !fileOpen && !voiceOpen && !redPacketOpen && !scratchCardOpen && !giftOpen && !emojiOpen && !bubbleOpen) return;
-
-		const target = event.target;
-		if (!(target instanceof Node)) return;
 
 		if (state.activeMenu) {
 			const menu = getMenu(state.activeMenu);
@@ -7130,7 +7223,11 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		const insideEmoji = Boolean(
 			state.emojiPanel?.contains(target) || state.emojiLauncher?.contains(target)
 		);
-		const insideShare = Boolean(state.shareLauncher?.contains(target));
+		const insideShare = Boolean(
+			state.shareLauncher?.contains(target)
+			|| state.shareMenu?.contains(target)
+			|| (target instanceof Element && target.closest("[data-v2-share]"))
+		);
 		const insideBubble = isBubbleUiTarget(target);
 
 		if (insideDrawing || insideFile || insideVoice || insideRedPacket || insideScratchCard || insideV2Toolbar || insideGift || insideEmoji || insideShare || insideBubble) return;
@@ -7147,6 +7244,11 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 
 	function onDocumentKeyDown(event) {
 		if (event.key !== "Escape") return;
+
+		if (state.shareMenu && !state.shareMenu.hidden) {
+			closeShareMenu();
+			return;
+		}
 
 		if (state.giftConfirm && !state.giftConfirm.hidden) {
 			closeGiftConfirm();
@@ -7215,6 +7317,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 
 	function onWindowResize() {
 		closeMenus();
+		closeShareMenu();
 		ensureLauncher();
 		if (state.panel && !state.panel.hidden) positionPanel();
 		if (state.filePanel && !state.filePanel.hidden) positionFilePanel();
@@ -7318,6 +7421,8 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		clearTimeout(shareToastTimer);
 		shareToastTimer = null;
 		document.getElementById("fairy-post-share-toast")?.remove();
+		state.shareMenu?.remove();
+		state.shareMenu = null;
 		state.mediaCards.clear();
 		state.cacheModal?.remove();
 		state.cacheModal = null;
@@ -7421,6 +7526,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			cleanupGiftUi({ preserveReceived: true });
 			cleanupEmojiPanel();
 			cleanupBubbleUi();
+			closeShareMenu();
 			removeLauncher();
 			return next(args);
 		});
@@ -7461,6 +7567,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			name: MOD_NAME,
 			fullName: MOD_FULL_NAME,
 			version: MOD_VERSION,
+			repository: SHARE_GITHUB_TEXT,
 		}, { allowReplace: true });
 
 		state.mod = mod;

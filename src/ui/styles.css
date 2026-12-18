@@ -1231,6 +1231,42 @@
 #fairy-post-share-toast[hidden] {
 	display: none !important;
 }
+.fairy-post-share-menu {
+	position: fixed;
+	z-index: 300001;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 180px;
+	max-width: calc(100vw - 16px);
+	padding: 4px;
+	border: 1px solid #555;
+	border-radius: 6px;
+	background: #2b2b34;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+	box-sizing: border-box;
+}
+.fairy-post-share-menu[hidden] {
+	display: none !important;
+}
+.fairy-post-share-menu button {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	padding: 7px 10px;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background: transparent;
+	color: #eee;
+	text-align: left;
+	cursor: pointer;
+	font: 12px/1.2 Arial, Helvetica, sans-serif;
+	box-sizing: border-box;
+}
+.fairy-post-share-menu button:hover {
+	background: #3d3d4a;
+	border-color: #555;
+}
 .fairy-post-failure-row {
 	display: flex;
 	align-items: center;
@@ -2428,6 +2464,9 @@
 	stroke-dasharray: 6 4;
 	stroke-linejoin: round;
 	vector-effect: non-scaling-stroke;
+}
+.fairy-post-bubble-panel.is-placing .fairy-post-bubble-guide {
+	z-index: 25;
 }
 #fairy-post-bubble-preview {
 	display: block;
