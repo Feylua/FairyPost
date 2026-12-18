@@ -66,7 +66,7 @@ export const state = {
 	incomingScratchCards: new Map(),
 	contextualMenuApi: null,
 	messageLikes: new Map(),
-	withdrawnMessages: new Map(),
+	struckMessages: new Set(),
 	mediaCards: new Set(),
 	panel: null,
 	filePanel: null,

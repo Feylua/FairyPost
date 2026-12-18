@@ -27,7 +27,7 @@ import {
 	SCRATCH_CARD_REJECT_CONTENT, SCRATCH_CARD_PANEL_ID, SCRATCH_CARD_ROWS_ID,
 	SCRATCH_CARD_MODE_ID, SCRATCH_CARD_SEND_ID, SCRATCH_CARD_STATUS_ID,
 	MAX_SCRATCH_CARD_ROWS, MAX_SCRATCH_CARD_TEXT_LENGTH, MAX_SCRATCH_CARD_COUNT,
-	MESSAGE_LIKE_CONTENT, MESSAGE_RETRACT_CONTENT,
+	MESSAGE_LIKE_CONTENT, MESSAGE_STRIKE_CONTENT,
 	PANEL_ID, FILE_PANEL_ID, FILE_INPUT_ID, FILE_NAME_ID, FILE_META_ID,
 	FILE_STATUS_ID, FILE_SIZE_METER_ID, FILE_SIZE_FILL_ID, FILE_SIZE_TEXT_ID,
 	FILE_SEND_ID, FILE_CLEAR_ID, FILE_SELECT_ID, STYLE_ID,
@@ -116,7 +116,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		SCRATCH_CARD_RESULT_CONTENT,
 		SCRATCH_CARD_REJECT_CONTENT,
 		MESSAGE_LIKE_CONTENT,
-		MESSAGE_RETRACT_CONTENT,
+		MESSAGE_STRIKE_CONTENT,
 		GIFT_CONTENT,
 		GIFT_ACK_CONTENT,
 		BUBBLE_CONTENT,
@@ -6791,9 +6791,10 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		return members;
 	}
 
-	function isMessageWithdrawn(messageId, messageElement = null) {
-		return state.withdrawnMessages.has(messageId)
-			|| Boolean(messageElement?.classList?.contains("fairy-post-message-withdrawn-hidden"));
+	function isMessageStruck(messageId, messageElement = null) {
+		return state.struckMessages.has(messageId)
+			|| Boolean(messageElement?.classList?.contains("fairy-post-message-struck"))
+			|| Boolean(findMessageStrikeBox(messageElement, messageId));
 	}
 
 	function isMessageLikedBySelf(messageId) {
@@ -6810,12 +6811,46 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		return true;
 	}
 
-	function findMessageLikeBox(messageElement, messageId) {
+	function findMessageReactionsBox(messageElement, messageId) {
 		const parent = messageElement?.parentElement;
 		if (!parent) return null;
 		for (const child of parent.children) {
+			if (child.classList?.contains("fairy-post-message-reactions")
+				&& child.dataset.fairyPostReactionsFor === messageId) {
+				return child;
+			}
+		}
+		return null;
+	}
+
+	function ensureMessageReactionsBox(messageElement, messageId) {
+		let box = findMessageReactionsBox(messageElement, messageId);
+		if (box) return box;
+		box = document.createElement("div");
+		box.className = "fairy-post-message-reactions";
+		box.dataset.fairyPostReactionsFor = messageId;
+		messageElement.insertAdjacentElement("afterend", box);
+		return box;
+	}
+
+	function findMessageLikeBox(messageElement, messageId) {
+		const box = findMessageReactionsBox(messageElement, messageId);
+		if (!box) return null;
+		for (const child of box.children) {
 			if (child.classList?.contains("fairy-post-message-likes")
 				&& child.dataset.fairyPostLikeFor === messageId) {
+				return child;
+			}
+		}
+		return null;
+	}
+
+	function findMessageStrikeBox(messageElement, messageId) {
+		const box = findMessageReactionsBox(messageElement, messageId);
+		if (!box) return null;
+		for (const child of box.children) {
+			if (child.classList?.contains("fairy-post-message-strike")
+				&& child.dataset.fairyPostStrikeFor === messageId) {
 				return child;
 			}
 		}
@@ -6828,20 +6863,17 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		let box = findMessageLikeBox(messageElement, messageId);
 		if (!names.length) {
 			box?.remove();
+			const wrapper = findMessageReactionsBox(messageElement, messageId);
+			if (wrapper && !wrapper.children.length) wrapper.remove();
 			return;
 		}
 		if (!box) {
+			const wrapper = ensureMessageReactionsBox(messageElement, messageId);
 			box = document.createElement("div");
 			box.className = "fairy-post-message-likes";
 			box.dataset.fairyPostLikeFor = messageId;
-			const withdrawn = state.withdrawnMessages.get(messageId);
-			const anchor = withdrawn?.messageElement === messageElement
-				&& withdrawn.placeholder?.isConnected
-				? withdrawn.placeholder
-				: messageElement;
-			anchor.insertAdjacentElement("afterend", box);
+			wrapper.appendChild(box);
 		}
-		box.classList.toggle("fairy-post-message-likes-hidden", isMessageWithdrawn(messageId, messageElement));
 		box.textContent = names.length > 5
 			? `${names.slice(0, 5).join("，")}等${names.length}人赞了这条消息。`
 			: `${names.join("，")}赞了这条消息。`;
@@ -6870,7 +6902,7 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 	}
 
 	function likeMessage(messageElement, messageId, kind = "message") {
-		if (!messageElement || !messageId || isMessageWithdrawn(messageId, messageElement)) return;
+		if (!messageElement || !messageId) return;
 		const self = Number(window.Player?.MemberNumber) || 0;
 		if (!self || isMessageLikedBySelf(messageId)) return;
 		if (!sendMessageLikePacket(messageId, kind)) return;
@@ -6878,61 +6910,48 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		renderMessageLikes(messageId, messageElement);
 	}
 
-	function applyMessageWithdrawn(messageElement, messageId, nickname) {
-		if (!messageElement || !messageId || isMessageWithdrawn(messageId, messageElement)) return;
-		findMessageLikeBox(messageElement, messageId)?.classList.add("fairy-post-message-likes-hidden");
-		messageElement.classList.add("fairy-post-message-withdrawn-hidden");
-		const placeholder = document.createElement("div");
-		placeholder.className = "ChatMessage fairy-post-message-withdrawn-placeholder";
-		placeholder.dataset.fairyPostWithdrawnId = messageId;
-		const text = document.createElement("span");
-		text.className = "fairy-post-message-withdrawn-text";
-		text.textContent = `${nickname}撤回了一条消息`;
-		placeholder.appendChild(text);
-		messageElement.insertAdjacentElement("afterend", placeholder);
-		state.withdrawnMessages.set(messageId, { messageElement, placeholder });
+	function applyMessageStrike(messageElement, messageId, nickname) {
+		if (!messageElement || !messageId || isMessageStruck(messageId, messageElement)) return;
+		messageElement.classList.add("fairy-post-message-struck");
+		for (const content of messageElement.querySelectorAll(".chat-room-message-content, .chat-room-message-original")) {
+			content.classList.add("fairy-post-message-struck-text");
+		}
+		const box = document.createElement("div");
+		box.className = "fairy-post-message-strike";
+		box.dataset.fairyPostStrikeFor = messageId;
+		box.textContent = `${nickname}划掉了这条消息`;
+		const wrapper = ensureMessageReactionsBox(messageElement, messageId);
+		wrapper.insertBefore(box, wrapper.firstChild);
+		state.struckMessages.add(messageId);
 	}
 
-	function restoreWithdrawnMessage(placeholder) {
-		if (!placeholder) return;
-		const messageId = placeholder.getAttribute("data-fairy-post-withdrawn-id") || "";
-		const entry = state.withdrawnMessages.get(messageId);
-		if (!entry || entry.placeholder !== placeholder) return;
-		entry.messageElement?.classList.remove("fairy-post-message-withdrawn-hidden");
-		findMessageLikeBox(entry.messageElement, messageId)?.classList.remove("fairy-post-message-likes-hidden");
-		placeholder.remove();
-		state.withdrawnMessages.delete(messageId);
-	}
-
-	function sendMessageRetractPacket(messageId, kind = "message") {
+	function sendMessageStrikePacket(messageId) {
 		if (!window.ChatRoomData || typeof ServerSend !== "function") return false;
 		try {
-			const packet = {
-				Tag: MESSAGE_RETRACT_CONTENT,
-				V: PROTO,
-				MV: MOD_VERSION,
-				ID: messageId,
-			};
-			if (kind === "doodle") packet.Kind = "doodle";
 			ServerSend("ChatRoomChat", {
 				Type: "Hidden",
-				Content: MESSAGE_RETRACT_CONTENT,
-				Dictionary: [packet],
+				Content: MESSAGE_STRIKE_CONTENT,
+				Dictionary: [{
+					Tag: MESSAGE_STRIKE_CONTENT,
+					V: PROTO,
+					MV: MOD_VERSION,
+					ID: messageId,
+				}],
 			});
 			return true;
 		} catch (error) {
-			console.warn("[FairyPost] message retract send failed", error);
+			console.warn("[FairyPost] message strike send failed", error);
 			return false;
 		}
 	}
 
-	function retractMessage(messageElement, messageId, kind = "message") {
-		if (!messageElement || !messageId || isMessageWithdrawn(messageId, messageElement)) return;
+	function strikeMessage(messageElement, messageId) {
+		if (!messageElement || !messageId || isMessageStruck(messageId, messageElement)) return;
 		const self = Number(window.Player?.MemberNumber) || 0;
 		const sender = Number(messageElement.getAttribute("data-sender")) || 0;
 		if (!self || sender !== self) return;
-		if (!sendMessageRetractPacket(messageId, kind)) return;
-		applyMessageWithdrawn(messageElement, messageId, getNickname(window.Player));
+		if (!sendMessageStrikePacket(messageId)) return;
+		applyMessageStrike(messageElement, messageId, getNickname(window.Player));
 	}
 
 	function handleMessageLikePacket(data, sender) {
@@ -6953,23 +6972,23 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		renderMessageLikes(messageId, messageElement);
 	}
 
-	function handleMessageRetractPacket(data, sender) {
+	function handleMessageStrikePacket(data, sender) {
 		if (!sender) return;
 		const member = Number(sender.MemberNumber) || 0;
 		if (!member) return;
 		const entry = Array.isArray(data.Dictionary)
-			? data.Dictionary.find((item) => item && item.Tag === MESSAGE_RETRACT_CONTENT)
+			? data.Dictionary.find((item) => item && item.Tag === MESSAGE_STRIKE_CONTENT)
 			: null;
 		if (!entry || entry.V !== PROTO) return;
 		const messageId = String(entry.ID || "");
 		if (!messageId) return;
 		const kind = getTargetKindFromEntry(entry);
-		if (!kind) return;
-		const messageElement = findTargetElement(messageId, kind);
-		if (!messageElement || isMessageWithdrawn(messageId, messageElement)) return;
+		if (kind !== "message") return;
+		const messageElement = findChatMessageElement(messageId);
+		if (!messageElement || isMessageStruck(messageId, messageElement)) return;
 		const originalSender = Number(messageElement.getAttribute("data-sender")) || 0;
 		if (!originalSender || originalSender !== member) return;
-		applyMessageWithdrawn(messageElement, messageId, getNickname(sender));
+		applyMessageStrike(messageElement, messageId, getNickname(sender));
 	}
 
 	function createMessageLikeMenuItem(messageElement, targetId, kind) {
@@ -6982,37 +7001,23 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 		};
 	}
 
-	function createMessageRetractMenuItem(messageElement, targetId, kind) {
+	function createMessageStrikeMenuItem(messageElement, messageId) {
 		return {
 			type: "button",
-			label: "撤回",
+			label: "划掉",
 			icon: FOLDER_MENU_ICON || FOLDER_ICON,
-			callback: () => retractMessage(messageElement, targetId, kind),
+			callback: () => strikeMessage(messageElement, messageId),
 		};
 	}
 
 	function buildChatMessageContextMenuItems({ messageElement, msgId }) {
 		if (!messageElement) return [];
-		if (messageElement.classList?.contains("fairy-post-message-withdrawn-placeholder")) {
-			const withdrawnId = messageElement.getAttribute("data-fairy-post-withdrawn-id") || "";
-			if (!withdrawnId || !state.withdrawnMessages.has(withdrawnId)) return [];
-			return [{
-				type: "button",
-				label: "仅本地恢复",
-				icon: FOLDER_MENU_ICON || FOLDER_ICON,
-				callback: () => restoreWithdrawnMessage(messageElement),
-			}];
-		}
 
 		const self = Number(window.Player?.MemberNumber) || 0;
 		const sender = Number(messageElement.getAttribute("data-sender")) || 0;
 		const doodle = getDoodleTarget(messageElement);
 		if (doodle) {
-			if (isMessageWithdrawn(doodle.id, messageElement)) return [];
 			const items = [createMessageLikeMenuItem(messageElement, doodle.id, doodle.kind)];
-			if (self && sender === self) {
-				items.push(createMessageRetractMenuItem(messageElement, doodle.id, doodle.kind));
-			}
 			items.push({
 				type: "button",
 				label: "继续画",
@@ -7025,10 +7030,10 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			return items;
 		}
 
-		if (!msgId || isMessageWithdrawn(msgId, messageElement)) return [];
+		if (!msgId) return [];
 		const items = [createMessageLikeMenuItem(messageElement, msgId, "message")];
-		if (self && sender === self) {
-			items.push(createMessageRetractMenuItem(messageElement, msgId, "message"));
+		if (self && sender === self && !isMessageStruck(msgId, messageElement)) {
+			items.push(createMessageStrikeMenuItem(messageElement, msgId));
 		}
 		return items;
 	}
@@ -7046,20 +7051,22 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 	}
 
 	function cleanupMessageActions() {
-		for (const entry of state.withdrawnMessages.values()) {
-			entry.placeholder?.remove();
-			entry.messageElement?.classList.remove("fairy-post-message-withdrawn-hidden");
-		}
 		state.messageLikes.clear();
-		state.withdrawnMessages.clear();
+		state.struckMessages.clear();
+		for (const wrapper of document.querySelectorAll(".fairy-post-message-reactions")) {
+			wrapper.remove();
+		}
 		for (const box of document.querySelectorAll(".fairy-post-message-likes")) {
 			box.remove();
 		}
-		for (const placeholder of document.querySelectorAll(".fairy-post-message-withdrawn-placeholder")) {
-			placeholder.remove();
+		for (const box of document.querySelectorAll(".fairy-post-message-strike")) {
+			box.remove();
 		}
-		for (const hidden of document.querySelectorAll(".fairy-post-message-withdrawn-hidden")) {
-			hidden.classList.remove("fairy-post-message-withdrawn-hidden");
+		for (const content of document.querySelectorAll(".fairy-post-message-struck-text")) {
+			content.classList.remove("fairy-post-message-struck-text");
+		}
+		for (const message of document.querySelectorAll(".fairy-post-message-struck")) {
+			message.classList.remove("fairy-post-message-struck");
 		}
 	}
 
@@ -7110,8 +7117,8 @@ import { FOLDER_ICON, FOLDER_MENU_ICON } from "./peer/icon.js";
 			handleMessageLikePacket(data, sender);
 			return true;
 		}
-		if (data.Content === MESSAGE_RETRACT_CONTENT) {
-			handleMessageRetractPacket(data, sender);
+		if (data.Content === MESSAGE_STRIKE_CONTENT) {
+			handleMessageStrikePacket(data, sender);
 			return true;
 		}
 		if (data.Content === GIFT_CONTENT) {
