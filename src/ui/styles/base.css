@@ -1,0 +1,84 @@
+#fairy-post-toggle-launcher,
+#fairy-post-emoji-launcher,
+#fairy-post-bubble-launcher,
+#fairy-post-share-launcher,
+#fairy-post-launcher,
+#fairy-post-file-launcher,
+#fairy-post-voice-launcher,
+#fairy-post-redpacket-launcher,
+#fairy-post-scratchcard-launcher,
+#fairy-post-gift-launcher,
+#fairy-post-received-gift-launcher,
+#fairy-post-ui-switch-launcher,
+#fairy-post-cache-launcher {
+	position: fixed;
+	left: 0;
+	top: 0;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	margin: 0;
+	border: 1px solid #666;
+	border-radius: 6px;
+	background: rgba(30, 30, 38, 0.92);
+	color: #fff;
+	cursor: pointer;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	z-index: 40;
+	pointer-events: auto;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+	opacity: 0.92;
+	visibility: hidden;
+}
+#fairy-post-toggle-launcher:hover,
+#fairy-post-emoji-launcher:hover,
+#fairy-post-bubble-launcher:hover,
+#fairy-post-share-launcher:hover,
+#fairy-post-launcher:hover,
+#fairy-post-file-launcher:hover,
+#fairy-post-voice-launcher:hover,
+#fairy-post-redpacket-launcher:hover,
+#fairy-post-scratchcard-launcher:hover,
+#fairy-post-gift-launcher:hover,
+#fairy-post-received-gift-launcher:hover,
+#fairy-post-ui-switch-launcher:hover,
+#fairy-post-cache-launcher:hover {
+	background: #3a3a46;
+	opacity: 1;
+}
+#fairy-post-launcher[aria-expanded="true"],
+#fairy-post-file-launcher[aria-expanded="true"],
+#fairy-post-voice-launcher[aria-expanded="true"],
+#fairy-post-redpacket-launcher[aria-expanded="true"],
+#fairy-post-scratchcard-launcher[aria-expanded="true"],
+#fairy-post-cache-launcher[aria-expanded="true"] {
+	background: #3d6df0;
+	border-color: #7a9cff;
+	opacity: 1;
+}
+#fairy-post-toggle-launcher svg,
+#fairy-post-emoji-launcher svg,
+#fairy-post-bubble-launcher svg,
+#fairy-post-share-launcher svg,
+#fairy-post-launcher svg,
+#fairy-post-file-launcher svg,
+#fairy-post-voice-launcher svg,
+#fairy-post-redpacket-launcher svg,
+#fairy-post-scratchcard-launcher svg,
+#fairy-post-gift-launcher svg,
+#fairy-post-received-gift-launcher svg,
+#fairy-post-ui-switch-launcher svg,
+#fairy-post-cache-launcher svg {
+	display: block;
+	width: 22px;
+	height: 22px;
+	pointer-events: none;
+}
+#fairy-post-toggle-launcher svg {
+	transition: transform 0.15s ease;
+}
+#fairy-post-toggle-launcher.collapsed svg {
+	transform: rotate(180deg);
+}

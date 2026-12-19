@@ -17,7 +17,7 @@ import {
 	EMOJI_MAX_B64_CHARS,
 	MAX_IMAGE_PIXELS,
 	CHUNK_B64_CHARS,
-	MAX_CHUNKS,
+	MAX_DECLARED_CHUNKS,
 	SINGLE_B64_LIMIT,
 	CHUNK_SEND_INTERVAL_MS,
 	BASE64_RE,
@@ -157,14 +157,12 @@ export function parseIncomingChunk(entry) {
 		: kind === "voice" ? MAX_VOICE_B64_CHARS
 			: kind === "emoji" ? EMOJI_MAX_B64_CHARS
 				: MAX_FILE_B64_CHARS;
-	const maxChunks = kind === "doodle"
-		? Math.ceil(MAX_B64_CHARS / CHUNK_B64_CHARS)
-		: kind === "emoji" ? 1 : MAX_CHUNKS;
-
-	if (!Number.isInteger(index) || index < 0) return null;
-	if (!Number.isInteger(count) || count < 1 || count > maxChunks) return null;
+	if (!Number.isSafeInteger(index) || index < 0) return null;
+	// N is sender-controlled; allow a fixed ceiling for future protocol expansion,
+	// but reject excessive declarations before the receiver allocates a parts array.
+	if (!Number.isSafeInteger(count) || count < 1 || count > MAX_DECLARED_CHUNKS) return null;
 	if (index >= count) return null;
-	if (!Number.isInteger(total) || total < 1 || total > maxTotal) return null;
+	if (!Number.isSafeInteger(total) || total < 1 || total > maxTotal) return null;
 	if (entry.Mark !== `${index + 1}/${count}`) return null;
 	if (typeof entry.D !== "string") return null;
 	if (entry.D.length % 4 !== 0 || !BASE64_RE.test(entry.D)) return null;

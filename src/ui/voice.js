@@ -78,7 +78,7 @@ export function renderVoiceCard(base64, transfer) {
 				audio.removeAttribute("src");
 				audio.load();
 			} catch {
-				/* ignore */
+
 			}
 			URL.revokeObjectURL(url);
 			row.remove();

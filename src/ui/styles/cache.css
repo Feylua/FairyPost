@@ -1,0 +1,59 @@
+#fairy-post-cache-modal {
+	position: fixed;
+	inset: 0;
+	z-index: 200000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.55);
+}
+#fairy-post-cache-modal[hidden] {
+	display: none !important;
+}
+#fairy-post-cache-modal .fairy-post-cache-box {
+	width: 380px;
+	max-width: calc(100vw - 30px);
+	padding: 16px;
+	background: #2b2b34;
+	border: 1px solid #666;
+	border-radius: 8px;
+	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+	box-sizing: border-box;
+	color: #ddd;
+	font-family: Arial, Helvetica, sans-serif;
+}
+#fairy-post-cache-modal .fairy-post-cache-title {
+	font-size: 14px;
+	font-weight: bold;
+	color: #fff;
+	margin-bottom: 8px;
+}
+#fairy-post-cache-modal .fairy-post-cache-message {
+	font-size: 13px;
+	line-height: 1.5;
+	color: #ccc;
+}
+#fairy-post-cache-modal .fairy-post-cache-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 16px;
+}
+#fairy-post-cache-modal .fairy-post-cache-actions button {
+	height: 30px;
+	padding: 0 14px;
+	border: 1px solid #555;
+	border-radius: 4px;
+	background: #3a3a45;
+	color: #eee;
+	cursor: pointer;
+	font: 12px/1 Arial, Helvetica, sans-serif;
+}
+#fairy-post-cache-modal .fairy-post-cache-actions button:hover {
+	background: #4a4a58;
+}
+#fairy-post-cache-modal .fairy-post-cache-actions button[data-cache-action="confirm"] {
+	background: #3d6df0;
+	border-color: #5b86ff;
+	font-weight: bold;
+}

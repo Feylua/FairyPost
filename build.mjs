@@ -11,7 +11,6 @@ const meta = fs.readFileSync(path.join(root, "userscript.meta.js"), "utf8")
 
 fs.mkdirSync(path.join(root, "dist"), { recursive: true });
 
-/** @type {import("esbuild").BuildOptions} */
 const options = {
 	absWorkingDir: root,
 	entryPoints: ["src/main.js"],

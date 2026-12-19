@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.6.5";
+export const MOD_VERSION = "1.6.6";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -86,6 +86,7 @@ export const MAX_VOICE_B64_CHARS = Math.ceil(MAX_VOICE_BYTES / 3) * 4;
 export const SINGLE_B64_LIMIT = 150 * 1024;
 export const CHUNK_B64_CHARS = 120 * 1024;
 export const MAX_CHUNKS = Math.ceil(MAX_FILE_B64_CHARS / CHUNK_B64_CHARS);
+export const MAX_DECLARED_CHUNKS = 50;
 export const MAX_INCOMING_TRANSFERS = 16;
 export const TRANSFER_TIMEOUT_MS = 10000;
 export const TRANSFER_RETENTION_MS = 5 * 60 * 1000;

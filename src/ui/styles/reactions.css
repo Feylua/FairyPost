@@ -1,0 +1,37 @@
+.fairy-post-message-reactions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	margin: 2px 20px 4px;
+}
+.fairy-post-message-likes,
+.fairy-post-message-strike,
+.fairy-post-message-question {
+	display: block;
+	width: fit-content;
+	max-width: calc(100% - 4px);
+	margin: 2px;
+	padding: 3px 8px;
+	border: 1px solid #000;
+	border-radius: 6px;
+	color: #e6e6e6;
+	font: 10px/1.35 Arial, Helvetica, sans-serif;
+	white-space: normal;
+	word-break: break-word;
+	box-sizing: border-box;
+}
+.fairy-post-message-likes {
+	background: #c2185b;
+	border-color: #c2185b;
+}
+.fairy-post-message-strike {
+	background: #b00000;
+	border-color: #b00000;
+}
+.fairy-post-message-question {
+	background: #6a1b9a;
+	border-color: #6a1b9a;
+}
+.fairy-post-message-struck-text {
+	text-decoration: line-through;
+}

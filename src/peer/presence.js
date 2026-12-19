@@ -1,8 +1,17 @@
 import { MOD_VERSION } from "../constants.js";
-import { state } from "../core/state.js";
 import { FOLDER_ICON, FOLDER_ICON_INCOMPATIBLE } from "./icon.js";
 
 export const PRESENCE_CONTENT = "FairyPostPresence";
+
+const presenceState = {
+	presence: new Map(),
+	iconRects: [],
+	lastIconAt: new Map(),
+	drawnPeers: new Set(),
+	peerTooltip: null,
+	peerStatusDraws: 0,
+	peerDrawStats: { status: 0, errors: 0 },
+};
 
 const FOLDER_X = 260;
 const FOLDER_Y = 5;
@@ -56,8 +65,8 @@ export function markPeer(memberNumber, version) {
 	const member = Number(memberNumber) || 0;
 	if (!member || member === selfMemberNumber()) return;
 
-	const previous = state.presence.get(member);
-	state.presence.set(member, {
+	const previous = presenceState.presence.get(member);
+	presenceState.presence.set(member, {
 		version: cleanVersion(version) || previous?.version || "",
 	});
 }
@@ -116,12 +125,12 @@ function ensureTooltip() {
 		element.hidden = true;
 		document.body.appendChild(element);
 	}
-	state.peerTooltip = element;
+	presenceState.peerTooltip = element;
 	return element;
 }
 
 export function hidePeerTooltip() {
-	const element = state.peerTooltip || document.getElementById("fairy-post-peer-tooltip");
+	const element = presenceState.peerTooltip || document.getElementById("fairy-post-peer-tooltip");
 	if (element) element.hidden = true;
 }
 
@@ -130,7 +139,7 @@ export function updatePeerTooltip() {
 	const canvas = (typeof window.MainCanvas !== "undefined" ? window.MainCanvas : null)?.canvas
 		?? document.getElementById("MainCanvas");
 
-	if (!state.iconRects.length || !isChatRoom() || !canvas) {
+	if (!presenceState.iconRects.length || !isChatRoom() || !canvas) {
 		element.hidden = true;
 		return;
 	}
@@ -142,7 +151,7 @@ export function updatePeerTooltip() {
 		return;
 	}
 
-	const hit = state.iconRects.find((rect) => (
+	const hit = presenceState.iconRects.find((rect) => (
 		mouseX >= rect.x && mouseX <= rect.x + rect.size
 		&& mouseY >= rect.y && mouseY <= rect.y + rect.size
 	));
@@ -176,14 +185,14 @@ export function updatePeerTooltip() {
 }
 
 function drawPeerFolder(C, charX, charY, zoom) {
-	const stats = state.peerDrawStats;
+	const stats = presenceState.peerDrawStats;
 
 	try {
 		const member = Number(C?.MemberNumber) || 0;
 		if (!member) return;
 
 		const isSelf = member === selfMemberNumber();
-		if (!isSelf && !state.presence.has(member)) return;
+		if (!isSelf && !presenceState.presence.has(member)) return;
 		if (!iconsVisible()) return;
 
 		const x0 = Number(charX);
@@ -191,21 +200,21 @@ function drawPeerFolder(C, charX, charY, zoom) {
 		const z = Number(zoom);
 		if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z)) return;
 
-		const peer = isSelf ? null : state.presence.get(member);
+		const peer = isSelf ? null : presenceState.presence.get(member);
 		const version = isSelf ? MOD_VERSION : (peer?.version || "");
 		if (!isSelf && !parseVersion(version)) return;
 		const incompatible = !isSelf && !isCompatibleVersion(version);
 		const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-		const last = state.lastIconAt.get(member) || 0;
+		const last = presenceState.lastIconAt.get(member) || 0;
 		if (now - last < 4) return;
-		state.lastIconAt.set(member, now);
+		presenceState.lastIconAt.set(member, now);
 
 		const size = FOLDER_SIZE * z;
 		const x = x0 + (FOLDER_X - FOLDER_SIZE) * z;
 		const y = y0 + FOLDER_Y * z;
 
-		state.iconRects.push({ x, y, size, version, incompatible });
-		state.drawnPeers.add(member);
+		presenceState.iconRects.push({ x, y, size, version, incompatible });
+		presenceState.drawnPeers.add(member);
 
 		const icon = (incompatible && FOLDER_ICON_INCOMPATIBLE) || FOLDER_ICON;
 		if (icon && typeof window.DrawImageResize === "function") {
@@ -218,12 +227,12 @@ function drawPeerFolder(C, charX, charY, zoom) {
 }
 
 function onStatusIcons(args, next) {
-	state.peerDrawStats.status++;
-	state.peerStatusDraws++;
+	presenceState.peerDrawStats.status++;
+	presenceState.peerStatusDraws++;
 	try {
 		drawPeerFolder(args[0], args[1], args[2], args[3]);
 	} catch {
-		/* ignore */
+
 	}
 	return next(args);
 }
@@ -234,23 +243,23 @@ function onDrawCharacter(args, next) {
 		if (window.CurrentScreen !== "ChatRoom") return result;
 		if (typeof window.ChatRoomCharacterViewIsActive === "function"
 			&& !window.ChatRoomCharacterViewIsActive()) return result;
-		if (state.peerStatusDraws > 0) return result;
+		if (presenceState.peerStatusDraws > 0) return result;
 		const C = args[0];
 		const list = window.ChatRoomCharacterDrawlist;
 		if (!Array.isArray(list) || !list.includes(C)) return result;
 		if (iconsVisible()) drawPeerFolder(C, args[1], args[2], args[3]);
 	} catch {
-		/* ignore */
+
 	}
 	return result;
 }
 
 function resetPresence() {
-	state.presence.clear();
-	state.iconRects.length = 0;
-	state.drawnPeers.clear();
-	state.lastIconAt.clear();
-	state.peerStatusDraws = 0;
+	presenceState.presence.clear();
+	presenceState.iconRects.length = 0;
+	presenceState.drawnPeers.clear();
+	presenceState.lastIconAt.clear();
+	presenceState.peerStatusDraws = 0;
 	hidePeerTooltip();
 }
 
@@ -260,8 +269,8 @@ export function cleanupPeerPresence() {
 		initialPresenceTimer = null;
 	}
 	resetPresence();
-	state.peerTooltip?.remove();
-	state.peerTooltip = null;
+	presenceState.peerTooltip?.remove();
+	presenceState.peerTooltip = null;
 }
 
 export function installPeerHooks(api) {
@@ -282,7 +291,7 @@ export function installPeerHooks(api) {
 			try {
 				drawPeerFolder(args[0], args[1], args[2], args[3]);
 			} catch {
-				/* ignore */
+
 			}
 			return result;
 		});
@@ -291,12 +300,12 @@ export function installPeerHooks(api) {
 	hook("DrawCharacter", 10, onDrawCharacter);
 
 	hook("ChatRoomCharacterViewDraw", 10, (args, next) => {
-		state.iconRects.length = 0;
+		presenceState.iconRects.length = 0;
 		const result = next(args);
 		try {
 			updatePeerTooltip();
 		} catch {
-			/* ignore */
+
 		}
 		return result;
 	});
@@ -309,7 +318,7 @@ export function installPeerHooks(api) {
 				hidePeerTooltip();
 			}
 		} catch {
-			/* ignore */
+
 		}
 		return result;
 	});
@@ -322,8 +331,7 @@ export function installPeerHooks(api) {
 		const result = next(args);
 		Promise.resolve(result)
 			.then(() => {
-				// Existing members' targeted hello may arrive while the room is
-				// loading. Do not clear presence here or those peers will be lost.
+
 				announcePresence();
 			})
 			.catch(() => {});
@@ -337,7 +345,7 @@ export function installPeerHooks(api) {
 			const member = Number(C?.MemberNumber || C?.SourceMemberNumber || C) || 0;
 			if (member && member !== selfMemberNumber()) sendPresence(member);
 		} catch {
-			/* ignore */
+
 		}
 		return result;
 	});
@@ -346,12 +354,12 @@ export function installPeerHooks(api) {
 		try {
 			const member = Number(args?.[0]?.SourceMemberNumber) || 0;
 			if (member) {
-				state.presence.delete(member);
-				state.drawnPeers.delete(member);
-				state.lastIconAt.delete(member);
+				presenceState.presence.delete(member);
+				presenceState.drawnPeers.delete(member);
+				presenceState.lastIconAt.delete(member);
 			}
 		} catch {
-			/* ignore */
+
 		}
 		return next(args);
 	});
@@ -373,9 +381,8 @@ export function installPeerHooks(api) {
 			}
 			resetPresence();
 		} else {
-			// In-room screens such as Crafting or Wardrobe unload ChatRoom without
-			// leaving the room. Keep peer state so the icons survive the return trip.
-			state.iconRects.length = 0;
+
+			presenceState.iconRects.length = 0;
 			hidePeerTooltip();
 		}
 		return next(args);
@@ -385,4 +392,17 @@ export function installPeerHooks(api) {
 		initialPresenceTimer = null;
 		if (isInRoom()) announcePresence();
 	}, 1200);
+}
+
+export function hasPeer(memberNumber) {
+	const member = Number(memberNumber) || 0;
+	return Boolean(member && presenceState.presence.has(member));
+}
+
+export function getPeerCount() {
+	return presenceState.presence.size;
+}
+
+export function getPeerIconCount() {
+	return presenceState.iconRects.length;
 }
