@@ -1716,13 +1716,12 @@ function drawBubbleShape(start, end) {
 		}
 	} else if (bubble.tool === "rect") {
 		if (width > 0.01 || height > 0.01) ctx.strokeRect(left, top, width, height);
-	} else if (bubble.tool === "circle") {
-		const centerX = (start.x + end.x) / 2;
-		const centerY = (start.y + end.y) / 2;
-		const radius = Math.hypot(end.x - start.x, end.y - start.y) / 2;
-		if (radius > 0.01) {
+	} else if (bubble.tool === "ellipse") {
+		if (width > 0.01 && height > 0.01) {
+			const centerX = left + width / 2;
+			const centerY = top + height / 2;
 			ctx.beginPath();
-			ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+			ctx.ellipse(centerX, centerY, width / 2, height / 2, 0, 0, Math.PI * 2);
 			ctx.stroke();
 		}
 	}

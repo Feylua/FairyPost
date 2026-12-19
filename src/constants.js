@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.6.4";
+export const MOD_VERSION = "1.6.5";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -64,11 +64,14 @@ export const BRUSH_COLORS = [
 	{ name: "青", value: "#00acc1" },
 	{ name: "蓝", value: "#1e88e5" },
 	{ name: "紫", value: "#8e24aa" },
+	{ name: "粉", value: "#ec407a" },
+	{ name: "棕", value: "#795548" },
+	{ name: "灰", value: "#757575" },
 ];
 export const TOOL_DEFS = [
 	{ id: "brush", name: "画笔" },
 	{ id: "line", name: "直线" },
-	{ id: "circle", name: "圆形" },
+	{ id: "ellipse", name: "椭圆" },
 	{ id: "rect", name: "矩形" },
 	{ id: "bucket", name: "油漆桶" },
 	{ id: "text", name: "文字" },

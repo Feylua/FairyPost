@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.6.4
+// @version      1.6.5
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -24,7 +24,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.6.4";
+  var MOD_VERSION = "1.6.5";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -84,12 +84,15 @@
     { name: "\u7EFF", value: "#43a047" },
     { name: "\u9752", value: "#00acc1" },
     { name: "\u84DD", value: "#1e88e5" },
-    { name: "\u7D2B", value: "#8e24aa" }
+    { name: "\u7D2B", value: "#8e24aa" },
+    { name: "\u7C89", value: "#ec407a" },
+    { name: "\u68D5", value: "#795548" },
+    { name: "\u7070", value: "#757575" }
   ];
   var TOOL_DEFS = [
     { id: "brush", name: "\u753B\u7B14" },
     { id: "line", name: "\u76F4\u7EBF" },
-    { id: "circle", name: "\u5706\u5F62" },
+    { id: "ellipse", name: "\u692D\u5706" },
     { id: "rect", name: "\u77E9\u5F62" },
     { id: "bucket", name: "\u6CB9\u6F06\u6876" },
     { id: "text", name: "\u6587\u5B57" }
@@ -3876,13 +3879,12 @@
       }
     } else if (bubble.tool === "rect") {
       if (width > 0.01 || height > 0.01) ctx.strokeRect(left, top, width, height);
-    } else if (bubble.tool === "circle") {
-      const centerX = (start.x + end.x) / 2;
-      const centerY = (start.y + end.y) / 2;
-      const radius = Math.hypot(end.x - start.x, end.y - start.y) / 2;
-      if (radius > 0.01) {
+    } else if (bubble.tool === "ellipse") {
+      if (width > 0.01 && height > 0.01) {
+        const centerX = left + width / 2;
+        const centerY = top + height / 2;
         ctx.beginPath();
-        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.ellipse(centerX, centerY, width / 2, height / 2, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -9968,13 +9970,12 @@
       if (width > 0.01 || height > 0.01) {
         ctx.strokeRect(left, top, width, height);
       }
-    } else if (state.tool === "circle") {
-      const centerX = (start.x + end.x) / 2;
-      const centerY = (start.y + end.y) / 2;
-      const radius = Math.hypot(end.x - start.x, end.y - start.y) / 2;
-      if (radius > 0.01) {
+    } else if (state.tool === "ellipse") {
+      if (width > 0.01 && height > 0.01) {
+        const centerX = left + width / 2;
+        const centerY = top + height / 2;
         ctx.beginPath();
-        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.ellipse(centerX, centerY, width / 2, height / 2, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
