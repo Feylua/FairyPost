@@ -6,7 +6,7 @@
 
 ## 1. 项目概览
 
-FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.6`。项目分为两个用户脚本产物：
+FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.7`。项目分为两个用户脚本产物：
 
 1. `FairyPost-Loader.user.js`：安装入口，负责从多个 CDN 依次加载最新构建；
 2. `dist/FairyPost.user.js`：由 `src/` 打包得到的完整插件。
@@ -31,6 +31,7 @@ FairyPost-Loader.user.js
             ├─ constants.js
             ├─ protocol.js
             ├─ core/state.js
+            ├─ core/settings.js
             ├─ core/transfer-store.js
             ├─ core/utils.js
             ├─ core/image.js
@@ -44,7 +45,7 @@ FairyPost-Loader.user.js
 ## 2. 目录结构
 
 ```text
-FairyPost/v1.6.5/
+FairyPost/v1.6.7/
 ├─ build.mjs
 ├─ package.json
 ├─ pnpm-lock.yaml
@@ -53,6 +54,7 @@ FairyPost/v1.6.5/
 ├─ ARCHITECTURE.md           # 当前模块架构与迁移状态
 ├─ userscript.meta.js        # Userscript 元数据模板
 ├─ FairyPost-Loader.user.js  # 安装/加载器
+├─ FairyPost-beta-Loader.user.js # Beta 安装/加载器
 ├─ dist/
 │  └─ FairyPost.user.js      # 构建产物
 ├─ emoji/
@@ -72,6 +74,7 @@ FairyPost/v1.6.5/
    ├─ core/
    │  ├─ account.js
    │  ├─ state.js
+   │  ├─ settings.js
    │  ├─ transfer-store.js
    │  ├─ utils.js
    │  └─ image.js
@@ -85,7 +88,8 @@ FairyPost/v1.6.5/
    │  ├─ file.js
    │  ├─ voice.js
    │  ├─ share.js
-   │  └─ cache.js
+   │  ├─ cache.js
+   │  └─ preference-settings.js
    ├─ peer/
    │  ├─ presence.js
    │  └─ icon.js
@@ -168,10 +172,12 @@ FairyPost/v1.6.5/
 | `src/feature/reactions.js` | 消息反应状态、右键菜单和聊天消息反应 DOM |
 | `src/feature/share.js` | 分享菜单、复制链接和分享 Toast |
 | `src/feature/cache.js` | 清除缓存弹窗；清理动作由创建时注入的回调执行 |
+| `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、表情包显示高度和涂鸦显示大小选项 |
 | `src/constants.js` | 版本、协议标识、限制、UI ID、工具与颜色等常量 |
 | `src/protocol.js` | 二进制内容的拆分、发送、解析和校验 |
 | `src/core/account.js` | 当前玩家金额读取与变更服务 |
 | `src/core/state.js` | 仅应用生命周期状态（`active`、Mod 句柄、`sending`、`lastTick` 和事件处理器引用） |
+| `src/core/settings.js` | `Player.ExtensionSettings.FairyPost` 读写、默认值、校验、变更通知和账号同步 |
 | `src/core/transfer-store.js` | 传输表、传输统计和旧传输清理 |
 | `src/core/utils.js` | 通用工具函数 |
 | `src/core/image.js` | 图片解码和 Canvas 图片导出 |
@@ -194,7 +200,7 @@ FairyPost/v1.6.5/
 ### 4.1 `package.json`
 
 - `name`: `fairy-post`
-- `version`: `1.6.6`
+- `version`: `1.6.7`
 - `type`: `module`
 - `scripts.build`: `node build.mjs`
 - `scripts.watch`: `node build.mjs --watch`
@@ -293,7 +299,7 @@ startApp();
 |---|---|
 | `MOD_NAME` | `FairyPost` |
 | `MOD_FULL_NAME` | `Fairy Post` |
-| `MOD_VERSION` | `1.6.6` |
+| `MOD_VERSION` | `1.6.7` |
 | `PROTO` | `1` |
 | `CONTENT` | `FairyPost`，分块传输主内容 |
 | `REQUEST_CONTENT` | `FairyPostRequest`，补发分块请求 |
@@ -337,7 +343,9 @@ startApp();
 - 图片像素上限 3000 万；
 - 红包最多 20 个；
 - 刮刮卡最多 8 行，每行文字最多 20 字，每行数量 1–99；
-- 礼物最多保留 50 条，过期清理时间 2 分钟。
+- 礼物最多保留 50 条，过期清理时间 2 分钟；
+- 表情包在本地聊天框中的最大显示高度默认为大(256px)，可在游戏扩展设置中改为无限制、小(64px)、中(128px)、大(256px)或自定义像素值。
+- 涂鸦在本地聊天框中的显示大小默认为原始(100%)，可在游戏扩展设置中改为一半(50%)或自定义百分比。
 
 ### 5.3 画板工具与颜色
 
@@ -400,7 +408,8 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 - 传输表：`src/core/transfer-store.js`；
 - 媒体卡片集合：`src/ui/media.js`；
 - UI 外壳：`src/app/ui-shell.js` 的 `shellState`；
-- 消息反应：`src/feature/reactions.js` 内部状态。
+- 消息反应：`src/feature/reactions.js` 内部状态；
+- 账号扩展设置：`Player.ExtensionSettings.FairyPost`，由 `src/core/settings.js` 读写并通过 `ServerPlayerExtensionSettingsSync("FairyPost")` 同步。
 
 `src/feature/transfer.js` 仍读取 `state.active` 作为运行期活性检查，这属于当前有意保留的应用生命周期依赖。完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 5 节。
 
@@ -472,7 +481,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 ```text
 Tag   = "FairyPost"
 V     = 1
-MV    = "1.6.6"
+MV    = "1.6.7"
 ID    = 传输 ID
 I     = 当前块索引
 N     = 总块数
@@ -500,7 +509,7 @@ Kind  = doodle | file | voice | emoji
 ```text
 Tag     = "FairyPostRequest"
 V       = 1
-MV      = "1.6.6"
+MV      = "1.6.7"
 ID      = 传输 ID
 Total   = 总长度
 N       = 总块数
@@ -571,8 +580,8 @@ Type     = Hidden
 Content  = FairyPostPresence
 Tag      = FairyPostPresence
 K        = hello
-V        = 1.6.6
-MV       = 1.6.6
+V        = 1.6.7
+MV       = 1.6.7
 To       = 可选，定向时存在
 ```
 
@@ -652,7 +661,7 @@ To       = 可选，定向时存在
 ```text
 Tag  = FairyPostBubble
 V    = 1
-MV   = 1.6.6
+MV   = 1.6.7
 Has  = 是否有内容
 D    = 裁剪后的 PNG Base64
 PX   = posX
@@ -707,7 +716,7 @@ Type     = Hidden
 Content  = FairyPostGift
 Tag      = FairyPostGift
 V        = 1
-MV       = 1.6.6
+MV       = 1.6.7
 ID       = 礼物 ID
 Kind     = outfit | craft
 Name     = 名称
@@ -721,7 +730,7 @@ Target   = 接收者 MemberNumber
 Content  = FairyPostGiftAck
 Tag      = FairyPostGiftAck
 V        = 1
-MV       = 1.6.6
+MV       = 1.6.7
 ID       = 礼物 ID
 To       = 发送者
 K        = delivered
@@ -929,7 +938,7 @@ FairyPost 的跨玩家数据均使用：
 ```text
 Tag   = Content
 V     = 1
-MV    = "1.6.6"
+MV    = "1.6.7"
 ```
 
 ### 19.2 消息反应
@@ -991,8 +1000,8 @@ ID      = 聊天消息 msgid
 ```text
 Content = FairyPostPresence
 K       = hello
-V       = 1.6.6
-MV      = 1.6.6
+V       = 1.6.7
+MV      = 1.6.7
 To      = 可选
 ```
 

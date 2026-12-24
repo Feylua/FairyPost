@@ -10,8 +10,43 @@ import {
 import { isValidBoardSize } from "../protocol.js";
 import { DEFAULT_BOARD_H, DEFAULT_BOARD_W } from "../constants.js";
 import { forgetOutgoingTransfer } from "../core/transfer-store.js";
+import {
+	getDoodleScalePercent,
+	getEmojiMaxHeight,
+	subscribeFairyPostSettings,
+} from "../core/settings.js";
 
 const mediaCards = new Set();
+
+function applyEmojiMaxHeightStyle(image, maxHeight) {
+	if (!image) return;
+	if (maxHeight > 0) image.style.maxHeight = `${maxHeight}px`;
+	else image.style.removeProperty("max-height");
+}
+
+function applyDoodleScaleStyle(image, imageWidth, percent) {
+	if (!image) return;
+	const width = Number(imageWidth) > 0 ? Number(imageWidth) : DEFAULT_BOARD_W;
+	const scale = Number(percent) > 0 ? Number(percent) / 100 : 1;
+	image.style.width = `${scale * 100}%`;
+	image.style.maxWidth = `min(100%, ${width * scale}px)`;
+	image.style.height = "auto";
+}
+
+function updateImageStyles(settings) {
+	for (const entry of mediaCards) {
+		if (!entry.image) continue;
+		if (entry.isEmoji) {
+			applyEmojiMaxHeightStyle(entry.image, settings.emojiMaxHeight);
+		} else if (entry.isDoodle) {
+			applyDoodleScaleStyle(entry.image, entry.imageWidth, settings.doodleScalePercent);
+		}
+	}
+}
+
+subscribeFairyPostSettings((settings) => {
+	updateImageStyles(settings);
+});
 
 function legacyDoodleTransferId(base64) {
 	let hash = 2166136261;
@@ -76,6 +111,8 @@ export function clearMediaCardRegistry() {
 			? (Number(height) > 0 ? Number(height) : DEFAULT_BOARD_H)
 			: (isValidBoardSize(width, height) ? height : DEFAULT_BOARD_H);
 		const mime = isEmoji ? (options.mime || "image/png") : "image/png";
+		const emojiMaxHeight = isEmoji ? getEmojiMaxHeight() : 0;
+		const doodleScalePercent = isEmoji ? 100 : getDoodleScalePercent();
 
 		const card = document.createElement("div");
 		card.className = "ChatMessage ChatMessageAction";
@@ -93,9 +130,15 @@ export function clearMediaCardRegistry() {
 		image.alt = `${getNickname(sender)}${isEmoji ? "的表情包" : "的涂鸦"}`;
 		image.decoding = "async";
 		image.loading = "eager";
-		image.style.cssText =
-			`display:block;width:100%;max-width:${imageWidth}px;height:auto;` +
-			"background:#fff;border-radius:2px;";
+		image.style.cssText = isEmoji
+			? `display:block;width:auto;max-width:min(100%, ${imageWidth}px);height:auto;` +
+				"object-fit:contain;background:#fff;border-radius:2px;"
+			: "display:block;height:auto;background:#fff;border-radius:2px;";
+		if (isEmoji) {
+			applyEmojiMaxHeightStyle(image, emojiMaxHeight);
+		} else {
+			applyDoodleScaleStyle(image, imageWidth, doodleScalePercent);
+		}
 		image.src = `data:${mime};base64,${base64}`;
 
 		const onImageError = () => card.remove();
@@ -136,6 +179,10 @@ export function clearMediaCardRegistry() {
 			type: "image",
 			card,
 			transferId,
+			image,
+			isEmoji,
+			isDoodle: !isEmoji,
+			imageWidth,
 			clear: () => {
 				image.removeEventListener("error", onImageError);
 				image.removeEventListener("load", onImageLoad);

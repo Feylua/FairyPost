@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.6.6
+// @version      1.6.7
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -23,7 +23,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.6.6";
+  var MOD_VERSION = "1.6.7";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -477,8 +477,184 @@
     };
   }
 
+  // src/core/settings.js
+  var EXTENSION_SETTINGS_KEY = "FairyPost";
+  var EMOJI_MAX_HEIGHT_MODES = Object.freeze({
+    unlimited: 0,
+    small: 64,
+    medium: 128,
+    large: 256
+  });
+  var DEFAULT_EMOJI_MAX_HEIGHT_MODE = "large";
+  var DEFAULT_EMOJI_MAX_HEIGHT = EMOJI_MAX_HEIGHT_MODES[DEFAULT_EMOJI_MAX_HEIGHT_MODE];
+  var DOODLE_SCALE_MODES = Object.freeze({
+    original: 100,
+    half: 50
+  });
+  var DEFAULT_DOODLE_SCALE_MODE = "original";
+  var DEFAULT_DOODLE_SCALE_PERCENT = DOODLE_SCALE_MODES[DEFAULT_DOODLE_SCALE_MODE];
+  var settingsListeners = /* @__PURE__ */ new Set();
+  function normalizePositiveHeight(value) {
+    const height = Number(value);
+    if (!Number.isSafeInteger(height) || height < 1) return null;
+    return height;
+  }
+  function normalizePositivePercent(value) {
+    const percent = Number(value);
+    if (!Number.isSafeInteger(percent) || percent < 1) return null;
+    return percent;
+  }
+  function deriveEmojiSetting(value) {
+    if (value === 0 || value === "0") return { mode: "unlimited", value: 0 };
+    const height = normalizePositiveHeight(value);
+    if (height == null) {
+      return { mode: DEFAULT_EMOJI_MAX_HEIGHT_MODE, value: DEFAULT_EMOJI_MAX_HEIGHT };
+    }
+    if (height === EMOJI_MAX_HEIGHT_MODES.small) return { mode: "small", value: height };
+    if (height === EMOJI_MAX_HEIGHT_MODES.medium) return { mode: "medium", value: height };
+    if (height === EMOJI_MAX_HEIGHT_MODES.large) return { mode: "large", value: height };
+    return { mode: "custom", value: height };
+  }
+  function normalizeEmojiSetting(raw) {
+    const source = raw && typeof raw === "object" ? raw : null;
+    const mode = source?.emojiMaxHeightMode;
+    if (mode === "custom") {
+      const height = normalizePositiveHeight(source.emojiMaxHeight);
+      if (height != null) return { mode: "custom", value: height };
+    }
+    if (mode === "unlimited") return { mode: "unlimited", value: 0 };
+    if (mode === "small") return { mode: "small", value: EMOJI_MAX_HEIGHT_MODES.small };
+    if (mode === "medium") return { mode: "medium", value: EMOJI_MAX_HEIGHT_MODES.medium };
+    if (mode === "large") return { mode: "large", value: EMOJI_MAX_HEIGHT_MODES.large };
+    return deriveEmojiSetting(source?.emojiMaxHeight);
+  }
+  function deriveDoodleSetting(value) {
+    const percent = normalizePositivePercent(value);
+    if (percent == null) {
+      return { mode: DEFAULT_DOODLE_SCALE_MODE, value: DEFAULT_DOODLE_SCALE_PERCENT };
+    }
+    if (percent === DOODLE_SCALE_MODES.original) return { mode: "original", value: percent };
+    if (percent === DOODLE_SCALE_MODES.half) return { mode: "half", value: percent };
+    return { mode: "custom", value: percent };
+  }
+  function normalizeDoodleSetting(raw) {
+    const source = raw && typeof raw === "object" ? raw : null;
+    const mode = source?.doodleScaleMode;
+    if (mode === "custom") {
+      const percent = normalizePositivePercent(source.doodleScalePercent);
+      if (percent != null) return { mode: "custom", value: percent };
+    }
+    if (mode === "original") return { mode: "original", value: DOODLE_SCALE_MODES.original };
+    if (mode === "half") return { mode: "half", value: DOODLE_SCALE_MODES.half };
+    return deriveDoodleSetting(source?.doodleScalePercent);
+  }
+  function getRawSettings() {
+    const raw = window.Player?.ExtensionSettings?.[EXTENSION_SETTINGS_KEY];
+    return raw && typeof raw === "object" ? raw : null;
+  }
+  function notifySettings(settings) {
+    for (const listener of settingsListeners) {
+      try {
+        listener(settings);
+      } catch (error) {
+        console.warn("[FairyPost] settings listener failed", error);
+      }
+    }
+  }
+  function writeSettings(next) {
+    const player = window.Player;
+    if (!player) return null;
+    if (!player.ExtensionSettings || typeof player.ExtensionSettings !== "object") {
+      player.ExtensionSettings = {};
+    }
+    player.ExtensionSettings[EXTENSION_SETTINGS_KEY] = next;
+    try {
+      if (typeof window.ServerPlayerExtensionSettingsSync === "function") {
+        window.ServerPlayerExtensionSettingsSync(EXTENSION_SETTINGS_KEY);
+      }
+    } catch (error) {
+      console.warn("[FairyPost] extension settings sync failed", error);
+    }
+    const result = getFairyPostSettings();
+    notifySettings(result);
+    return result;
+  }
+  function getFairyPostSettings() {
+    const raw = getRawSettings();
+    const emoji = normalizeEmojiSetting(raw);
+    const doodle = normalizeDoodleSetting(raw);
+    return {
+      emojiMaxHeightMode: emoji.mode,
+      emojiMaxHeight: emoji.value,
+      doodleScaleMode: doodle.mode,
+      doodleScalePercent: doodle.value
+    };
+  }
+  function getEmojiMaxHeight() {
+    return getFairyPostSettings().emojiMaxHeight;
+  }
+  function getDoodleScalePercent() {
+    return getFairyPostSettings().doodleScalePercent;
+  }
+  function updateFairyPostEmojiMaxHeight(mode, customValue) {
+    const normalized = normalizeEmojiSetting({
+      emojiMaxHeightMode: mode,
+      emojiMaxHeight: customValue
+    });
+    if (mode === "custom" ? normalized.mode !== "custom" : normalized.mode !== mode) return null;
+    return writeSettings({
+      ...getRawSettings(),
+      emojiMaxHeightMode: normalized.mode,
+      emojiMaxHeight: normalized.value
+    });
+  }
+  function updateFairyPostDoodleScale(mode, customValue) {
+    const normalized = normalizeDoodleSetting({
+      doodleScaleMode: mode,
+      doodleScalePercent: customValue
+    });
+    if (mode === "custom" ? normalized.mode !== "custom" : normalized.mode !== mode) return null;
+    return writeSettings({
+      ...getRawSettings(),
+      doodleScaleMode: normalized.mode,
+      doodleScalePercent: normalized.value
+    });
+  }
+  function subscribeFairyPostSettings(listener) {
+    if (typeof listener !== "function") return () => {
+    };
+    settingsListeners.add(listener);
+    return () => settingsListeners.delete(listener);
+  }
+
   // src/ui/media.js
   var mediaCards = /* @__PURE__ */ new Set();
+  function applyEmojiMaxHeightStyle(image, maxHeight) {
+    if (!image) return;
+    if (maxHeight > 0) image.style.maxHeight = `${maxHeight}px`;
+    else image.style.removeProperty("max-height");
+  }
+  function applyDoodleScaleStyle(image, imageWidth, percent) {
+    if (!image) return;
+    const width = Number(imageWidth) > 0 ? Number(imageWidth) : DEFAULT_BOARD_W;
+    const scale = Number(percent) > 0 ? Number(percent) / 100 : 1;
+    image.style.width = `${scale * 100}%`;
+    image.style.maxWidth = `min(100%, ${width * scale}px)`;
+    image.style.height = "auto";
+  }
+  function updateImageStyles(settings) {
+    for (const entry of mediaCards) {
+      if (!entry.image) continue;
+      if (entry.isEmoji) {
+        applyEmojiMaxHeightStyle(entry.image, settings.emojiMaxHeight);
+      } else if (entry.isDoodle) {
+        applyDoodleScaleStyle(entry.image, entry.imageWidth, settings.doodleScalePercent);
+      }
+    }
+  }
+  subscribeFairyPostSettings((settings) => {
+    updateImageStyles(settings);
+  });
   function legacyDoodleTransferId(base64) {
     let hash = 2166136261;
     for (let index = 0; index < base64.length; index += 1) {
@@ -529,6 +705,8 @@
     const imageWidth = isEmoji ? Number(width) > 0 ? Number(width) : DEFAULT_BOARD_W : isValidBoardSize(width, height) ? width : DEFAULT_BOARD_W;
     const imageHeight = isEmoji ? Number(height) > 0 ? Number(height) : DEFAULT_BOARD_H : isValidBoardSize(width, height) ? height : DEFAULT_BOARD_H;
     const mime = isEmoji ? options.mime || "image/png" : "image/png";
+    const emojiMaxHeight = isEmoji ? getEmojiMaxHeight() : 0;
+    const doodleScalePercent = isEmoji ? 100 : getDoodleScalePercent();
     const card = document.createElement("div");
     card.className = "ChatMessage ChatMessageAction";
     card.dataset.time = getChatTime();
@@ -544,7 +722,12 @@
     image.alt = `${getNickname(sender)}${isEmoji ? "\u7684\u8868\u60C5\u5305" : "\u7684\u6D82\u9E26"}`;
     image.decoding = "async";
     image.loading = "eager";
-    image.style.cssText = `display:block;width:100%;max-width:${imageWidth}px;height:auto;background:#fff;border-radius:2px;`;
+    image.style.cssText = isEmoji ? `display:block;width:auto;max-width:min(100%, ${imageWidth}px);height:auto;object-fit:contain;background:#fff;border-radius:2px;` : "display:block;height:auto;background:#fff;border-radius:2px;";
+    if (isEmoji) {
+      applyEmojiMaxHeightStyle(image, emojiMaxHeight);
+    } else {
+      applyDoodleScaleStyle(image, imageWidth, doodleScalePercent);
+    }
     image.src = `data:${mime};base64,${base64}`;
     const onImageError = () => card.remove();
     const onImageLoad = () => {
@@ -575,6 +758,10 @@
       type: "image",
       card,
       transferId,
+      image,
+      isEmoji,
+      isDoodle: !isEmoji,
+      imageWidth,
       clear: () => {
         image.removeEventListener("error", onImageError);
         image.removeEventListener("load", onImageLoad);
@@ -10776,6 +10963,435 @@
     };
   }
 
+  // src/feature/preference-settings.js
+  var SETTING_IDENTIFIER = "FairyPost";
+  var REGISTER_RETRY_MS = 250;
+  var MAX_REGISTER_ATTEMPTS = 240;
+  var OPTION_START_X = 300;
+  var OPTION_STRIDE = 300;
+  var OPTION_HEIGHT = 64;
+  var INPUT_WIDTH_REFERENCE = 240;
+  var EMOJI_MAX_HEIGHT_OPTIONS = [
+    { mode: "unlimited", label: "\u65E0\u9650\u5236" },
+    { mode: "small", label: "\u5C0F(64px)" },
+    { mode: "medium", label: "\u4E2D(128px)" },
+    { mode: "large", label: "\u5927(256px)" },
+    { mode: "custom", label: "\u81EA\u5B9A\u4E49" }
+  ];
+  var DOODLE_SCALE_OPTIONS = [
+    { mode: "original", label: "\u539F\u59CB(100%)" },
+    { mode: "half", label: "\u4E00\u534A(50%)" },
+    { mode: "custom", label: "\u81EA\u5B9A\u4E49" }
+  ];
+  var SETTING_SECTIONS = [
+    {
+      key: "emoji",
+      title: "\u8868\u60C5\u5305\u56FE\u7247\u6700\u5927\u9AD8\u5EA6",
+      description: "(\u53EA\u5F71\u54CD\u672C\u5730\u804A\u5929\u6846\u4E2D\u8868\u60C5\u5305\u7684\u663E\u793A\u9AD8\u5EA6)",
+      titleY: 200,
+      descriptionY: 232,
+      optionY: 256,
+      errorY: 350,
+      options: EMOJI_MAX_HEIGHT_OPTIONS,
+      hitWidths: [280, 280, 280, 280, 210],
+      inputId: "fairy-post-emoji-max-height-input",
+      inputCenterX: 1765,
+      inputUnit: "px",
+      inputUnitX: 1820,
+      defaultMode: "large",
+      defaultDraft: DEFAULT_EMOJI_MAX_HEIGHT,
+      invalidMessage: "\u8BF7\u8F93\u5165\u5927\u4E8E 0 \u7684\u6574\u6570\u50CF\u7D20\u503C",
+      read(settings) {
+        return {
+          mode: settings.emojiMaxHeightMode,
+          value: settings.emojiMaxHeight
+        };
+      },
+      save(mode, value) {
+        return updateFairyPostEmojiMaxHeight(mode, value);
+      }
+    },
+    {
+      key: "doodle",
+      title: "\u6D82\u9E26\u663E\u793A\u5927\u5C0F",
+      description: "(\u53EA\u5F71\u54CD\u672C\u5730\u804A\u5929\u6846\u4E2D\u6D82\u9E26\u7684\u5927\u5C0F)",
+      titleY: 400,
+      descriptionY: 432,
+      optionY: 456,
+      errorY: 550,
+      options: DOODLE_SCALE_OPTIONS,
+      hitWidths: [280, 280, 210],
+      inputId: "fairy-post-doodle-scale-input",
+      inputCenterX: 1165,
+      inputUnit: "%",
+      inputUnitX: 1220,
+      defaultMode: "original",
+      defaultDraft: DEFAULT_DOODLE_SCALE_PERCENT,
+      invalidMessage: "\u8BF7\u8F93\u5165\u5927\u4E8E 0 \u7684\u6574\u6570\u767E\u5206\u6BD4",
+      read(settings) {
+        return {
+          mode: settings.doodleScaleMode,
+          value: settings.doodleScalePercent
+        };
+      },
+      save(mode, value) {
+        return updateFairyPostDoodleScale(mode, value);
+      }
+    }
+  ];
+  function parsePositiveInteger(value) {
+    const text = String(value ?? "").trim();
+    if (!/^\d+$/.test(text)) return null;
+    const number = Number(text);
+    return Number.isSafeInteger(number) && number > 0 ? number : null;
+  }
+  function getSmallerFont(currentFont) {
+    const font = String(currentFont || "");
+    const sizeMatch = /(\d+(?:\.\d+)?)px/.exec(font);
+    if (!sizeMatch) return font;
+    const size = Math.max(1, Math.round(Number(sizeMatch[1]) * (30 / 36)));
+    return font.replace(sizeMatch[0], `${size}px`);
+  }
+  function getExtensionSettingsRegistry() {
+    try {
+      if (typeof PreferenceExtensionsSettings !== "undefined" && PreferenceExtensionsSettings && typeof PreferenceExtensionsSettings === "object") {
+        return PreferenceExtensionsSettings;
+      }
+    } catch {
+    }
+    return null;
+  }
+  function createSettingSection(config) {
+    let input = null;
+    const state2 = {
+      mode: config.defaultMode,
+      customDraft: config.defaultDraft,
+      error: ""
+    };
+    function applyInputWidth() {
+      if (!input) return;
+      input.style.width = "4ch";
+      input.style.minWidth = "0";
+      input.style.boxSizing = "content-box";
+      input.style.paddingLeft = "0";
+      input.style.paddingRight = "0";
+    }
+    function positionInput() {
+      if (!input) return;
+      if (typeof ElementPosition === "function") {
+        ElementPosition(
+          config.inputId,
+          config.inputCenterX,
+          config.optionY + OPTION_HEIGHT / 2,
+          INPUT_WIDTH_REFERENCE
+        );
+      }
+      applyInputWidth();
+    }
+    function setInputVisible(visible) {
+      if (!input) return;
+      input.hidden = !visible;
+      input.style.display = visible ? "" : "none";
+      if (visible) {
+        positionInput();
+      } else if (typeof ElementPosition === "function") {
+        ElementPosition(config.inputId, -999, -999, INPUT_WIDTH_REFERENCE);
+      }
+      applyInputWidth();
+    }
+    function removeInput() {
+      if (!input) return;
+      input.removeEventListener("input", onInputDraft);
+      input.removeEventListener("change", onInputChange);
+      input.removeEventListener("keydown", onInputKeyDown);
+      if (typeof ElementRemove === "function") {
+        ElementRemove(config.inputId);
+      } else {
+        input.remove();
+      }
+      input = null;
+    }
+    function createInput() {
+      removeInput();
+      if (typeof ElementRemove === "function") {
+        ElementRemove(config.inputId);
+      } else {
+        document.getElementById(config.inputId)?.remove();
+      }
+      try {
+        if (typeof ElementCreateInput === "function") {
+          input = ElementCreateInput(config.inputId, "text", String(state2.customDraft));
+        } else {
+          input = document.createElement("input");
+          input.id = config.inputId;
+          input.type = "text";
+          input.value = String(state2.customDraft);
+          input.className = "HideOnPopup";
+          document.body.appendChild(input);
+        }
+      } catch (error) {
+        console.warn(`[FairyPost] failed to create ${config.key} setting input`, error);
+        input = null;
+        return;
+      }
+      if (!input) return;
+      input.setAttribute("inputmode", "numeric");
+      input.setAttribute("autocomplete", "off");
+      input.addEventListener("input", onInputDraft);
+      input.addEventListener("change", onInputChange);
+      input.addEventListener("keydown", onInputKeyDown);
+      setInputVisible(state2.mode === "custom");
+    }
+    function onInputDraft() {
+      if (!input || state2.mode !== "custom") return;
+      const value = parsePositiveInteger(input.value);
+      if (value != null) {
+        state2.customDraft = value;
+        state2.error = "";
+      }
+    }
+    function onInputChange() {
+      if (state2.mode !== "custom") return;
+      applyCustomInput();
+    }
+    function onInputKeyDown(event) {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      applyCustomInput();
+      input?.blur();
+    }
+    function applyCustomInput() {
+      if (!input) return false;
+      const value = parsePositiveInteger(input.value);
+      if (value == null) {
+        state2.error = config.invalidMessage;
+        return false;
+      }
+      state2.mode = "custom";
+      state2.customDraft = value;
+      state2.error = "";
+      input.value = String(value);
+      if (!config.save("custom", value)) {
+        state2.error = "\u8BBE\u7F6E\u4FDD\u5B58\u5931\u8D25";
+        return false;
+      }
+      return true;
+    }
+    function selectMode(mode) {
+      state2.error = "";
+      if (mode === "custom") {
+        if (state2.mode === "custom") {
+          input?.focus?.();
+          return;
+        }
+        state2.mode = "custom";
+        if (input) {
+          input.value = String(state2.customDraft);
+          setInputVisible(true);
+          input.focus?.();
+          input.select?.();
+        }
+        if (!config.save("custom", state2.customDraft)) {
+          state2.error = "\u8BBE\u7F6E\u4FDD\u5B58\u5931\u8D25";
+        }
+        return;
+      }
+      state2.mode = mode;
+      setInputVisible(false);
+      if (input && document.activeElement === input) input.blur();
+      if (!config.save(mode)) {
+        state2.error = "\u8BBE\u7F6E\u4FDD\u5B58\u5931\u8D25";
+      }
+    }
+    function load(settings) {
+      const current = config.read(settings);
+      state2.mode = current.mode;
+      if (current.mode === "custom") {
+        state2.customDraft = current.value;
+      } else {
+        state2.customDraft = current.value > 0 ? current.value : config.defaultDraft;
+      }
+      state2.error = "";
+      createInput();
+    }
+    function draw(previousFont) {
+      DrawText(config.title, OPTION_START_X, config.titleY, "Black", "Gray");
+      MainCanvas.font = getSmallerFont(previousFont);
+      DrawText(config.description, OPTION_START_X, config.descriptionY, "Gray", "Silver");
+      MainCanvas.font = previousFont;
+      for (let index = 0; index < config.options.length; index++) {
+        const option = config.options[index];
+        const x = OPTION_START_X + index * OPTION_STRIDE;
+        DrawCheckbox(
+          x,
+          config.optionY,
+          OPTION_HEIGHT,
+          OPTION_HEIGHT,
+          option.label,
+          state2.mode === option.mode
+        );
+      }
+      if (state2.mode === "custom" && input && !input.hidden) {
+        DrawText(
+          config.inputUnit,
+          config.inputUnitX,
+          config.optionY + OPTION_HEIGHT / 2,
+          "Black",
+          "Gray"
+        );
+      }
+      if (state2.error) {
+        DrawText(state2.error, OPTION_START_X, config.errorY, "Red", "Gray");
+      }
+    }
+    function click() {
+      for (let index = 0; index < config.options.length; index++) {
+        const x = OPTION_START_X + index * OPTION_STRIDE;
+        if (MouseIn(x, config.optionY, config.hitWidths[index], OPTION_HEIGHT)) {
+          selectMode(config.options[index].mode);
+          return true;
+        }
+      }
+      return false;
+    }
+    function exit() {
+      if (state2.mode === "custom") applyCustomInput();
+    }
+    function unload() {
+      removeInput();
+    }
+    function resize() {
+      if (state2.mode === "custom") positionInput();
+    }
+    return {
+      config,
+      state: state2,
+      load,
+      draw,
+      click,
+      exit,
+      unload,
+      resize
+    };
+  }
+  function createPreferenceSettingsFeature(app) {
+    let registeredSetting = null;
+    let registerTimer = null;
+    let registerAttempts = 0;
+    const sections = SETTING_SECTIONS.map((config) => createSettingSection(config));
+    function load() {
+      app.panels?.closeAll?.();
+      app.ui?.closeMenus?.();
+      const settings = getFairyPostSettings();
+      for (const section of sections) {
+        section.load(settings);
+      }
+    }
+    function run() {
+      if (typeof MainCanvas === "undefined" || !MainCanvas) return;
+      const previousAlign = MainCanvas.textAlign;
+      const previousFont = MainCanvas.font;
+      try {
+        MainCanvas.textAlign = "left";
+        DrawText("FairyPost \u8BBE\u7F6E", OPTION_START_X, 125, "Black", "Gray");
+        for (const section of sections) {
+          section.draw(previousFont);
+        }
+        DrawButton(1815, 75, 90, 90, "", "White", "Icons/Exit.png", "\u8FD4\u56DE");
+      } finally {
+        MainCanvas.font = previousFont;
+        MainCanvas.textAlign = previousAlign;
+      }
+    }
+    function click() {
+      if (MouseIn(1815, 75, 90, 90)) {
+        PreferenceExit();
+        return;
+      }
+      for (const section of sections) {
+        if (section.click()) return;
+      }
+    }
+    function exit() {
+      for (const section of sections) {
+        section.exit();
+      }
+    }
+    function unload() {
+      for (const section of sections) {
+        section.unload();
+      }
+    }
+    function resize() {
+      for (const section of sections) {
+        section.resize();
+      }
+    }
+    function createSetting() {
+      return {
+        Identifier: SETTING_IDENTIFIER,
+        ButtonText: "FairyPost \u8BBE\u7F6E",
+        Image: "Icons/Preference.png",
+        load,
+        run,
+        click,
+        exit,
+        unload,
+        resize
+      };
+    }
+    function register() {
+      if (registeredSetting) return;
+      if (typeof PreferenceRegisterExtensionSetting !== "function") {
+        if (registerAttempts >= MAX_REGISTER_ATTEMPTS) {
+          console.warn("[FairyPost] PreferenceRegisterExtensionSetting not found; settings page disabled");
+          return;
+        }
+        registerAttempts += 1;
+        registerTimer = window.setTimeout(register, REGISTER_RETRY_MS);
+        return;
+      }
+      registerAttempts = 0;
+      const registry = getExtensionSettingsRegistry();
+      if (registry && registry[SETTING_IDENTIFIER]) {
+        try {
+          delete registry[SETTING_IDENTIFIER];
+        } catch {
+        }
+      }
+      const setting = createSetting();
+      try {
+        PreferenceRegisterExtensionSetting(setting);
+        registeredSetting = setting;
+      } catch (error) {
+        console.warn("[FairyPost] failed to register extension settings", error);
+      }
+    }
+    function cleanup2() {
+      if (registerTimer != null) {
+        window.clearTimeout(registerTimer);
+        registerTimer = null;
+      }
+      for (const section of sections) {
+        section.unload();
+      }
+      if (!registeredSetting) return;
+      const registry = getExtensionSettingsRegistry();
+      try {
+        if (registry && registry[SETTING_IDENTIFIER] === registeredSetting) {
+          delete registry[SETTING_IDENTIFIER];
+        }
+      } catch {
+      }
+      registeredSetting = null;
+    }
+    return {
+      register,
+      cleanup: cleanup2
+    };
+  }
+
   // src/ui/styles/base.css
   var base_default = '#fairy-post-toggle-launcher,\r\n#fairy-post-emoji-launcher,\r\n#fairy-post-bubble-launcher,\r\n#fairy-post-share-launcher,\r\n#fairy-post-launcher,\r\n#fairy-post-file-launcher,\r\n#fairy-post-voice-launcher,\r\n#fairy-post-redpacket-launcher,\r\n#fairy-post-scratchcard-launcher,\r\n#fairy-post-gift-launcher,\r\n#fairy-post-received-gift-launcher,\r\n#fairy-post-ui-switch-launcher,\r\n#fairy-post-cache-launcher {\r\n	position: fixed;\r\n	left: 0;\r\n	top: 0;\r\n	width: 34px;\r\n	height: 34px;\r\n	padding: 0;\r\n	margin: 0;\r\n	border: 1px solid #666;\r\n	border-radius: 6px;\r\n	background: rgba(30, 30, 38, 0.92);\r\n	color: #fff;\r\n	cursor: pointer;\r\n	display: none;\r\n	align-items: center;\r\n	justify-content: center;\r\n	z-index: 40;\r\n	pointer-events: auto;\r\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\r\n	opacity: 0.92;\r\n	visibility: hidden;\r\n}\r\n#fairy-post-toggle-launcher:hover,\r\n#fairy-post-emoji-launcher:hover,\r\n#fairy-post-bubble-launcher:hover,\r\n#fairy-post-share-launcher:hover,\r\n#fairy-post-launcher:hover,\r\n#fairy-post-file-launcher:hover,\r\n#fairy-post-voice-launcher:hover,\r\n#fairy-post-redpacket-launcher:hover,\r\n#fairy-post-scratchcard-launcher:hover,\r\n#fairy-post-gift-launcher:hover,\r\n#fairy-post-received-gift-launcher:hover,\r\n#fairy-post-ui-switch-launcher:hover,\r\n#fairy-post-cache-launcher:hover {\r\n	background: #3a3a46;\r\n	opacity: 1;\r\n}\r\n#fairy-post-launcher[aria-expanded="true"],\r\n#fairy-post-file-launcher[aria-expanded="true"],\r\n#fairy-post-voice-launcher[aria-expanded="true"],\r\n#fairy-post-redpacket-launcher[aria-expanded="true"],\r\n#fairy-post-scratchcard-launcher[aria-expanded="true"],\r\n#fairy-post-cache-launcher[aria-expanded="true"] {\r\n	background: #3d6df0;\r\n	border-color: #7a9cff;\r\n	opacity: 1;\r\n}\r\n#fairy-post-toggle-launcher svg,\r\n#fairy-post-emoji-launcher svg,\r\n#fairy-post-bubble-launcher svg,\r\n#fairy-post-share-launcher svg,\r\n#fairy-post-launcher svg,\r\n#fairy-post-file-launcher svg,\r\n#fairy-post-voice-launcher svg,\r\n#fairy-post-redpacket-launcher svg,\r\n#fairy-post-scratchcard-launcher svg,\r\n#fairy-post-gift-launcher svg,\r\n#fairy-post-received-gift-launcher svg,\r\n#fairy-post-ui-switch-launcher svg,\r\n#fairy-post-cache-launcher svg {\r\n	display: block;\r\n	width: 22px;\r\n	height: 22px;\r\n	pointer-events: none;\r\n}\r\n#fairy-post-toggle-launcher svg {\r\n	transition: transform 0.15s ease;\r\n}\r\n#fairy-post-toggle-launcher.collapsed svg {\r\n	transform: rotate(180deg);\r\n}\r\n';
 
@@ -11829,6 +12445,7 @@
     cleanup: cleanupBubbleUi,
     icon: bubbleIcon
   };
+  var preferenceSettingsFeature = createPreferenceSettingsFeature(featureContext);
   function parseModVersion(value) {
     const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value || ""));
     if (!match) return null;
@@ -12040,6 +12657,7 @@
       window.removeEventListener("resize", state.resizeHandler);
       state.resizeHandler = null;
     }
+    preferenceSettingsFeature.cleanup();
   }
   function installHooks(api) {
     const hook = (name, priority, handler) => {
@@ -12139,6 +12757,7 @@
       console.error("[FairyPost] message handler registration failed", error);
     }
     reactions.installMenu();
+    preferenceSettingsFeature.register();
     state.docPointerHandler = onDocumentPointerDown;
     state.keyHandler = onDocumentKeyDown;
     state.focusHandler = onDocumentFocusIn;

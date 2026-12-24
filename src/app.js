@@ -90,6 +90,7 @@ import { createEmojiFeature } from "./feature/emoji.js";
 import { createDoodleFeature } from "./feature/doodle.js";
 import { createShareFeature } from "./feature/share.js";
 import { createCacheFeature } from "./feature/cache.js";
+import { createPreferenceSettingsFeature } from "./feature/preference-settings.js";
 import { createUiShell } from "./app/ui-shell.js";
 	const PLUGIN_HIDDEN_CONTENTS = new Set([
 		CONTENT,
@@ -202,6 +203,7 @@ import { createUiShell } from "./app/ui-shell.js";
 		cleanup: cleanupBubbleUi,
 		icon: bubbleIcon,
 	};
+	const preferenceSettingsFeature = createPreferenceSettingsFeature(featureContext);
 
 	function parseModVersion(value) {
 		const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value || ""));
@@ -452,6 +454,7 @@ import { createUiShell } from "./app/ui-shell.js";
 			window.removeEventListener("resize", state.resizeHandler);
 			state.resizeHandler = null;
 		}
+		preferenceSettingsFeature.cleanup();
 	}
 
 	function installHooks(api) {
@@ -564,6 +567,7 @@ import { createUiShell } from "./app/ui-shell.js";
 			console.error("[FairyPost] message handler registration failed", error);
 		}
 		reactions.installMenu();
+		preferenceSettingsFeature.register();
 
 		state.docPointerHandler = onDocumentPointerDown;
 		state.keyHandler = onDocumentKeyDown;
