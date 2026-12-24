@@ -59,7 +59,13 @@ FairyPost/v1.6.7/
 │  └─ FairyPost.user.js      # 构建产物
 ├─ emoji/
 │  ├─ 001_Welcome.png
-│  └─ 002_Sleepy.png
+│  ├─ 002_Sleepy.png
+│  ├─ 003_Like.png
+│  ├─ 004_Scare.png
+│  ├─ 005_Wronged.png
+│  ├─ 101_Moran.png
+│  ├─ 102_Catzia.png
+│  └─ 103_Rain.png
 ├─ icon/
 │  └─ bubble.png
 └─ src/
@@ -90,6 +96,8 @@ FairyPost/v1.6.7/
    │  ├─ share.js
    │  ├─ cache.js
    │  └─ preference-settings.js
+   ├─ generated/
+   │  └─ emoji-manifest.js    # 构建生成的预制表情包文件名清单
    ├─ peer/
    │  ├─ presence.js
    │  └─ icon.js
@@ -153,7 +161,7 @@ FairyPost/v1.6.7/
 |---|---|
 | `FairyPost-Loader.user.js` | 通过 CDN 加载 `dist/FairyPost.user.js`，失败时依次尝试下一个源 |
 | `userscript.meta.js` | 最终 Userscript 的元数据模板，`__VERSION__` 由构建替换 |
-| `build.mjs` | 使用 esbuild 打包源码、内联 CSS、生成最终用户脚本 |
+| `build.mjs` | 从 `emoji/` 生成文件名清单，使用 esbuild 打包源码、内联 CSS、生成最终用户脚本 |
 | `package.json` | 版本和构建脚本，当前开发依赖为 esbuild |
 | `pnpm-lock.yaml` | pnpm 依赖锁定 |
 | `dist/FairyPost.user.js` | 可安装的最终脚本，包含元数据和全部打包代码 |
@@ -165,7 +173,7 @@ FairyPost/v1.6.7/
 | `src/feature/doodle.js` | 涂鸦画板、文字、图片放置、绘制、导入导出和发送 |
 | `src/feature/red-packet.js` | 红包面板与红包协议 |
 | `src/feature/scratch-card.js` | 刮刮卡面板与协议 |
-| `src/feature/emoji.js` | 表情包加载、压缩、面板和发送 |
+| `src/feature/emoji.js` | 使用构建清单加载表情包、压缩、面板和发送 |
 | `src/feature/file.js` | 文件选择、分片发送和文件面板 |
 | `src/feature/voice.js` | 录音、语音预览、发送和面板 |
 | `src/feature/transfer.js` | 分片接收、重试、重发请求和失败卡片 |
@@ -173,6 +181,7 @@ FairyPost/v1.6.7/
 | `src/feature/share.js` | 分享菜单、复制链接和分享 Toast |
 | `src/feature/cache.js` | 清除缓存弹窗；清理动作由创建时注入的回调执行 |
 | `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、表情包显示高度和涂鸦显示大小选项 |
+| `src/generated/emoji-manifest.js` | 由 `build.mjs` 从 `emoji/` 目录生成；不要手动编辑 |
 | `src/constants.js` | 版本、协议标识、限制、UI ID、工具与颜色等常量 |
 | `src/protocol.js` | 二进制内容的拆分、发送、解析和校验 |
 | `src/core/account.js` | 当前玩家金额读取与变更服务 |
@@ -189,7 +198,7 @@ FairyPost/v1.6.7/
 | `src/ui/media.js` | 涂鸦、表情包和文件聊天卡片 |
 | `src/ui/voice.js` | 语音聊天卡片 |
 | `src/ui/styles/*` | 按功能拆分的插件样式；`index.js` 按原顺序聚合为单一 CSS 字符串 |
-| `emoji/` | 预制表情包资源，运行时从 GitHub/ jsDelivr 获取 |
+| `emoji/` | 预制表情包资源；文件名清单由构建生成，图片运行时从 GitHub / jsDelivr 获取 |
 | `icon/bubble.png` | 气泡背景资源，运行时从 GitHub/ jsDelivr 获取 |
 | `README.md` | 面向用户的安装、功能和使用说明 |
 | `document.md` | 面向工程师的架构、协议和维护说明 |
@@ -210,16 +219,17 @@ FairyPost/v1.6.7/
 
 流程：
 
-1. 读取 `package.json` 版本；
-2. 读取 `userscript.meta.js`，替换全部 `__VERSION__`；
-3. 以 `src/main.js` 为入口，使用 esbuild 打包；
-4. `format: "iife"`；
-5. `target: "es2022"`；
-6. `.css` 文件通过 `loader: { ".css": "text" }` 内联为字符串；
-7. 输出到 `dist/FairyPost.user.js`；
-8. 正常情况下不生成 source map，不压缩代码；
-9. 元数据通过 `banner` 写到文件开头；
-10. `--watch` 模式使用 esbuild context 和 inline source map。
+1. 扫描 `emoji/`，生成 `src/generated/emoji-manifest.js`；
+2. 读取 `package.json` 版本；
+3. 读取 `userscript.meta.js`，替换全部 `__VERSION__`；
+4. 以 `src/main.js` 为入口，使用 esbuild 打包；
+5. `format: "iife"`；
+6. `target: "es2022"`；
+7. `.css` 文件通过 `loader: { ".css": "text" }` 内联为字符串；
+8. 输出到 `dist/FairyPost.user.js`；
+9. 正常情况下不生成 source map，不压缩代码；
+10. 元数据通过 `banner` 写到文件开头；
+11. `--watch` 模式使用 esbuild context、监听 `emoji/` 并重新生成清单，同时启用 inline source map。
 
 ### 4.3 `userscript.meta.js`
 
@@ -836,7 +846,7 @@ K        = delivered
 `startApp()` 内模块级变量：
 
 - `PLUGIN_HIDDEN_CONTENTS`：所有由 FairyPost 处理的 Hidden Content 集合；
-- `EMOJI_REPO`, `EMOJI_BRANCH`, `EMOJI_DIRECTORY`, `EMOJI_IMAGE_RE`, `EMOJI_FALLBACK_NAMES`, `EMOJI_COMPRESS_MAX_DIMENSION`, `EMOJI_COMPRESS_QUALITIES`；
+- `EMOJI_REPO`, `EMOJI_BRANCH`, `EMOJI_DIRECTORY`, `EMOJI_COMPRESS_MAX_DIMENSION`, `EMOJI_COMPRESS_QUALITIES`；预制表情包文件名清单来自构建生成的 `EMOJI_MANIFEST`；
 - `shareToastTimer`；
 - `CURRENT_MOD_VERSION`；
 - 其余状态均在 `state` 中。
@@ -850,7 +860,7 @@ K        = delivered
 - UI/工具栏：
   - `scratchCardIcon`, `onDocumentFocusIn`, `injectStyle`, `ensureLauncher`, `applyLauncherVisibility`, `toggleLauncherBar`, `removeLauncher`, `removeLegacyLaunchers`, `createUiSwitchLauncher`, `positionFloatingLaunchers`, `installFloatingDrag`, `switchUiMode`, `requestChatLogResize`, `createV2Toolbar`, `updateV2ToolbarState`, `hideV2Ui`, `ensureV2Toolbar`；
 - 表情包：
-  - `emojiCdnUrl`, `emojiRawUrl`, `emojiEntry`, `fetchJsonWithTimeout`, `fetchEmojiRevision`, `fetchEmojiNamesFromGitHub`, `fetchEmojiNamesFromJsDelivr`, `loadEmojiItems`, `fetchEmojiSource`, `setEmojiStatus`, `setEmojiLocalStatus`, `setEmojiTooLargeStatus`, `renderEmojiGrid`, `ensureEmojiPanel`, `getEmojiAnchor`, `positionEmojiPanel`, `openEmojiPanel`, `closeEmojiPanel`, `toggleEmojiPanel`, `cleanupEmojiPanel`, `normalizeEmojiMime`, `resolveEmojiMime`, `getEmojiImageSize`, `isValidEmojiDimensions`, `emojiDataUrlPayload`, `createEmojiCompressedPayload`, `sendEmojiRecord`, `sendEmoji`, `sendLocalEmojiFile`；
+- `emojiCdnUrl`, `emojiRawUrl`, `emojiEntry`, `fetchJsonWithTimeout`, `fetchEmojiRevision`, `loadEmojiItems`, `fetchEmojiSource`, `setEmojiStatus`, `setEmojiLocalStatus`, `setEmojiTooLargeStatus`, `renderEmojiGrid`, `ensureEmojiPanel`, `getEmojiAnchor`, `positionEmojiPanel`, `openEmojiPanel`, `closeEmojiPanel`, `toggleEmojiPanel`, `cleanupEmojiPanel`, `normalizeEmojiMime`, `resolveEmojiMime`, `getEmojiImageSize`, `isValidEmojiDimensions`, `emojiDataUrlPayload`, `createEmojiCompressedPayload`, `sendEmojiRecord`, `sendEmoji`, `sendLocalEmojiFile`；
 - 启动器和互斥面板：
   - `createToggleLauncher`, `createEmojiLauncher`, `createShareLauncher`, `createLauncher`, `createFileLauncher`, `createVoiceLauncher`, `createRedPacketLauncher`, `createScratchCardLauncher`, `createCacheLauncher`, `togglePanel`, `openPanel`, `closePanel`, `positionPanel`, `closeOtherPanelsForGift`, `closeOtherPanelsForBubble`；
 - 文件面板：
@@ -1097,6 +1107,7 @@ pnpm run build
 3. 生成物：
    - 只提交 `dist/FairyPost.user.js` 作为最终产物；
    - `dist` 中不保留开发用 source map。
+   - 构建会先从 `emoji/` 目录重新生成 `src/generated/emoji-manifest.js`。
 4. 文档分工：
    - `README.md`：面向用户的安装、功能、使用和常见问题；
    - `document.md`：面向工程师的目录、模块、变量、函数、协议和技术细节。
@@ -1107,10 +1118,10 @@ pnpm run build
 
 ## 23. 已知技术注意点
 
-- `EMOJI_FALLBACK_NAMES` 当前仍为 `["Sleepy.png", "Welcome.png"]`；
-- 仓库 `emoji/` 中的实际文件名为 `001_Welcome.png`、`002_Sleepy.png`；
-- 该常量只在远程表情列表获取失败时使用；
-- 成功获取 GitHub/jsDelivr 列表时，以实际文件名称为准。
+- 预制表情包文件名清单由 `build.mjs` 从 `emoji/` 目录生成到 `src/generated/emoji-manifest.js`，运行时不再请求 GitHub / jsDelivr 目录接口；
+- 图片 URL 仍通过 GitHub commits API 获取 `emoji` 目录最新 commit SHA，并按该 SHA 构造 CDN / raw 地址；
+- 如果最新 commit API 请求失败，图片 URL 回退到 `main` 分支；
+- 新增或重命名 `emoji/` 文件后需要重新运行构建，以更新清单和 dist。
 - 不同子版本之间按 `major.minor` 判断兼容；
 - 1.6.x 之间共享点赞/质疑/划掉等数据包，但旧版本会忽略自己不认识的 Content；
 - 礼物在线好友的 Beep 通道不依赖对方是否加载插件，但送达确认需要对方支持对应 Beep 协议；
@@ -1163,8 +1174,6 @@ emojiRawUrl
 emojiEntry
 fetchJsonWithTimeout
 fetchEmojiRevision
-fetchEmojiNamesFromGitHub
-fetchEmojiNamesFromJsDelivr
 loadEmojiItems
 setEmojiStatus
 setEmojiLocalStatus

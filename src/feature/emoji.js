@@ -16,12 +16,11 @@ import { decodeImageSource, guessImageMime } from "../core/image.js";
 import { arrayBufferToBase64, base64ToBytes, getNickname } from "../core/utils.js";
 import { makeTransferId, sendSingleTransfer } from "../protocol.js";
 import { rememberOutgoing } from "./transfer.js";
+import { EMOJI_MANIFEST } from "../generated/emoji-manifest.js";
 
 const EMOJI_REPO = "Feylua/FairyPost";
 const EMOJI_BRANCH = "main";
 const EMOJI_DIRECTORY = "emoji";
-const EMOJI_IMAGE_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg)$/i;
-const EMOJI_FALLBACK_NAMES = ["Sleepy.png", "Welcome.png"];
 const EMOJI_COMPRESS_MAX_DIMENSION = 2048;
 const EMOJI_COMPRESS_QUALITIES = [0.9, 0.75, 0.6, 0.45, 0.3, 0.2, 0.1];
 
@@ -74,57 +73,18 @@ export function createEmojiFeature(app) {
 		return sha;
 	}
 
-	async function fetchEmojiNamesFromGitHub() {
-		const data = await fetchJsonWithTimeout(
-			`https://api.github.com/repos/${EMOJI_REPO}/contents/${EMOJI_DIRECTORY}?ref=${EMOJI_BRANCH}`
-		);
-		if (!Array.isArray(data)) throw new Error("GitHub 返回格式不正确");
-		return data
-			.filter((entry) => entry?.type === "file" && EMOJI_IMAGE_RE.test(entry.name || ""))
-			.map((entry) => entry.name);
-	}
-
-	async function fetchEmojiNamesFromJsDelivr() {
-		const data = await fetchJsonWithTimeout(
-			`https://data.jsdelivr.com/v1/package/gh/${EMOJI_REPO}@${EMOJI_BRANCH}/flat`
-		);
-		const prefix = `/${EMOJI_DIRECTORY}/`;
-		if (!Array.isArray(data?.files)) throw new Error("jsDelivr 返回格式不正确");
-		return data.files
-			.map((entry) => entry?.name)
-			.filter((name) => typeof name === "string"
-				&& name.startsWith(prefix)
-				&& !name.slice(prefix.length).includes("/")
-				&& EMOJI_IMAGE_RE.test(name))
-			.map((name) => name.slice(prefix.length));
-	}
-
 	async function loadEmojiItems() {
 		if (catalogLoaded) return items;
 		if (loadPromise) return loadPromise;
 		loading = true;
 		setEmojiStatus("加载中...");
 		loadPromise = (async () => {
-			const revisionPromise = fetchEmojiRevision().catch((error) => {
+			const names = (Array.isArray(EMOJI_MANIFEST) ? EMOJI_MANIFEST : [])
+				.filter((name) => typeof name === "string" && name.length > 0);
+			const revision = await fetchEmojiRevision().catch((error) => {
 				console.warn("[FairyPost] emoji revision failed", error);
 				return EMOJI_BRANCH;
 			});
-			let names = [];
-			try {
-				names = await fetchEmojiNamesFromGitHub();
-			} catch (error) {
-				console.warn("[FairyPost] emoji GitHub list failed", error);
-			}
-			if (!names.length) {
-				try {
-					names = await fetchEmojiNamesFromJsDelivr();
-				} catch (error) {
-					console.warn("[FairyPost] emoji jsDelivr list failed", error);
-				}
-			}
-			if (!names.length) names = EMOJI_FALLBACK_NAMES.slice();
-			names = [...new Set(names)].sort((a, b) => a.localeCompare(b));
-			const revision = await revisionPromise;
 			catalogRevision = revision;
 			items = names.map((name) => emojiEntry(name, revision));
 			catalogLoaded = true;
