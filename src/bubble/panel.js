@@ -1,6 +1,7 @@
 import {
 	BUBBLE_PANEL_ID,
 	BUBBLE_SIZE_LIMIT,
+	MORE_LAUNCHER_ID,
 	V2_TOOLBAR_ID,
 	BRUSH_SIZES,
 	BRUSH_COLORS,
@@ -372,9 +373,22 @@ export function onBubbleToolbarClick(event) {
 }
 
 export function getBubbleAnchor() {
+	const usable = (element) => {
+		if (!element || element.hidden) return false;
+		const style = window.getComputedStyle(element);
+		return style.display !== "none" && style.visibility !== "hidden";
+	};
 	const v2Button = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-panel="bubble"]`);
-	if (v2Button) return v2Button;
-	return getBubbleLauncher();
+	if (v2Button) {
+		if (usable(v2Button)) return v2Button;
+		const moreButton = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-more]`);
+		if (usable(moreButton)) return moreButton;
+	}
+	const launcher = getBubbleLauncher();
+	if (usable(launcher)) return launcher;
+	const moreLauncher = document.getElementById(MORE_LAUNCHER_ID);
+	if (usable(moreLauncher)) return moreLauncher;
+	return launcher;
 }
 
 export function positionBubblePanel() {

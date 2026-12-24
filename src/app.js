@@ -293,6 +293,7 @@ import { createUiShell } from "./app/ui-shell.js";
 			position: positionBubblePanelUi,
 			isTarget: isBubbleUiTarget,
 		});
+		panelManager.register("more", shell.getMorePanel());
 	}
 
 	function registerPacketRoutes() {
@@ -342,6 +343,10 @@ import { createUiShell } from "./app/ui-shell.js";
 
 		if (shareFeature.isOpen()) {
 			shareFeature.close();
+			return;
+		}
+		if (shell.isMoreMenuOpen()) {
+			shell.closeMoreMenu();
 			return;
 		}
 

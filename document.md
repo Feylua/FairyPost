@@ -6,7 +6,7 @@
 
 ## 1. 项目概览
 
-FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.7`。项目分为两个用户脚本产物：
+FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.8`。项目分为两个用户脚本产物：
 
 1. `FairyPost-Loader.user.js`：安装入口，负责从多个 CDN 依次加载最新构建；
 2. `dist/FairyPost.user.js`：由 `src/` 打包得到的完整插件。
@@ -45,7 +45,7 @@ FairyPost-Loader.user.js
 ## 2. 目录结构
 
 ```text
-FairyPost/v1.6.7/
+FairyPost/v1.6.8/
 ├─ build.mjs
 ├─ package.json
 ├─ pnpm-lock.yaml
@@ -81,6 +81,7 @@ FairyPost/v1.6.7/
    │  ├─ account.js
    │  ├─ state.js
    │  ├─ settings.js
+   │  ├─ function-icons.js
    │  ├─ transfer-store.js
    │  ├─ utils.js
    │  └─ image.js
@@ -145,6 +146,7 @@ FairyPost/v1.6.7/
          ├─ cache.css
          ├─ presence.css
          ├─ share.css
+         ├─ more.css
          ├─ transfer.css
          ├─ doodle-placement.css
          ├─ toolbar.css
@@ -167,7 +169,7 @@ FairyPost/v1.6.7/
 | `dist/FairyPost.user.js` | 可安装的最终脚本，包含元数据和全部打包代码 |
 | `src/main.js` | 入口，只调用 `startApp()` |
 | `src/app.js` | 组合根：创建服务、装配功能、管理生命周期/Hook 和文档级事件；通过 `features` 注册表协调 UI 外壳与功能 |
-| `src/app/ui-shell.js` | 嵌入式/浮动 UI 外壳、启动器、v2 工具栏、拖拽、定位、模式切换和外壳状态 |
+| `src/app/ui-shell.js` | 嵌入式/浮动 UI 外壳、启动器、v2 工具栏、功能图标显隐、更多功能菜单、拖拽、定位、模式切换和外壳状态 |
 | `src/app/packet-router.js` | 隐藏消息 `Content -> handler` 路由表 |
 | `src/app/panel-manager.js` | 面板注册、互斥关闭、定位、定时刷新和点击目标判断 |
 | `src/feature/doodle.js` | 涂鸦画板、文字、图片放置、绘制、导入导出和发送 |
@@ -180,13 +182,14 @@ FairyPost/v1.6.7/
 | `src/feature/reactions.js` | 消息反应状态、右键菜单和聊天消息反应 DOM |
 | `src/feature/share.js` | 分享菜单、复制链接和分享 Toast |
 | `src/feature/cache.js` | 清除缓存弹窗；清理动作由创建时注入的回调执行 |
-| `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、表情包显示高度和涂鸦显示大小选项 |
+| `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、表情包显示高度、涂鸦显示大小和功能图标显隐选项 |
 | `src/generated/emoji-manifest.js` | 由 `build.mjs` 从 `emoji/` 目录生成；不要手动编辑 |
 | `src/constants.js` | 版本、协议标识、限制、UI ID、工具与颜色等常量 |
 | `src/protocol.js` | 二进制内容的拆分、发送、解析和校验 |
 | `src/core/account.js` | 当前玩家金额读取与变更服务 |
 | `src/core/state.js` | 仅应用生命周期状态（`active`、Mod 句柄、`sending`、`lastTick` 和事件处理器引用） |
 | `src/core/settings.js` | `Player.ExtensionSettings.FairyPost` 读写、默认值、校验、变更通知和账号同步 |
+| `src/core/function-icons.js` | 聊天快捷栏功能图标的键、显示名称和默认显隐状态 |
 | `src/core/transfer-store.js` | 传输表、传输统计和旧传输清理 |
 | `src/core/utils.js` | 通用工具函数 |
 | `src/core/image.js` | 图片解码和 Canvas 图片导出 |
@@ -209,7 +212,7 @@ FairyPost/v1.6.7/
 ### 4.1 `package.json`
 
 - `name`: `fairy-post`
-- `version`: `1.6.7`
+- `version`: `1.6.8`
 - `type`: `module`
 - `scripts.build`: `node build.mjs`
 - `scripts.watch`: `node build.mjs --watch`
@@ -309,7 +312,7 @@ startApp();
 |---|---|
 | `MOD_NAME` | `FairyPost` |
 | `MOD_FULL_NAME` | `Fairy Post` |
-| `MOD_VERSION` | `1.6.7` |
+| `MOD_VERSION` | `1.6.8` |
 | `PROTO` | `1` |
 | `CONTENT` | `FairyPost`，分块传输主内容 |
 | `REQUEST_CONTENT` | `FairyPostRequest`，补发分块请求 |
@@ -356,6 +359,7 @@ startApp();
 - 礼物最多保留 50 条，过期清理时间 2 分钟；
 - 表情包在本地聊天框中的最大显示高度默认为大(256px)，可在游戏扩展设置中改为无限制、小(64px)、中(128px)、大(256px)或自定义像素值。
 - 涂鸦在本地聊天框中的显示大小默认为原始(100%)，可在游戏扩展设置中改为一半(50%)或自定义百分比。
+- 聊天快捷栏的 10 个功能图标默认全部显示，可在游戏扩展设置中逐项取消显示；至少隐藏一项时显示“更多功能”按钮。
 
 ### 5.3 画板工具与颜色
 
@@ -419,7 +423,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 - 媒体卡片集合：`src/ui/media.js`；
 - UI 外壳：`src/app/ui-shell.js` 的 `shellState`；
 - 消息反应：`src/feature/reactions.js` 内部状态；
-- 账号扩展设置：`Player.ExtensionSettings.FairyPost`，由 `src/core/settings.js` 读写并通过 `ServerPlayerExtensionSettingsSync("FairyPost")` 同步。
+- 账号扩展设置：`Player.ExtensionSettings.FairyPost`，由 `src/core/settings.js` 读写并通过 `ServerPlayerExtensionSettingsSync("FairyPost")` 同步；功能图标显隐保存在同一对象的 `functionIcons` 字段。
 
 `src/feature/transfer.js` 仍读取 `state.active` 作为运行期活性检查，这属于当前有意保留的应用生命周期依赖。完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 5 节。
 
@@ -491,7 +495,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 ```text
 Tag   = "FairyPost"
 V     = 1
-MV    = "1.6.7"
+MV    = "1.6.8"
 ID    = 传输 ID
 I     = 当前块索引
 N     = 总块数
@@ -519,7 +523,7 @@ Kind  = doodle | file | voice | emoji
 ```text
 Tag     = "FairyPostRequest"
 V       = 1
-MV      = "1.6.7"
+MV      = "1.6.8"
 ID      = 传输 ID
 Total   = 总长度
 N       = 总块数
@@ -590,8 +594,8 @@ Type     = Hidden
 Content  = FairyPostPresence
 Tag      = FairyPostPresence
 K        = hello
-V        = 1.6.7
-MV       = 1.6.7
+V        = 1.6.8
+MV       = 1.6.8
 To       = 可选，定向时存在
 ```
 
@@ -671,7 +675,7 @@ To       = 可选，定向时存在
 ```text
 Tag  = FairyPostBubble
 V    = 1
-MV   = 1.6.7
+MV   = 1.6.8
 Has  = 是否有内容
 D    = 裁剪后的 PNG Base64
 PX   = posX
@@ -726,7 +730,7 @@ Type     = Hidden
 Content  = FairyPostGift
 Tag      = FairyPostGift
 V        = 1
-MV       = 1.6.7
+MV       = 1.6.8
 ID       = 礼物 ID
 Kind     = outfit | craft
 Name     = 名称
@@ -740,7 +744,7 @@ Target   = 接收者 MemberNumber
 Content  = FairyPostGiftAck
 Tag      = FairyPostGiftAck
 V        = 1
-MV       = 1.6.7
+MV       = 1.6.8
 ID       = 礼物 ID
 To       = 发送者
 K        = delivered
@@ -803,6 +807,7 @@ K        = delivered
 - 涂鸦画板、文字浮层、图片放置层；
 - 红包、刮刮卡、语音、文件和礼物；
 - 分享菜单与 Toast；
+- “更多功能”上拉菜单；
 - 消息反应容器与信息框；
 - 导出按钮的黄色文字；
 - 各类隐藏、禁用、激活和响应式状态。
@@ -858,7 +863,7 @@ K        = delivered
 - 分享：
   - `copyShareLink`, `copyShareTextFallback`, `getShareAnchor`, `updateShareButtonState`, `positionShareMenu`, `ensureShareMenu`, `closeShareMenu`, `toggleShareMenu`, `showShareToast`, `hideShareToast`；
 - UI/工具栏：
-  - `scratchCardIcon`, `onDocumentFocusIn`, `injectStyle`, `ensureLauncher`, `applyLauncherVisibility`, `toggleLauncherBar`, `removeLauncher`, `removeLegacyLaunchers`, `createUiSwitchLauncher`, `positionFloatingLaunchers`, `installFloatingDrag`, `switchUiMode`, `requestChatLogResize`, `createV2Toolbar`, `updateV2ToolbarState`, `hideV2Ui`, `ensureV2Toolbar`；
+- `scratchCardIcon`, `onDocumentFocusIn`, `injectStyle`, `ensureLauncher`, `applyLauncherVisibility`, `applyFunctionVisibility`, `createMoreLauncher`, `ensureMoreMenu`, `renderMoreMenu`, `positionMoreMenu`, `openMoreMenu`, `closeMoreMenu`, `toggleMoreMenu`, `openFunctionFromMore`, `getFloatingFunctionButtons`, `setFloatingButtonVisibility`, `getFloatingLauncherWidth`, `toggleLauncherBar`, `removeLauncher`, `removeLegacyLaunchers`, `createUiSwitchLauncher`, `positionFloatingLaunchers`, `installFloatingDrag`, `switchUiMode`, `requestChatLogResize`, `createV2Toolbar`, `updateV2ToolbarState`, `hideV2Ui`, `ensureV2Toolbar`；
 - 表情包：
 - `emojiCdnUrl`, `emojiRawUrl`, `emojiEntry`, `fetchJsonWithTimeout`, `fetchEmojiRevision`, `loadEmojiItems`, `fetchEmojiSource`, `setEmojiStatus`, `setEmojiLocalStatus`, `setEmojiTooLargeStatus`, `renderEmojiGrid`, `ensureEmojiPanel`, `getEmojiAnchor`, `positionEmojiPanel`, `openEmojiPanel`, `closeEmojiPanel`, `toggleEmojiPanel`, `cleanupEmojiPanel`, `normalizeEmojiMime`, `resolveEmojiMime`, `getEmojiImageSize`, `isValidEmojiDimensions`, `emojiDataUrlPayload`, `createEmojiCompressedPayload`, `sendEmojiRecord`, `sendEmoji`, `sendLocalEmojiFile`；
 - 启动器和互斥面板：
@@ -948,7 +953,7 @@ FairyPost 的跨玩家数据均使用：
 ```text
 Tag   = Content
 V     = 1
-MV    = "1.6.7"
+MV    = "1.6.8"
 ```
 
 ### 19.2 消息反应
@@ -1010,8 +1015,8 @@ ID      = 聊天消息 msgid
 ```text
 Content = FairyPostPresence
 K       = hello
-V       = 1.6.7
-MV      = 1.6.7
+V       = 1.6.8
+MV      = 1.6.8
 To      = 可选
 ```
 
@@ -1122,6 +1127,8 @@ pnpm run build
 - 图片 URL 仍通过 GitHub commits API 获取 `emoji` 目录最新 commit SHA，并按该 SHA 构造 CDN / raw 地址；
 - 如果最新 commit API 请求失败，图片 URL 回退到 `main` 分支；
 - 新增或重命名 `emoji/` 文件后需要重新运行构建，以更新清单和 dist。
+- 功能图标显隐保存在 `Player.ExtensionSettings.FairyPost.functionIcons`，默认全部为 true；至少一项为 false 时工具栏显示“更多功能”。
+- “更多功能”上拉菜单以 `panelManager` 的 `more` 键注册，参与面板互斥；功能按钮隐藏时对应面板锚点回退到该按钮。
 - 不同子版本之间按 `major.minor` 判断兼容；
 - 1.6.x 之间共享点赞/质疑/划掉等数据包，但旧版本会忽略自己不认识的 Content；
 - 礼物在线好友的 Beep 通道不依赖对方是否加载插件，但送达确认需要对方支持对应 Beep 协议；

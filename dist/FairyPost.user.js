@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.6.7
+// @version      1.6.8
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -23,7 +23,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.6.7";
+  var MOD_VERSION = "1.6.8";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -138,6 +138,9 @@
   var SHARE_TAMPERMONKEY_TEXT = "FairyPost\u5B89\u88C5\u94FE\u63A5(Tampermonkey): https://www.tampermonkey.net/script_installation.php#url=https://raw.githubusercontent.com/Feylua/FairyPost/main/FairyPost-Loader.user.js";
   var SHARE_USERSCRIPTS_TEXT = "https://raw.githubusercontent.com/Feylua/FairyPost/main/FairyPost-Loader.user.js";
   var CACHE_LAUNCHER_ID = "fairy-post-cache-launcher";
+  var MORE_BUTTON_ID = "fairy-post-more-button";
+  var MORE_MENU_ID = "fairy-post-more-menu";
+  var MORE_LAUNCHER_ID = "fairy-post-more-launcher";
   var RED_PACKET_PANEL_ID = "fairy-post-redpacket-panel";
   var RED_PACKET_TOTAL_ID = "fairy-post-redpacket-total";
   var RED_PACKET_COUNT_ID = "fairy-post-redpacket-count";
@@ -477,6 +480,27 @@
     };
   }
 
+  // src/core/function-icons.js
+  var FUNCTION_ICONS = Object.freeze([
+    Object.freeze({ key: "emoji", label: "\u8868\u60C5\u5305" }),
+    Object.freeze({ key: "bubble", label: "\u6C14\u6CE1" }),
+    Object.freeze({ key: "doodle", label: "\u6D82\u9E26\u677F" }),
+    Object.freeze({ key: "file", label: "\u6587\u4EF6\u4F20\u8F93" }),
+    Object.freeze({ key: "voice", label: "\u8BED\u97F3" }),
+    Object.freeze({ key: "redpacket", label: "\u7EA2\u5305" }),
+    Object.freeze({ key: "scratchcard", label: "\u522E\u522E\u5361" }),
+    Object.freeze({ key: "gift", label: "\u8D60\u9001\u793C\u7269" }),
+    Object.freeze({ key: "receivedGift", label: "\u63A5\u6536\u793C\u7269" }),
+    Object.freeze({ key: "share", label: "\u5206\u4EAB\u94FE\u63A5" })
+  ]);
+  var FUNCTION_ICON_KEYS = Object.freeze(FUNCTION_ICONS.map((item) => item.key));
+  var FUNCTION_ICON_LABELS = Object.freeze(
+    Object.fromEntries(FUNCTION_ICONS.map((item) => [item.key, item.label]))
+  );
+  var DEFAULT_FUNCTION_ICON_VISIBILITY = Object.freeze(
+    Object.fromEntries(FUNCTION_ICONS.map((item) => [item.key, true]))
+  );
+
   // src/core/settings.js
   var EXTENSION_SETTINGS_KEY = "FairyPost";
   var EMOJI_MAX_HEIGHT_MODES = Object.freeze({
@@ -548,6 +572,14 @@
     if (mode === "half") return { mode: "half", value: DOODLE_SCALE_MODES.half };
     return deriveDoodleSetting(source?.doodleScalePercent);
   }
+  function normalizeFunctionIcons(value) {
+    const source = value && typeof value === "object" ? value : null;
+    const result = {};
+    for (const key of FUNCTION_ICON_KEYS) {
+      result[key] = typeof source?.[key] === "boolean" ? source[key] : DEFAULT_FUNCTION_ICON_VISIBILITY[key];
+    }
+    return result;
+  }
   function getRawSettings() {
     const raw = window.Player?.ExtensionSettings?.[EXTENSION_SETTINGS_KEY];
     return raw && typeof raw === "object" ? raw : null;
@@ -587,7 +619,8 @@
       emojiMaxHeightMode: emoji.mode,
       emojiMaxHeight: emoji.value,
       doodleScaleMode: doodle.mode,
-      doodleScalePercent: doodle.value
+      doodleScalePercent: doodle.value,
+      functionIcons: normalizeFunctionIcons(raw?.functionIcons)
     };
   }
   function getEmojiMaxHeight() {
@@ -618,6 +651,20 @@
       ...getRawSettings(),
       doodleScaleMode: normalized.mode,
       doodleScalePercent: normalized.value
+    });
+  }
+  function updateFairyPostFunctionIcon(key, visible) {
+    if (!FUNCTION_ICON_KEYS.includes(key) || typeof visible !== "boolean") return null;
+    const raw = getRawSettings();
+    const current = normalizeFunctionIcons(raw?.functionIcons);
+    const source = raw?.functionIcons && typeof raw.functionIcons === "object" ? raw.functionIcons : {};
+    return writeSettings({
+      ...raw,
+      functionIcons: {
+        ...source,
+        ...current,
+        [key]: visible
+      }
     });
   }
   function subscribeFairyPostSettings(listener) {
@@ -2342,9 +2389,24 @@
     if (element) element.classList.add("fairy-post-gift-floating");
   }
   function getGiftAnchor(kind) {
+    const usable = (element) => {
+      if (!element || element.hidden) return false;
+      const style = window.getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden";
+    };
     const toolbar = document.getElementById(V2_TOOLBAR_ID);
-    if (toolbar) return toolbar.querySelector(`[data-v2-gift="${kind}"]`);
-    return document.getElementById(kind === "received" ? RECEIVED_GIFT_LAUNCHER_ID : GIFT_LAUNCHER_ID);
+    if (toolbar) {
+      const button = toolbar.querySelector(`[data-v2-gift="${kind}"]`);
+      if (usable(button)) return button;
+      const moreButton = toolbar.querySelector("[data-v2-more]");
+      if (usable(moreButton)) return moreButton;
+      if (button) return button;
+    }
+    const launcher = document.getElementById(kind === "received" ? RECEIVED_GIFT_LAUNCHER_ID : GIFT_LAUNCHER_ID);
+    if (usable(launcher)) return launcher;
+    const moreLauncher = document.getElementById(MORE_LAUNCHER_ID);
+    if (usable(moreLauncher)) return moreLauncher;
+    return launcher;
   }
   function positionGiftPanel(panel, kind) {
     if (!panel || panel.hidden) return;
@@ -2358,7 +2420,7 @@
     }
     const rect = button.getBoundingClientRect();
     const panelWidth = panel.offsetWidth || 560;
-    const left = Math.max(8, Math.min(rect.left - panelWidth / 3, window.innerWidth - panelWidth - 8));
+    const left = rect.left + panelWidth > window.innerWidth ? window.innerWidth - panelWidth - 20 : rect.left;
     const bottom = Math.max(8, window.innerHeight - rect.top + 8);
     panel.style.left = `${left}px`;
     panel.style.top = "auto";
@@ -4771,9 +4833,22 @@
     }
   }
   function getBubbleAnchor() {
+    const usable = (element) => {
+      if (!element || element.hidden) return false;
+      const style = window.getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden";
+    };
     const v2Button = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-panel="bubble"]`);
-    if (v2Button) return v2Button;
-    return getBubbleLauncher();
+    if (v2Button) {
+      if (usable(v2Button)) return v2Button;
+      const moreButton = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-more]`);
+      if (usable(moreButton)) return moreButton;
+    }
+    const launcher = getBubbleLauncher();
+    if (usable(launcher)) return launcher;
+    const moreLauncher = document.getElementById(MORE_LAUNCHER_ID);
+    if (usable(moreLauncher)) return moreLauncher;
+    return launcher;
   }
   function positionBubblePanel() {
     const panel = bubble.panel;
@@ -10725,7 +10800,23 @@
       showShareToast(copied ? "\u94FE\u63A5\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F" : "\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u590D\u5236");
     }
     function getShareAnchor() {
-      return app.ui.isEmbedded() ? document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`) : app.ui.getLauncher("share");
+      const usable = (element) => {
+        if (!element || element.hidden) return false;
+        const style = window.getComputedStyle(element);
+        return style.display !== "none" && style.visibility !== "hidden";
+      };
+      if (!app.ui.isEmbedded()) {
+        const launcher = app.ui.getLauncher("share");
+        if (usable(launcher)) return launcher;
+        const moreLauncher = document.getElementById(MORE_LAUNCHER_ID);
+        if (usable(moreLauncher)) return moreLauncher;
+        return launcher;
+      }
+      const button = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`);
+      if (usable(button)) return button;
+      const moreButton = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-more]`);
+      if (usable(moreButton)) return moreButton;
+      return button;
     }
     function updateShareButtonState(expanded) {
       const v2ShareButton = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`);
@@ -10951,6 +11042,17 @@
   var OPTION_STRIDE = 300;
   var OPTION_HEIGHT = 64;
   var INPUT_WIDTH_REFERENCE = 240;
+  var FUNCTION_VISIBILITY_SECTION = {
+    title: "\u663E\u793A\u7684\u529F\u80FD\u56FE\u6807",
+    description: "(\u5C06\u54EA\u4E9B\u529F\u80FD\u663E\u793A\u5728\u804A\u5929\u5FEB\u6377\u680F\u4E2D)",
+    titleY: 600,
+    descriptionY: 632,
+    gridY: 656,
+    rowGap: 76,
+    columns: 5,
+    hitWidth: 280,
+    errorY: 830
+  };
   var EMOJI_MAX_HEIGHT_OPTIONS = [
     { mode: "unlimited", label: "\u65E0\u9650\u5236" },
     { mode: "small", label: "\u5C0F(64px)" },
@@ -11255,11 +11357,83 @@
       resize
     };
   }
+  function createFunctionVisibilitySection(config) {
+    const state2 = {
+      visibility: {},
+      error: ""
+    };
+    function itemPosition(index) {
+      return {
+        x: OPTION_START_X + index % config.columns * OPTION_STRIDE,
+        y: config.gridY + Math.floor(index / config.columns) * config.rowGap
+      };
+    }
+    function load(settings) {
+      state2.visibility = { ...settings.functionIcons };
+      state2.error = "";
+    }
+    function draw(previousFont) {
+      DrawText(config.title, OPTION_START_X, config.titleY, "Black", "Gray");
+      MainCanvas.font = getSmallerFont(previousFont);
+      DrawText(config.description, OPTION_START_X, config.descriptionY, "Gray", "Silver");
+      MainCanvas.font = previousFont;
+      FUNCTION_ICONS.forEach((item, index) => {
+        const { x, y } = itemPosition(index);
+        DrawCheckbox(
+          x,
+          y,
+          OPTION_HEIGHT,
+          OPTION_HEIGHT,
+          item.label,
+          state2.visibility[item.key] !== false
+        );
+      });
+      if (state2.error) {
+        DrawText(state2.error, OPTION_START_X, config.errorY, "Red", "Gray");
+      }
+    }
+    function click() {
+      for (let index = 0; index < FUNCTION_ICONS.length; index++) {
+        const item = FUNCTION_ICONS[index];
+        const { x, y } = itemPosition(index);
+        if (!MouseIn(x, y, config.hitWidth, OPTION_HEIGHT)) continue;
+        state2.error = "";
+        const next = state2.visibility[item.key] === false;
+        const saved = updateFairyPostFunctionIcon(item.key, next);
+        if (!saved) {
+          state2.error = "\u8BBE\u7F6E\u4FDD\u5B58\u5931\u8D25";
+          return true;
+        }
+        state2.visibility = { ...saved.functionIcons };
+        return true;
+      }
+      return false;
+    }
+    function exit() {
+    }
+    function unload() {
+    }
+    function resize() {
+    }
+    return {
+      config,
+      state: state2,
+      load,
+      draw,
+      click,
+      exit,
+      unload,
+      resize
+    };
+  }
   function createPreferenceSettingsFeature(app) {
     let registeredSetting = null;
     let registerTimer = null;
     let registerAttempts = 0;
-    const sections = SETTING_SECTIONS.map((config) => createSettingSection(config));
+    const sections = [
+      ...SETTING_SECTIONS.map((config) => createSettingSection(config)),
+      createFunctionVisibilitySection(FUNCTION_VISIBILITY_SECTION)
+    ];
     function load() {
       app.panels?.closeAll?.();
       app.ui?.closeMenus?.();
@@ -11373,7 +11547,7 @@
   }
 
   // src/ui/styles/base.css
-  var base_default = '#fairy-post-toggle-launcher,\r\n#fairy-post-emoji-launcher,\r\n#fairy-post-bubble-launcher,\r\n#fairy-post-share-launcher,\r\n#fairy-post-launcher,\r\n#fairy-post-file-launcher,\r\n#fairy-post-voice-launcher,\r\n#fairy-post-redpacket-launcher,\r\n#fairy-post-scratchcard-launcher,\r\n#fairy-post-gift-launcher,\r\n#fairy-post-received-gift-launcher,\r\n#fairy-post-ui-switch-launcher,\r\n#fairy-post-cache-launcher {\r\n	position: fixed;\r\n	left: 0;\r\n	top: 0;\r\n	width: 34px;\r\n	height: 34px;\r\n	padding: 0;\r\n	margin: 0;\r\n	border: 1px solid #666;\r\n	border-radius: 6px;\r\n	background: rgba(30, 30, 38, 0.92);\r\n	color: #fff;\r\n	cursor: pointer;\r\n	display: none;\r\n	align-items: center;\r\n	justify-content: center;\r\n	z-index: 40;\r\n	pointer-events: auto;\r\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\r\n	opacity: 0.92;\r\n	visibility: hidden;\r\n}\r\n#fairy-post-toggle-launcher:hover,\r\n#fairy-post-emoji-launcher:hover,\r\n#fairy-post-bubble-launcher:hover,\r\n#fairy-post-share-launcher:hover,\r\n#fairy-post-launcher:hover,\r\n#fairy-post-file-launcher:hover,\r\n#fairy-post-voice-launcher:hover,\r\n#fairy-post-redpacket-launcher:hover,\r\n#fairy-post-scratchcard-launcher:hover,\r\n#fairy-post-gift-launcher:hover,\r\n#fairy-post-received-gift-launcher:hover,\r\n#fairy-post-ui-switch-launcher:hover,\r\n#fairy-post-cache-launcher:hover {\r\n	background: #3a3a46;\r\n	opacity: 1;\r\n}\r\n#fairy-post-launcher[aria-expanded="true"],\r\n#fairy-post-file-launcher[aria-expanded="true"],\r\n#fairy-post-voice-launcher[aria-expanded="true"],\r\n#fairy-post-redpacket-launcher[aria-expanded="true"],\r\n#fairy-post-scratchcard-launcher[aria-expanded="true"],\r\n#fairy-post-cache-launcher[aria-expanded="true"] {\r\n	background: #3d6df0;\r\n	border-color: #7a9cff;\r\n	opacity: 1;\r\n}\r\n#fairy-post-toggle-launcher svg,\r\n#fairy-post-emoji-launcher svg,\r\n#fairy-post-bubble-launcher svg,\r\n#fairy-post-share-launcher svg,\r\n#fairy-post-launcher svg,\r\n#fairy-post-file-launcher svg,\r\n#fairy-post-voice-launcher svg,\r\n#fairy-post-redpacket-launcher svg,\r\n#fairy-post-scratchcard-launcher svg,\r\n#fairy-post-gift-launcher svg,\r\n#fairy-post-received-gift-launcher svg,\r\n#fairy-post-ui-switch-launcher svg,\r\n#fairy-post-cache-launcher svg {\r\n	display: block;\r\n	width: 22px;\r\n	height: 22px;\r\n	pointer-events: none;\r\n}\r\n#fairy-post-toggle-launcher svg {\r\n	transition: transform 0.15s ease;\r\n}\r\n#fairy-post-toggle-launcher.collapsed svg {\r\n	transform: rotate(180deg);\r\n}\r\n';
+  var base_default = '#fairy-post-toggle-launcher,\r\n#fairy-post-emoji-launcher,\r\n#fairy-post-bubble-launcher,\r\n#fairy-post-share-launcher,\r\n#fairy-post-launcher,\r\n#fairy-post-file-launcher,\r\n#fairy-post-voice-launcher,\r\n#fairy-post-redpacket-launcher,\r\n#fairy-post-scratchcard-launcher,\r\n#fairy-post-gift-launcher,\r\n#fairy-post-received-gift-launcher,\r\n#fairy-post-ui-switch-launcher,\r\n#fairy-post-cache-launcher,\r\n#fairy-post-more-launcher {\r\n	position: fixed;\r\n	left: 0;\r\n	top: 0;\r\n	width: 34px;\r\n	height: 34px;\r\n	padding: 0;\r\n	margin: 0;\r\n	border: 1px solid #666;\r\n	border-radius: 6px;\r\n	background: rgba(30, 30, 38, 0.92);\r\n	color: #fff;\r\n	cursor: pointer;\r\n	display: none;\r\n	align-items: center;\r\n	justify-content: center;\r\n	z-index: 40;\r\n	pointer-events: auto;\r\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);\r\n	opacity: 0.92;\r\n	visibility: hidden;\r\n}\r\n#fairy-post-toggle-launcher:hover,\r\n#fairy-post-emoji-launcher:hover,\r\n#fairy-post-bubble-launcher:hover,\r\n#fairy-post-share-launcher:hover,\r\n#fairy-post-launcher:hover,\r\n#fairy-post-file-launcher:hover,\r\n#fairy-post-voice-launcher:hover,\r\n#fairy-post-redpacket-launcher:hover,\r\n#fairy-post-scratchcard-launcher:hover,\r\n#fairy-post-gift-launcher:hover,\r\n#fairy-post-received-gift-launcher:hover,\r\n#fairy-post-ui-switch-launcher:hover,\r\n#fairy-post-cache-launcher:hover,\r\n#fairy-post-more-launcher:hover {\r\n	background: #3a3a46;\r\n	opacity: 1;\r\n}\r\n#fairy-post-launcher[aria-expanded="true"],\r\n#fairy-post-file-launcher[aria-expanded="true"],\r\n#fairy-post-voice-launcher[aria-expanded="true"],\r\n#fairy-post-redpacket-launcher[aria-expanded="true"],\r\n#fairy-post-scratchcard-launcher[aria-expanded="true"],\r\n#fairy-post-cache-launcher[aria-expanded="true"],\r\n#fairy-post-more-launcher[aria-expanded="true"] {\r\n	background: #3d6df0;\r\n	border-color: #7a9cff;\r\n	opacity: 1;\r\n}\r\n#fairy-post-toggle-launcher svg,\r\n#fairy-post-emoji-launcher svg,\r\n#fairy-post-bubble-launcher svg,\r\n#fairy-post-share-launcher svg,\r\n#fairy-post-launcher svg,\r\n#fairy-post-file-launcher svg,\r\n#fairy-post-voice-launcher svg,\r\n#fairy-post-redpacket-launcher svg,\r\n#fairy-post-scratchcard-launcher svg,\r\n#fairy-post-gift-launcher svg,\r\n#fairy-post-received-gift-launcher svg,\r\n#fairy-post-ui-switch-launcher svg,\r\n#fairy-post-cache-launcher svg,\r\n#fairy-post-more-launcher svg {\r\n	display: block;\r\n	width: 22px;\r\n	height: 22px;\r\n	pointer-events: none;\r\n}\r\n#fairy-post-toggle-launcher svg {\r\n	transition: transform 0.15s ease;\r\n}\r\n#fairy-post-toggle-launcher.collapsed svg {\r\n	transform: rotate(180deg);\r\n}\r\n';
 
   // src/ui/styles/doodle-panel.css
   var doodle_panel_default = "#fairy-post-panel {\r\n	position: fixed;\r\n	left: 0;\r\n	top: 0;\r\n	width: 600px;\r\n	max-width: calc(100vw - 16px);\r\n	background: transparent;\r\n	border: none;\r\n	box-shadow: none;\r\n	overflow: visible;\r\n	z-index: 100000;\r\n	font-family: Arial, Helvetica, sans-serif;\r\n	visibility: visible;\r\n	display: flow-root;\r\n}\r\n#fairy-post-panel[hidden] {\r\n	display: none !important;\r\n}";
@@ -11408,6 +11582,9 @@
   // src/ui/styles/share.css
   var share_default = "#fairy-post-share-toast {\r\n	position: fixed;\r\n	z-index: 300000;\r\n	padding: 5px 9px;\r\n	border-radius: 4px;\r\n	background: rgba(0, 0, 0, 0.82);\r\n	color: #fff;\r\n	font: 12px/1.3 Arial, Helvetica, sans-serif;\r\n	white-space: nowrap;\r\n	pointer-events: none;\r\n	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);\r\n}\r\n#fairy-post-share-toast[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-share-menu {\r\n	position: fixed;\r\n	z-index: 300001;\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 2px;\r\n	min-width: 180px;\r\n	max-width: calc(100vw - 16px);\r\n	padding: 4px;\r\n	border: 1px solid #555;\r\n	border-radius: 6px;\r\n	background: #2b2b34;\r\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-share-menu[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-share-menu button {\r\n	display: flex;\r\n	align-items: center;\r\n	width: 100%;\r\n	padding: 7px 10px;\r\n	border: 1px solid transparent;\r\n	border-radius: 4px;\r\n	background: transparent;\r\n	color: #eee;\r\n	text-align: left;\r\n	cursor: pointer;\r\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-share-menu button:hover {\r\n	background: #3d3d4a;\r\n	border-color: #555;\r\n}";
 
+  // src/ui/styles/more.css
+  var more_default = ".fairy-post-more-menu {\n	position: fixed;\n	z-index: 300001;\n	display: flex;\n	flex-direction: column;\n	gap: 2px;\n	min-width: 150px;\n	max-width: calc(100vw - 16px);\n	padding: 4px;\n	border: 1px solid #555;\n	border-radius: 6px;\n	background: #2b2b34;\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n	box-sizing: border-box;\n}\n.fairy-post-more-menu[hidden] {\n	display: none !important;\n}\n.fairy-post-more-menu button {\n	display: flex;\n	align-items: center;\n	width: 100%;\n	padding: 7px 10px;\n	border: 1px solid transparent;\n	border-radius: 4px;\n	background: transparent;\n	color: #eee;\n	text-align: left;\n	cursor: pointer;\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\n	box-sizing: border-box;\n}\n.fairy-post-more-menu button:hover {\n	background: #3d3d4a;\n	border-color: #555;\n}\n";
+
   // src/ui/styles/transfer.css
   var transfer_default = ".fairy-post-failure-row {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 8px;\r\n	max-width: 100%;\r\n}\r\n.fairy-post-failure-text {\r\n	flex: 1 1 auto;\r\n	color: #ff8a80;\r\n	font-size: 0.95em;\r\n}\r\n.fairy-post-failure-btn {\r\n	flex: 0 0 auto;\r\n	margin-left: auto;\r\n	padding: 3px 9px;\r\n	border: 1px solid #a33;\r\n	border-radius: 4px;\r\n	background: #3a2525;\r\n	color: #ffd6d6;\r\n	cursor: pointer;\r\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-failure-btn:hover {\r\n	background: #553030;\r\n}\r\n.fairy-post-failure-btn:disabled {\r\n	opacity: 0.55;\r\n	cursor: default;\r\n}";
 
@@ -11415,7 +11592,7 @@
   var doodle_placement_default = '#fairy-post-placement-bar {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 8px;\r\n	width: 100%;\r\n	height: 44px;\r\n	padding: 0 10px;\r\n	margin-top: 8px;\r\n	background: #2b2b34;\r\n	color: #ddd;\r\n	box-sizing: border-box;\r\n	border: 1px solid #555;\r\n	border-radius: 6px;\r\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\r\n}\r\n#fairy-post-placement-bar button {\r\n	height: 28px;\r\n	padding: 0 10px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n#fairy-post-placement-bar button:hover {\r\n	background: #4a4a58;\r\n}\r\n#fairy-post-placement-bar button[data-place-action="confirm"] {\r\n	margin-left: auto;\r\n	background: #3d6df0;\r\n	border-color: #5b86ff;\r\n	font-weight: bold;\r\n}\r\n#fairy-post-placement-bar button[data-place-action="confirm"]:hover {\r\n	background: #4f7df5;\r\n}\r\n#fairy-post-placement-bar button[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-placement-step {\r\n	color: #bbb;\r\n	font-size: 12px;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-swatch {\r\n	display: inline-block;\r\n	width: 15px;\r\n	height: 15px;\r\n	border-radius: 50%;\r\n	background: #000;\r\n	border: 2px solid #fff;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-size-line {\r\n	display: inline-block;\r\n	width: 24px;\r\n	background: #ddd;\r\n	border-radius: 2px;\r\n	flex: 0 0 auto;\r\n}\r\n\r\n.fairy-post-menu {\r\n	position: absolute;\r\n	left: 0;\r\n	bottom: calc(100% + 6px);\r\n	z-index: 20;\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 4px;\r\n	min-width: 88px;\r\n	padding: 6px;\r\n	background: #2b2b34;\r\n	border: 1px solid #666;\r\n	border-radius: 6px;\r\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: flex-start;\r\n	gap: 8px;\r\n	width: 100%;\r\n	height: 30px;\r\n	padding: 0 8px;\r\n	border: 1px solid transparent;\r\n	border-radius: 4px;\r\n	background: transparent;\r\n	color: #eee;\r\n	text-align: left;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button:hover {\r\n	background: #3d3d4a;\r\n	border-color: #555;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button.is-active {\r\n	background: #3d6df0;\r\n	border-color: #7a9cff;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="image"] {\r\n	left: auto;\r\n	right: 0;\r\n	min-width: 300px;\r\n}\r\n#fairy-post-toolbar .fairy-post-image-url {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 5px;\r\n}\r\n#fairy-post-toolbar .fairy-post-image-url[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-toolbar .fairy-post-image-url input {\r\n	flex: 1 1 auto;\r\n	min-width: 0;\r\n	height: 28px;\r\n	padding: 0 7px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #eee;\r\n	font: 11px/1 Arial, Helvetica, sans-serif;\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-toolbar .fairy-post-image-url input::placeholder {\r\n	color: #888;\r\n}\r\n#fairy-post-toolbar .fairy-post-image-url button {\r\n	flex: 0 0 auto;\r\n	width: auto;\r\n	padding: 0 10px;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"] {\r\n	display: grid;\r\n	grid-template-columns: repeat(4, 30px);\r\n	gap: 6px;\r\n	min-width: 0;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option {\r\n	width: 30px;\r\n	height: 30px;\r\n	padding: 0;\r\n	border: 2px solid #ddd;\r\n	border-radius: 50%;\r\n	background: var(--swatch, #000);\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\r\n	border-color: #fff;\r\n	transform: scale(1.08);\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\r\n	border-color: #fff;\r\n	box-shadow: 0 0 0 2px #3d6df0;\r\n}\r\n';
 
   // src/ui/styles/toolbar.css
-  var toolbar_default = "#fairy-post-v2-toolbar {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 8px;\r\n	width: 100%;\r\n	height: 38px;\r\n	padding: 2px 4px;\r\n	box-sizing: border-box;\r\n	background: #fff;\r\n	border: none;\r\n	color: #111;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	overflow-x: auto;\r\n	overflow-y: hidden;\r\n	pointer-events: auto;\r\n	z-index: 5;\r\n}\r\n#fairy-post-v2-toolbar[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-v2-toolbar button {\r\n	display: inline-flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	flex: 0 0 auto;\r\n	width: 34px;\r\n	height: 34px;\r\n	padding: 0;\r\n	border: none;\r\n	border-radius: 0;\r\n	background: transparent;\r\n	color: #111;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	white-space: nowrap;\r\n}\r\n#fairy-post-v2-toolbar button:hover {\r\n	background: #eee;\r\n}\r\n#fairy-post-v2-toolbar button.is-active {\r\n	background: #e5e5e5;\r\n	color: #111;\r\n}\r\n#fairy-post-v2-toolbar button svg {\r\n	width: 30px;\r\n	height: 30px;\r\n	stroke: currentColor;\r\n	stroke-width: 1.7;\r\n	stroke-linecap: round;\r\n	stroke-linejoin: round;\r\n	pointer-events: none;\r\n}\r\n\r\n#fairy-post-v2-toolbar button {\r\n	position: relative;\r\n}";
+  var toolbar_default = "#fairy-post-v2-toolbar {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 8px;\r\n	width: 100%;\r\n	height: 38px;\r\n	padding: 2px 4px;\r\n	box-sizing: border-box;\r\n	background: #fff;\r\n	border: none;\r\n	color: #111;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	overflow-x: auto;\r\n	overflow-y: hidden;\r\n	pointer-events: auto;\r\n	z-index: 5;\r\n}\r\n#fairy-post-v2-toolbar[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-v2-toolbar button {\r\n	display: inline-flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	flex: 0 0 auto;\r\n	width: 34px;\r\n	height: 34px;\r\n	padding: 0;\r\n	border: none;\r\n	border-radius: 0;\r\n	background: transparent;\r\n	color: #111;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	white-space: nowrap;\r\n}\r\n#fairy-post-v2-toolbar button:hover {\r\n	background: #eee;\r\n}\r\n#fairy-post-v2-toolbar button.is-active {\r\n	background: #e5e5e5;\r\n	color: #111;\r\n}\r\n#fairy-post-v2-toolbar button svg {\r\n	width: 30px;\r\n	height: 30px;\r\n	stroke: currentColor;\r\n	stroke-width: 1.7;\r\n	stroke-linecap: round;\r\n	stroke-linejoin: round;\r\n	pointer-events: none;\r\n}\r\n\r\n#fairy-post-v2-toolbar button {\r\n	position: relative;\r\n}\r\n#fairy-post-v2-toolbar button[hidden] {\r\n	display: none !important;\r\n}\r\n";
 
   // src/ui/styles/gift.css
   var gift_default = ".fairy-post-gift-badge {\r\n	position: absolute;\r\n	top: 0;\r\n	right: 0;\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	min-width: 15px;\r\n	height: 15px;\r\n	padding: 0 3px;\r\n	box-sizing: border-box;\r\n	border-radius: 8px;\r\n	background: #d32f2f;\r\n	color: #fff;\r\n	font: bold 9px/1 Arial, Helvetica, sans-serif;\r\n	pointer-events: none;\r\n	z-index: 2;\r\n}\r\n.fairy-post-gift-badge[hidden] {\r\n	display: none !important;\r\n}\r\n\r\n#fairy-post-gift-panel,\r\n#fairy-post-received-gift-panel {\r\n	position: fixed;\r\n	left: 8px;\r\n	top: auto;\r\n	bottom: 150px;\r\n	transform: none;\r\n	width: 560px;\r\n	max-width: calc(100vw - 16px);\r\n	max-height: calc(100vh - 32px);\r\n	padding: 10px;\r\n	box-sizing: border-box;\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 10px;\r\n	background: #fff;\r\n	border: 1px solid #111;\r\n	border-radius: 0;\r\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\r\n	color: #111;\r\n	font-family: Arial, Helvetica, sans-serif;\r\n	z-index: 100010;\r\n	overflow-x: hidden;\r\n	overflow-y: auto;\r\n}\r\n#fairy-post-gift-panel[hidden],\r\n#fairy-post-received-gift-panel[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-received-gift-panel {\r\n	width: 300px;\r\n	padding: 8px;\r\n	gap: 8px;\r\n}\r\n.fairy-post-gift-header {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: space-between;\r\n	font-size: 14px;\r\n	font-weight: bold;\r\n	color: #111;\r\n}\r\n.fairy-post-gift-header button {\r\n	width: 26px;\r\n	height: 24px;\r\n	padding: 0;\r\n	border: 1px solid #111;\r\n	background: #fff;\r\n	color: #111;\r\n	cursor: pointer;\r\n	font-size: 16px;\r\n	line-height: 1;\r\n}\r\n.fairy-post-gift-columns {\r\n	display: flex;\r\n	gap: 12px;\r\n	justify-content: center;\r\n	align-items: flex-start;\r\n}\r\n.fairy-post-gift-column {\r\n	flex: 1 1 0;\r\n	min-width: 0;\r\n	display: flex;\r\n	flex-direction: column;\r\n	align-items: center;\r\n	gap: 6px;\r\n}\r\n.fairy-post-gift-column .fairy-post-gift-buttons {\r\n	flex-wrap: wrap;\r\n}\r\n.fairy-post-gift-preview-block {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 5px;\r\n	align-items: center;\r\n}\r\n.fairy-post-gift-preview-title {\r\n	font-size: 11px;\r\n	font-weight: bold;\r\n	color: #111;\r\n}\r\n.fairy-post-gift-preview {\r\n	width: 170px;\r\n	height: 122px;\r\n	padding: 6px;\r\n	box-sizing: border-box;\r\n	display: flex;\r\n	flex-direction: column;\r\n	align-items: center;\r\n	justify-content: center;\r\n	gap: 4px;\r\n	background: #fff;\r\n	border: 1px solid #111;\r\n	color: #111;\r\n	overflow: hidden;\r\n}\r\n.fairy-post-gift-preview-icon {\r\n	width: 76px;\r\n	height: 76px;\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	background: #fff;\r\n	color: #111;\r\n	overflow: hidden;\r\n}\r\n.fairy-post-gift-preview-icon canvas,\r\n.fairy-post-gift-preview-icon img {\r\n	width: 76px;\r\n	height: 76px;\r\n	object-fit: contain;\r\n}\r\n.fairy-post-gift-preview-icon canvas {\r\n	position: static;\r\n	top: auto;\r\n	bottom: auto;\r\n	left: auto;\r\n	right: auto;\r\n	margin: 0;\r\n}\r\n.fairy-post-gift-preview-icon.is-empty {\r\n	font-size: 11px;\r\n	color: #888;\r\n	background: transparent;\r\n	border: 0;\r\n	text-align: center;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-gift-target-icon svg {\r\n	width: 54px;\r\n	height: 54px;\r\n}\r\n.fairy-post-gift-preview-name {\r\n	width: 100%;\r\n	text-align: center;\r\n	font-size: 11px;\r\n	font-weight: bold;\r\n	color: #111;\r\n	overflow: hidden;\r\n	text-overflow: ellipsis;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-gift-buttons {\r\n	display: flex;\r\n	gap: 8px;\r\n	justify-content: center;\r\n}\r\n.fairy-post-gift-buttons button,\r\n.fairy-post-gift-send {\r\n	height: 30px;\r\n	padding: 0 12px;\r\n	border: 1px solid #111;\r\n	border-radius: 0;\r\n	background: #fff;\r\n	color: #111;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-gift-buttons button:hover {\r\n	background: #eee;\r\n}\r\n.fairy-post-gift-send {\r\n	align-self: flex-end;\r\n	background: #111;\r\n	color: #fff;\r\n	font-weight: bold;\r\n}\r\n.fairy-post-gift-send:hover {\r\n	background: #333;\r\n}\r\n.fairy-post-gift-send:disabled,\r\n.fairy-post-gift-buttons button:disabled {\r\n	opacity: 0.55;\r\n	cursor: default;\r\n}\r\n.fairy-post-gift-status {\r\n	min-height: 15px;\r\n	font-size: 11px;\r\n	color: #555;\r\n	text-align: center;\r\n}\r\n.fairy-post-gift-status.is-error {\r\n	color: #a00000;\r\n}\r\n.fairy-post-gift-status[hidden] {\r\n	display: none !important;\r\n}\r\n\r\n.fairy-post-received-gift-list {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 8px;\r\n	flex: 1 1 auto;\r\n	min-height: 0;\r\n	overflow-y: auto;\r\n}\r\n.fairy-post-received-gift-row {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 2px;\r\n	padding: 0;\r\n	border: 0;\r\n	background: transparent;\r\n}\r\n.fairy-post-received-gift-preview {\r\n	flex: 0 0 auto;\r\n}\r\n.fairy-post-received-gift-main {\r\n	display: flex;\r\n	flex-direction: column;\r\n	align-items: center;\r\n	flex: 0 0 196px;\r\n	width: 196px;\r\n	max-width: 196px;\r\n	min-width: 0;\r\n	gap: 3px;\r\n}\r\n.fairy-post-received-gift-main .fairy-post-received-gift-sender {\r\n	width: 100%;\r\n	max-width: 100%;\r\n	text-align: center;\r\n	line-height: 1.2;\r\n}\r\n.fairy-post-received-gift-preview .fairy-post-gift-preview {\r\n	width: 112px;\r\n	height: 86px;\r\n}\r\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon,\r\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon canvas,\r\n.fairy-post-received-gift-preview .fairy-post-gift-preview-icon img {\r\n	width: 52px;\r\n	height: 52px;\r\n}\r\n.fairy-post-received-gift-info {\r\n	flex: 1 1 auto;\r\n	min-width: 0;\r\n}\r\n.fairy-post-received-gift-sender {\r\n	font-size: 12px;\r\n	font-weight: bold;\r\n	color: #111;\r\n	overflow: hidden;\r\n	text-overflow: ellipsis;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-received-gift-kind {\r\n	margin-top: 3px;\r\n	font-size: 11px;\r\n	color: #555;\r\n}\r\n.fairy-post-received-gift-actions {\r\n	display: flex;\r\n	flex-direction: column;\r\n	flex: 0 0 auto;\r\n	gap: 4px;\r\n}\r\n.fairy-post-received-gift-actions button {\r\n	width: 48px;\r\n	min-width: 0;\r\n	padding: 0 2px 0 4px;\r\n	height: 28px;\r\n	border: 1px solid #111;\r\n	border-radius: 0;\r\n	background: #fff;\r\n	color: #111;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-received-gift-actions button[data-gift-accept] {\r\n	background: #111;\r\n	color: #fff;\r\n}\r\n.fairy-post-received-gift-actions button:hover {\r\n	background: #eee;\r\n	color: #111;\r\n}\r\n.fairy-post-received-gift-empty {\r\n	padding: 24px 0;\r\n	text-align: center;\r\n	font-size: 12px;\r\n	color: #666;\r\n}\r\n.fairy-post-received-gift-empty[hidden] {\r\n	display: none !important;\r\n}\r\n\r\n#fairy-post-gift-picker {\r\n	position: fixed;\r\n	left: 8px;\r\n	top: auto;\r\n	bottom: 150px;\r\n	width: 620px;\r\n	max-width: calc(100vw - 16px);\r\n	max-height: calc(100vh - 32px);\r\n	z-index: 100020;\r\n	pointer-events: none;\r\n}\r\n#fairy-post-gift-picker[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-gift-picker-sheet {\r\n	position: relative;\r\n	width: 100%;\r\n	max-height: 100%;\r\n	display: flex;\r\n	flex-direction: column;\r\n	background: #fff;\r\n	border: 1px solid #111;\r\n	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);\r\n	transform: translateY(18px);\r\n	opacity: 0;\r\n	transition: transform 0.16s ease, opacity 0.16s ease;\r\n	pointer-events: auto;\r\n}\r\n#fairy-post-gift-picker.is-open .fairy-post-gift-picker-sheet {\r\n	transform: translateY(0);\r\n	opacity: 1;\r\n}\r\n#fairy-post-gift-picker.is-grid .fairy-post-gift-picker-sheet {\r\n	height: 100%;\r\n}\r\n#fairy-post-gift-picker.is-character {\r\n	width: calc(11em + 32px);\r\n	font-size: 12px;\r\n	--fairy-post-gift-picker-row-height: 43px;\r\n}\r\n#fairy-post-gift-picker.is-list {\r\n	--fairy-post-gift-picker-row-height: 45px;\r\n}\r\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row {\r\n	padding: 6px;\r\n}\r\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-row,\r\n#fairy-post-gift-picker.is-list .fairy-post-gift-picker-row {\r\n	box-sizing: border-box;\r\n	height: var(--fairy-post-gift-picker-row-height);\r\n}\r\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-label {\r\n	overflow: hidden;\r\n	text-overflow: ellipsis;\r\n	white-space: nowrap;\r\n}\r\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-detail {\r\n	display: block;\r\n	margin-top: 2px;\r\n	font-size: 10px;\r\n	color: #888;\r\n}\r\n.fairy-post-gift-picker-header {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: space-between;\r\n	padding: 8px 10px;\r\n	border-bottom: 1px solid #111;\r\n	font-size: 13px;\r\n	font-weight: bold;\r\n	color: #111;\r\n}\r\n.fairy-post-gift-picker-header button {\r\n	width: 26px;\r\n	height: 24px;\r\n	padding: 0;\r\n	border: 1px solid #111;\r\n	background: #fff;\r\n	color: #111;\r\n	cursor: pointer;\r\n	font-size: 16px;\r\n	line-height: 1;\r\n}\r\n.fairy-post-gift-picker-list {\r\n	flex: 1 1 auto;\r\n	min-height: 0;\r\n	overflow-y: auto;\r\n	padding: 6px;\r\n}\r\n#fairy-post-gift-picker.is-character .fairy-post-gift-picker-list {\r\n	box-sizing: border-box;\r\n	max-height: calc(var(--fairy-post-gift-picker-row-height) * 5 + 12px);\r\n}\r\n#fairy-post-gift-picker.is-list .fairy-post-gift-picker-list {\r\n	box-sizing: border-box;\r\n	max-height: calc(var(--fairy-post-gift-picker-row-height) * 5 + 12px);\r\n}\r\n.fairy-post-gift-picker-list.is-grid {\r\n	display: grid;\r\n	grid-template-columns: repeat(4, minmax(0, 1fr));\r\n	gap: 8px;\r\n	align-content: start;\r\n}\r\n.fairy-post-gift-picker-list.is-grid .fairy-post-gift-picker-empty {\r\n	grid-column: 1 / -1;\r\n}\r\n.fairy-post-gift-picker-cell {\r\n	min-width: 0;\r\n	padding: 0;\r\n	border: 0;\r\n	background: transparent;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\r\n	border-color: #555;\r\n	background: #f4f4f4;\r\n}\r\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview {\r\n	width: 100%;\r\n}\r\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview {\r\n	width: 100%;\r\n	height: 122px;\r\n}\r\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\r\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\r\n.fairy-post-gift-picker-cell .fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\r\n	width: 64px;\r\n	height: 64px;\r\n}\r\n.fairy-post-gift-picker-row {\r\n	width: 100%;\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 10px;\r\n	padding: 6px;\r\n	border: 1px solid transparent;\r\n	background: #fff;\r\n	color: #111;\r\n	cursor: pointer;\r\n	text-align: left;\r\n	font: 12px/1.2 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-gift-picker-row:hover {\r\n	border-color: #111;\r\n	background: #f2f2f2;\r\n}\r\n.fairy-post-gift-picker-preview {\r\n	flex: 0 0 auto;\r\n}\r\n.fairy-post-gift-picker-preview .fairy-post-gift-preview {\r\n	width: 112px;\r\n	height: 82px;\r\n}\r\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon,\r\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon canvas,\r\n.fairy-post-gift-picker-preview .fairy-post-gift-preview-icon img {\r\n	width: 48px;\r\n	height: 48px;\r\n}\r\n.fairy-post-gift-picker-info {\r\n	flex: 1 1 auto;\r\n	min-width: 0;\r\n}\r\n.fairy-post-gift-picker-label {\r\n	font-size: 12px;\r\n	font-weight: bold;\r\n	color: #111;\r\n	overflow: hidden;\r\n	text-overflow: ellipsis;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-gift-picker-detail {\r\n	margin-top: 3px;\r\n	font-size: 11px;\r\n	color: #555;\r\n}\r\n.fairy-post-gift-picker-empty {\r\n	padding: 28px 0;\r\n	text-align: center;\r\n	color: #666;\r\n	font-size: 12px;\r\n}\r\n\r\n#fairy-post-gift-confirm {\r\n	position: fixed;\r\n	inset: 0;\r\n	z-index: 100030;\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	background: rgba(0, 0, 0, 0.35);\r\n}\r\n#fairy-post-gift-confirm[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-gift-confirm-box {\r\n	width: 360px;\r\n	max-width: calc(100vw - 24px);\r\n	padding: 14px;\r\n	box-sizing: border-box;\r\n	background: #fff;\r\n	border: 1px solid #111;\r\n	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);\r\n	color: #111;\r\n	font: 12px/1.4 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-gift-confirm-title {\r\n	font-size: 14px;\r\n	font-weight: bold;\r\n	margin-bottom: 8px;\r\n}\r\n.fairy-post-gift-confirm-message {\r\n	color: #333;\r\n}\r\n.fairy-post-gift-confirm-actions {\r\n	display: flex;\r\n	justify-content: flex-end;\r\n	gap: 8px;\r\n	margin-top: 14px;\r\n}\r\n.fairy-post-gift-confirm-actions button {\r\n	height: 28px;\r\n	padding: 0 12px;\r\n	border: 1px solid #111;\r\n	background: #fff;\r\n	color: #111;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\r\n	background: #111;\r\n	color: #fff;\r\n}\r\n\r\n#fairy-post-gift-panel.fairy-post-gift-floating,\r\n#fairy-post-received-gift-panel.fairy-post-gift-floating {\r\n	background: #2b2b34;\r\n	border-color: #555;\r\n	border-radius: 8px;\r\n	color: #ddd;\r\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-header {\r\n	color: #fff;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-header button {\r\n	background: #3a3a45;\r\n	border-color: #555;\r\n	border-radius: 4px;\r\n	color: #eee;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-preview-title {\r\n	color: #fff;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-preview {\r\n	background: #222229;\r\n	border-color: #444;\r\n	border-radius: 5px;\r\n	color: #ddd;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-preview-icon {\r\n	background: transparent;\r\n	color: #eee;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-preview-icon.is-empty {\r\n	color: #aaa;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-preview-name {\r\n	color: #fff;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-buttons button {\r\n	background: #3a3a45;\r\n	border-color: #555;\r\n	border-radius: 4px;\r\n	color: #eee;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-buttons button:hover {\r\n	background: #4a4a58;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-send {\r\n	background: #3d6df0;\r\n	border-color: #5b86ff;\r\n	border-radius: 4px;\r\n	color: #fff;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-send:hover {\r\n	background: #4f7df5;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-status {\r\n	color: #aaa;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-status.is-error {\r\n	color: #ffb3b3;\r\n}\r\n.fairy-post-gift-floating .fairy-post-received-gift-row {\r\n	background: transparent;\r\n	border-color: transparent;\r\n	border-radius: 0;\r\n}\r\n.fairy-post-gift-floating .fairy-post-received-gift-sender {\r\n	color: #fff;\r\n}\r\n.fairy-post-gift-floating .fairy-post-received-gift-kind,\r\n.fairy-post-gift-floating .fairy-post-received-gift-empty {\r\n	color: #aaa;\r\n}\r\n.fairy-post-gift-floating .fairy-post-received-gift-actions button {\r\n	background: #3a3a45;\r\n	border-color: #555;\r\n	border-radius: 4px;\r\n	color: #eee;\r\n}\r\n.fairy-post-gift-floating .fairy-post-received-gift-actions button:hover {\r\n	background: #4a4a58;\r\n	color: #fff;\r\n}\r\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept] {\r\n	background: #3d6df0;\r\n	border-color: #5b86ff;\r\n	color: #fff;\r\n}\r\n.fairy-post-gift-floating .fairy-post-received-gift-actions button[data-gift-accept]:hover {\r\n	background: #4f7df5;\r\n}\r\n\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-sheet {\r\n	background: #2b2b34;\r\n	border-color: #555;\r\n	border-radius: 8px 8px 0 0;\r\n}\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header {\r\n	border-bottom-color: #555;\r\n	color: #fff;\r\n}\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-header button {\r\n	background: #3a3a45;\r\n	border-color: #555;\r\n	border-radius: 4px;\r\n	color: #eee;\r\n}\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row {\r\n	background: #2b2b34;\r\n	color: #ddd;\r\n}\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-row:hover {\r\n	background: #3a3a45;\r\n	border-color: #666;\r\n}\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-cell:hover .fairy-post-gift-preview {\r\n	background: #3a3a45;\r\n	border-color: #666;\r\n}\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-label {\r\n	color: #fff;\r\n}\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-detail,\r\n#fairy-post-gift-picker.fairy-post-gift-floating .fairy-post-gift-picker-empty {\r\n	color: #aaa;\r\n}\r\n\r\n#fairy-post-gift-confirm.fairy-post-gift-floating .fairy-post-gift-confirm-box {\r\n	background: #2b2b34;\r\n	border-color: #555;\r\n	border-radius: 8px;\r\n	color: #ddd;\r\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-confirm-title {\r\n	color: #fff;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-confirm-message {\r\n	color: #ddd;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button {\r\n	background: #3a3a45;\r\n	border-color: #555;\r\n	border-radius: 4px;\r\n	color: #eee;\r\n}\r\n.fairy-post-gift-floating .fairy-post-gift-confirm-actions button[data-gift-confirm-ok] {\r\n	background: #3d6df0;\r\n	border-color: #5b86ff;\r\n	color: #fff;\r\n}\r\n";
@@ -11446,6 +11623,7 @@
     cache_default,
     presence_default,
     share_default,
+    more_default,
     transfer_default,
     doodle_placement_default,
     toolbar_default,
@@ -11472,6 +11650,11 @@
     bubbleLauncher: null,
     v2Toolbar: null,
     v2Buttons: /* @__PURE__ */ new Map(),
+    v2FunctionButtons: /* @__PURE__ */ new Map(),
+    v2MoreButton: null,
+    v2MoreMenu: null,
+    functionVisibility: null,
+    moreLauncher: null,
     fileLauncher: null,
     voiceLauncher: null,
     redPacketLauncher: null,
@@ -11483,6 +11666,170 @@
     style: null
   };
   function createUiShell({ panels, features: features2, isActive, resetTick }) {
+    let unsubscribeSettings = null;
+    function isMoreMenuOpen() {
+      return Boolean(shellState.v2MoreMenu && !shellState.v2MoreMenu.hidden);
+    }
+    function isElementVisible(element) {
+      if (!element || element.hidden) return false;
+      const style = window.getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden";
+    }
+    function getMoreButton() {
+      if (shellState.uiMode === "embedded") {
+        const button = shellState.v2MoreButton;
+        return button && !button.hidden ? button : null;
+      }
+      return isElementVisible(shellState.moreLauncher) ? shellState.moreLauncher : null;
+    }
+    function setMoreExpanded(expanded) {
+      const value = expanded ? "true" : "false";
+      shellState.v2MoreButton?.setAttribute("aria-expanded", value);
+      shellState.moreLauncher?.setAttribute("aria-expanded", value);
+    }
+    function applyFunctionVisibility() {
+      const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+      shellState.functionVisibility = visibility;
+      let hiddenCount = 0;
+      for (const item of FUNCTION_ICONS) {
+        const hidden = visibility[item.key] === false;
+        if (hidden) hiddenCount += 1;
+        const button = shellState.v2FunctionButtons.get(item.key);
+        if (button) button.hidden = hidden;
+      }
+      if (shellState.v2MoreButton) {
+        shellState.v2MoreButton.hidden = hiddenCount === 0;
+      }
+      if (shellState.uiMode === "floating") {
+        applyLauncherVisibility();
+      }
+      const menu = shellState.v2MoreMenu;
+      if (menu) {
+        if (hiddenCount === 0) {
+          closeMoreMenu();
+        } else if (!menu.hidden) {
+          renderMoreMenu();
+          positionMoreMenu();
+        }
+      }
+      updateV2ToolbarState();
+      panels.positionOpen();
+    }
+    function ensureMoreMenu() {
+      if (shellState.v2MoreMenu) return shellState.v2MoreMenu;
+      const menu = document.createElement("div");
+      menu.id = MORE_MENU_ID;
+      menu.className = "fairy-post-more-menu";
+      menu.setAttribute("role", "menu");
+      menu.setAttribute("aria-label", "\u66F4\u591A\u529F\u80FD");
+      menu.hidden = true;
+      menu.addEventListener("click", onMoreMenuClick);
+      document.body.appendChild(menu);
+      shellState.v2MoreMenu = menu;
+      return menu;
+    }
+    function renderMoreMenu() {
+      const menu = ensureMoreMenu();
+      const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+      const hiddenItems = FUNCTION_ICONS.filter((item) => visibility[item.key] === false);
+      menu.replaceChildren();
+      for (const item of hiddenItems) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("role", "menuitem");
+        button.dataset.moreFunction = item.key;
+        button.textContent = item.label;
+        menu.appendChild(button);
+      }
+      return hiddenItems.length;
+    }
+    function positionMoreMenu() {
+      const menu = shellState.v2MoreMenu;
+      const anchor = getMoreButton();
+      if (!menu || menu.hidden || !anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = menu.offsetWidth || 160;
+      const height = menu.offsetHeight || 40;
+      const gap = 8;
+      const left = Math.max(
+        8,
+        Math.min(
+          window.innerWidth - width - 8,
+          rect.left + rect.width / 2 - width / 2
+        )
+      );
+      let top = rect.top - height - gap;
+      if (top < 8) top = Math.min(window.innerHeight - height - 8, rect.bottom + gap);
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.top = `${Math.max(8, Math.round(top))}px`;
+    }
+    function openMoreMenu() {
+      if (!getMoreButton()) return;
+      const hiddenCount = renderMoreMenu();
+      if (!hiddenCount) {
+        closeMoreMenu();
+        return;
+      }
+      panels.closeAll("more");
+      features2.cache.close();
+      const menu = ensureMoreMenu();
+      menu.hidden = false;
+      setMoreExpanded(true);
+      updateV2ToolbarState();
+      positionMoreMenu();
+      requestAnimationFrame(() => {
+        if (shellState.v2MoreMenu && !shellState.v2MoreMenu.hidden) positionMoreMenu();
+      });
+    }
+    function closeMoreMenu() {
+      if (shellState.v2MoreMenu) shellState.v2MoreMenu.hidden = true;
+      setMoreExpanded(false);
+      if (shellState.v2Toolbar) updateV2ToolbarState();
+    }
+    function toggleMoreMenu() {
+      if (isMoreMenuOpen()) closeMoreMenu();
+      else openMoreMenu();
+    }
+    function onMoreMenuClick(event) {
+      const target = event.target instanceof Element ? event.target : null;
+      const item = target?.closest("[data-more-function]");
+      if (!item) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const key = item.dataset.moreFunction;
+      closeMoreMenu();
+      openFunctionFromMore(key);
+    }
+    function openFunctionFromMore(key) {
+      if (!key) return;
+      if (key === "share") {
+        features2.share.toggle(getMoreButton());
+      } else if (key === "gift" || key === "receivedGift") {
+        panels.closeAll("gift");
+        features2.cache.close();
+        features2.gift.closePicker(false);
+        features2.gift.closeConfirm();
+        if (key === "receivedGift") features2.gift.toggleReceived();
+        else features2.gift.toggle();
+      } else {
+        features2.gift.close();
+        if (features2.cache.isOpen()) features2.cache.close();
+        if (key === "emoji") features2.emoji.toggle();
+        else if (key === "bubble") features2.bubble.toggle();
+        else if (key === "doodle") features2.doodle.toggle();
+        else if (key === "file") features2.file.toggle();
+        else if (key === "voice") features2.voice.toggle();
+        else if (key === "redpacket") features2.redPacket.toggle();
+        else if (key === "scratchcard") features2.scratchCard.toggle();
+      }
+      updateV2ToolbarState();
+    }
+    const morePanel = {
+      isOpen: isMoreMenuOpen,
+      close: closeMoreMenu,
+      position: positionMoreMenu,
+      isTarget: (target) => Boolean(shellState.v2MoreMenu?.contains(target))
+    };
     function scratchCardIcon() {
       return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 	<rect x="3" y="5.5" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
@@ -11599,6 +11946,12 @@
         document.body.appendChild(shareLauncher);
       }
       shellState.shareLauncher = shareLauncher;
+      let moreLauncher = document.getElementById(MORE_LAUNCHER_ID);
+      if (!moreLauncher) {
+        moreLauncher = createMoreLauncher();
+        document.body.appendChild(moreLauncher);
+      }
+      shellState.moreLauncher = moreLauncher;
       let uiSwitchLauncher = document.getElementById(UI_SWITCH_LAUNCHER_ID);
       if (!uiSwitchLauncher) {
         uiSwitchLauncher = createUiSwitchLauncher();
@@ -11609,27 +11962,61 @@
       const top = inputRect.top - 34 - 6;
       shellState.floatingBase = { left, top };
       positionFloatingLaunchers();
-      for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, scratchCardLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
+      for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, scratchCardLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, moreLauncher, uiSwitchLauncher]) {
         installFloatingDrag(button);
       }
       applyLauncherVisibility();
       features2.gift.updateBadge();
     }
+    function getFloatingFunctionButtons() {
+      return [
+        ["emoji", shellState.emojiLauncher],
+        ["bubble", shellState.bubbleLauncher],
+        ["doodle", shellState.launcher],
+        ["file", shellState.fileLauncher],
+        ["voice", shellState.voiceLauncher],
+        ["redpacket", shellState.redPacketLauncher],
+        ["scratchcard", shellState.scratchCardLauncher],
+        ["gift", shellState.giftLauncher],
+        ["receivedGift", shellState.receivedGiftLauncher],
+        ["share", shellState.shareLauncher]
+      ];
+    }
+    function setFloatingButtonVisibility(button, visible) {
+      if (!button) return;
+      button.style.display = visible ? "flex" : "none";
+      button.style.visibility = visible ? "visible" : "hidden";
+    }
+    function getFloatingLauncherWidth() {
+      const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+      let count = 0;
+      for (const [key, button] of getFloatingFunctionButtons()) {
+        if (button && visibility[key] !== false) count += 1;
+      }
+      const hiddenCount = FUNCTION_ICONS.filter((item) => visibility[item.key] === false).length;
+      if (hiddenCount > 0 && shellState.moreLauncher) count += 1;
+      count += 2;
+      return count > 0 ? 38 * count - 4 : 0;
+    }
     function applyLauncherVisibility() {
       const show = !shellState.buttonsCollapsed;
+      const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+      shellState.functionVisibility = visibility;
+      const hiddenCount = FUNCTION_ICONS.filter((item) => visibility[item.key] === false).length;
       if (!show) features2.share.close();
-      for (const button of [shellState.emojiLauncher, shellState.bubbleLauncher, shellState.launcher, shellState.fileLauncher, shellState.voiceLauncher, shellState.redPacketLauncher, shellState.scratchCardLauncher, shellState.cacheLauncher, shellState.giftLauncher, shellState.receivedGiftLauncher, shellState.shareLauncher, shellState.uiSwitchLauncher]) {
-        if (!button) continue;
-        button.style.display = show ? "flex" : "none";
-        button.style.visibility = show ? "visible" : "hidden";
+      for (const [key, button] of getFloatingFunctionButtons()) {
+        setFloatingButtonVisibility(button, show && visibility[key] !== false);
       }
+      setFloatingButtonVisibility(shellState.cacheLauncher, show);
+      setFloatingButtonVisibility(shellState.moreLauncher, show && hiddenCount > 0);
+      setFloatingButtonVisibility(shellState.uiSwitchLauncher, show);
       if (shellState.toggleLauncher) {
-        shellState.toggleLauncher.style.display = "flex";
-        shellState.toggleLauncher.style.visibility = "visible";
+        setFloatingButtonVisibility(shellState.toggleLauncher, true);
         shellState.toggleLauncher.classList.toggle("collapsed", shellState.buttonsCollapsed);
         shellState.toggleLauncher.setAttribute("aria-expanded", show ? "true" : "false");
         shellState.toggleLauncher.title = show ? "\u6536\u8D77\u6309\u94AE\u548C\u9762\u677F" : "\u5C55\u5F00\u6309\u94AE\u548C\u9762\u677F";
       }
+      positionFloatingLaunchers();
     }
     function toggleLauncherBar() {
       shellState.buttonsCollapsed = !shellState.buttonsCollapsed;
@@ -11641,9 +12028,14 @@
       applyLauncherVisibility();
     }
     function removeLauncher() {
+      closeMoreMenu();
+      shellState.v2MoreMenu?.remove();
+      shellState.v2MoreMenu = null;
       shellState.v2Toolbar?.remove();
       shellState.v2Toolbar = null;
       shellState.v2Buttons.clear();
+      shellState.v2FunctionButtons.clear();
+      shellState.v2MoreButton = null;
       shellState.toggleLauncher?.remove();
       shellState.emojiLauncher?.remove();
       shellState.bubbleLauncher?.remove();
@@ -11651,6 +12043,7 @@
       shellState.giftLauncher?.remove();
       shellState.receivedGiftLauncher?.remove();
       shellState.shareLauncher?.remove();
+      shellState.moreLauncher?.remove();
       shellState.launcher?.remove();
       shellState.fileLauncher?.remove();
       shellState.voiceLauncher?.remove();
@@ -11664,6 +12057,7 @@
       shellState.giftLauncher = null;
       shellState.receivedGiftLauncher = null;
       shellState.shareLauncher = null;
+      shellState.moreLauncher = null;
       shellState.launcher = null;
       shellState.fileLauncher = null;
       shellState.voiceLauncher = null;
@@ -11672,7 +12066,7 @@
       shellState.cacheLauncher = null;
     }
     function removeLegacyLaunchers() {
-      for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, SCRATCH_CARD_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+      for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, SCRATCH_CARD_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, MORE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
         const element = document.getElementById(id);
         if (element) element.remove();
       }
@@ -11683,6 +12077,7 @@
       shellState.giftLauncher = null;
       shellState.receivedGiftLauncher = null;
       shellState.shareLauncher = null;
+      shellState.moreLauncher = null;
       shellState.launcher = null;
       shellState.fileLauncher = null;
       shellState.voiceLauncher = null;
@@ -11708,29 +12103,54 @@
       });
       return button;
     }
+    function createMoreLauncher() {
+      injectStyle();
+      const button = document.createElement("button");
+      button.type = "button";
+      button.id = MORE_LAUNCHER_ID;
+      button.title = "\u66F4\u591A\u529F\u80FD";
+      button.setAttribute("aria-label", "\u66F4\u591A\u529F\u80FD");
+      button.setAttribute("aria-haspopup", "menu");
+      button.setAttribute("aria-expanded", "false");
+      button.innerHTML = `
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+	<circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+	<circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+	</svg>`;
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleMoreMenu();
+      });
+      return button;
+    }
     function positionFloatingLaunchers() {
       const base = shellState.floatingBase;
       if (!base) return;
       const ox = shellState.floatingOffset.x;
       const oy = shellState.floatingOffset.y;
-      const items = [
-        [shellState.toggleLauncher, -38],
-        [shellState.emojiLauncher, 0],
-        [shellState.bubbleLauncher, 38],
-        [shellState.launcher, 76],
-        [shellState.fileLauncher, 114],
-        [shellState.voiceLauncher, 152],
-        [shellState.redPacketLauncher, 190],
-        [shellState.scratchCardLauncher, 228],
-        [shellState.giftLauncher, 266],
-        [shellState.receivedGiftLauncher, 304],
-        [shellState.shareLauncher, 342],
-        [shellState.cacheLauncher, 380],
-        [shellState.uiSwitchLauncher, 418]
-      ];
-      for (const [button, offset] of items) {
+      const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+      const hiddenCount = FUNCTION_ICONS.filter((item) => visibility[item.key] === false).length;
+      const items = [[shellState.toggleLauncher, -38]];
+      let offset = 0;
+      for (const [key, button] of getFloatingFunctionButtons()) {
+        if (!button || visibility[key] === false) continue;
+        items.push([button, offset]);
+        offset += 38;
+      }
+      if (hiddenCount > 0 && shellState.moreLauncher) {
+        items.push([shellState.moreLauncher, offset]);
+        offset += 38;
+      }
+      for (const button of [shellState.cacheLauncher, shellState.uiSwitchLauncher]) {
         if (!button) continue;
-        button.style.left = `${Math.max(0, base.left + offset + ox)}px`;
+        items.push([button, offset]);
+        offset += 38;
+      }
+      for (const [button, offset2] of items) {
+        if (!button) continue;
+        button.style.left = `${Math.max(0, base.left + offset2 + ox)}px`;
         button.style.top = `${Math.max(0, base.top + oy)}px`;
       }
     }
@@ -11768,7 +12188,7 @@
         const base = shellState.floatingBase;
         if (!base) return;
         const minX = 4 - (base.left - 38);
-        const maxX = window.innerWidth - 4 - (base.left + 452);
+        const maxX = window.innerWidth - 4 - (base.left + getFloatingLauncherWidth());
         const minY = 4 - base.top;
         const maxY = window.innerHeight - 4 - (base.top + 34);
         shellState.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -11834,7 +12254,7 @@
       toolbar.setAttribute("role", "toolbar");
       toolbar.setAttribute("aria-label", "FairyPost \u5DE5\u5177\u680F");
       toolbar.innerHTML = `
-	<button type="button" data-v2-panel="emoji" title="\u8868\u60C5\u5305" aria-label="\u8868\u60C5\u5305">
+	<button type="button" data-v2-panel="emoji" data-v2-function="emoji" title="\u8868\u60C5\u5305" aria-label="\u8868\u60C5\u5305">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<circle cx="12" cy="12" r="8.8" fill="none" stroke="currentColor" stroke-width="1.7"/>
 		<circle cx="8.7" cy="10.2" r="1.1" fill="currentColor"/>
@@ -11842,10 +12262,10 @@
 		<path d="M8 14.2c1.2 1.5 2.5 2.2 4 2.2s2.8-.7 4-2.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="bubble" title="FairyPost\u6C14\u6CE1" aria-label="FairyPost\u6C14\u6CE1">
+	<button type="button" data-v2-panel="bubble" data-v2-function="bubble" title="FairyPost\u6C14\u6CE1" aria-label="FairyPost\u6C14\u6CE1">
 	${features2.bubble.icon()}
 	</button>
-	<button type="button" data-v2-panel="doodle" title="FairyPost \u6D82\u9E26\u677F" aria-label="FairyPost \u6D82\u9E26\u677F">
+	<button type="button" data-v2-panel="doodle" data-v2-function="doodle" title="FairyPost \u6D82\u9E26\u677F" aria-label="FairyPost \u6D82\u9E26\u677F">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M12 2.8a9.2 9.2 0 1 0 0 18.4c1.1 0 2-.9 2-2 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h1.6a5.4 5.4 0 0 0 5.4-5.4C22 5.5 17.5 2.8 12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
 		<circle cx="7.4" cy="10.2" r="1.4" fill="#ff5d5d" stroke="none"/>
@@ -11854,41 +12274,48 @@
 		<circle cx="17.2" cy="10.8" r="1.4" fill="#5b9dff" stroke="none"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="file" title="FairyPost \u6587\u4EF6\u4F20\u8F93" aria-label="FairyPost \u6587\u4EF6\u4F20\u8F93">
+	<button type="button" data-v2-panel="file" data-v2-function="file" title="FairyPost \u6587\u4EF6\u4F20\u8F93" aria-label="FairyPost \u6587\u4EF6\u4F20\u8F93">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M3.2 6.4h6.2l1.7 2h9.7v9.2a1.8 1.8 0 0 1-1.8 1.8H3.2a1.8 1.8 0 0 1-1.8-1.8V8.2a1.8 1.8 0 0 1 1.8-1.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
 		<path d="M1.8 9.4h18.2" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.75"/>
 		<path d="M13.5 12.1v4.2M11.4 14.2h4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="voice" title="FairyPost \u8BED\u97F3" aria-label="FairyPost \u8BED\u97F3">
+	<button type="button" data-v2-panel="voice" data-v2-function="voice" title="FairyPost \u8BED\u97F3" aria-label="FairyPost \u8BED\u97F3">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<rect x="9" y="3" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
 		<path d="M6.5 11a5.5 5.5 0 0 0 11 0M12 16.5v3M8.5 20h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
 		<path d="M12 5.5v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="redpacket" title="FairyPost \u7EA2\u5305" aria-label="FairyPost \u7EA2\u5305">
+	<button type="button" data-v2-panel="redpacket" data-v2-function="redpacket" title="FairyPost \u7EA2\u5305" aria-label="FairyPost \u7EA2\u5305">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
 		<path d="m4.5 6.2 7.5 5.8 7.5-5.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
 		<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="scratchcard" title="FairyPost\u522E\u522E\u5361" aria-label="FairyPost\u522E\u522E\u5361">
+	<button type="button" data-v2-panel="scratchcard" data-v2-function="scratchcard" title="FairyPost\u522E\u522E\u5361" aria-label="FairyPost\u522E\u522E\u5361">
 	${scratchCardIcon()}
 	</button>
-	<button type="button" data-v2-gift="send" title="\u8D60\u9001\u793C\u7269" aria-label="\u8D60\u9001\u793C\u7269">
+	<button type="button" data-v2-gift="send" data-v2-function="gift" title="\u8D60\u9001\u793C\u7269" aria-label="\u8D60\u9001\u793C\u7269">
 	${features2.gift.icon("send")}
 	</button>
-	<button type="button" data-v2-gift="received" title="\u63A5\u6536\u793C\u7269" aria-label="\u63A5\u6536\u793C\u7269">
+	<button type="button" data-v2-gift="received" data-v2-function="receivedGift" title="\u63A5\u6536\u793C\u7269" aria-label="\u63A5\u6536\u793C\u7269">
 	${features2.gift.icon("received")}
 	<span class="fairy-post-gift-badge" id="fairy-post-received-gift-badge" hidden>0</span>
 	</button>
-	<button type="button" data-v2-share title="\u5206\u4EABFairyPost" aria-label="\u5206\u4EABFairyPost" aria-haspopup="menu" aria-expanded="false">
+	<button type="button" data-v2-share data-v2-function="share" title="\u5206\u4EABFairyPost" aria-label="\u5206\u4EABFairyPost" aria-haspopup="menu" aria-expanded="false">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M10.2 13.8a4.2 4.2 0 0 0 5.9 0l2.8-2.8a4.2 4.2 0 0 0-5.9-5.9l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
 		<path d="M13.8 10.2a4.2 4.2 0 0 0-5.9 0l-2.8 2.8a4.2 4.2 0 0 0 5.9 5.9l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+	</svg>
+	</button>
+	<button type="button" data-v2-more id="${MORE_BUTTON_ID}" title="\u66F4\u591A\u529F\u80FD" aria-label="\u66F4\u591A\u529F\u80FD" aria-haspopup="menu" aria-expanded="false" hidden>
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+		<circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+		<circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/>
 	</svg>
 	</button>
 	<button type="button" data-v2-panel="cache" title="\u6E05\u9664\u7F13\u5B58" aria-label="\u6E05\u9664\u7F13\u5B58">
@@ -11904,6 +12331,14 @@
 	</button>`;
       toolbar.addEventListener("click", (event) => {
         const target = event.target instanceof Element ? event.target : null;
+        const moreButton = target?.closest("[data-v2-more]");
+        if (moreButton) {
+          event.preventDefault();
+          event.stopPropagation();
+          toggleMoreMenu();
+          return;
+        }
+        closeMoreMenu();
         const giftButton = target?.closest("[data-v2-gift]");
         if (giftButton) {
           event.preventDefault();
@@ -11969,6 +12404,12 @@
       for (const button of toolbar.querySelectorAll("[data-v2-panel]")) {
         shellState.v2Buttons.set(button.dataset.v2Panel, button);
       }
+      shellState.v2FunctionButtons.clear();
+      for (const button of toolbar.querySelectorAll("[data-v2-function]")) {
+        shellState.v2FunctionButtons.set(button.dataset.v2Function, button);
+      }
+      shellState.v2MoreButton = toolbar.querySelector(`#${MORE_BUTTON_ID}`);
+      applyFunctionVisibility();
       return toolbar;
     }
     function updateV2ToolbarState() {
@@ -11987,6 +12428,12 @@
         const active = Boolean(states[name]);
         button.classList.toggle("is-active", active);
         button.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+      if (shellState.v2MoreButton) {
+        const active = isMoreMenuOpen();
+        shellState.v2MoreButton.classList.toggle("is-active", active);
+        shellState.v2MoreButton.setAttribute("aria-pressed", active ? "true" : "false");
+        shellState.v2MoreButton.setAttribute("aria-expanded", active ? "true" : "false");
       }
       for (const button of shellState.v2Toolbar.querySelectorAll("[data-v2-gift]")) {
         const active = button.dataset.v2Gift === "received" ? features2.gift.isReceivedOpen() : features2.gift.isSendOpen();
@@ -12025,8 +12472,14 @@
       }
     }
     function getPanelAnchor(key) {
-      if (shellState.uiMode === "embedded") return getV2Button(key);
-      return getLauncher(key);
+      if (shellState.uiMode === "embedded") {
+        const button = getV2Button(key);
+        if (button && !button.hidden) return button;
+        return getMoreButton();
+      }
+      const launcher = getLauncher(key);
+      if (isElementVisible(launcher)) return launcher;
+      return getMoreButton() || launcher;
     }
     function hideV2Ui() {
       if (shellState.v2Toolbar) shellState.v2Toolbar.hidden = true;
@@ -12059,9 +12512,18 @@
       } else if (shellState.v2Toolbar !== toolbar) {
         shellState.v2Toolbar = toolbar;
         if (!shellState.v2Buttons.size) {
+          shellState.v2Buttons.clear();
           for (const button of toolbar.querySelectorAll("[data-v2-panel]")) {
             shellState.v2Buttons.set(button.dataset.v2Panel, button);
           }
+        }
+        if (!shellState.v2FunctionButtons.size) {
+          shellState.v2FunctionButtons.clear();
+          for (const button of toolbar.querySelectorAll("[data-v2-function]")) {
+            shellState.v2FunctionButtons.set(button.dataset.v2Function, button);
+          }
+          shellState.v2MoreButton = toolbar.querySelector(`#${MORE_BUTTON_ID}`);
+          applyFunctionVisibility();
         }
       }
       const bot = document.getElementById("chat-room-bot");
@@ -12287,10 +12749,16 @@
       return Boolean(getLauncher(key)?.contains(target));
     }
     function cleanup2() {
+      unsubscribeSettings?.();
+      unsubscribeSettings = null;
       removeLauncher();
       shellState.style?.remove();
       shellState.style = null;
     }
+    unsubscribeSettings = subscribeFairyPostSettings((settings) => {
+      shellState.functionVisibility = settings.functionIcons;
+      applyFunctionVisibility();
+    });
     return {
       injectStyle,
       ensureLauncher,
@@ -12309,6 +12777,9 @@
       isFloating,
       isToolbarTarget,
       isLauncherTarget,
+      getMorePanel: () => morePanel,
+      isMoreMenuOpen,
+      closeMoreMenu,
       cleanup: cleanup2
     };
   }
@@ -12500,6 +12971,7 @@
       position: positionBubblePanelUi,
       isTarget: isBubbleUiTarget
     });
+    panelManager.register("more", shell.getMorePanel());
   }
   function registerPacketRoutes() {
     const route = (content, handler) => packetRouter.register(content, handler);
@@ -12539,6 +13011,10 @@
     if (event.key !== "Escape") return;
     if (shareFeature.isOpen()) {
       shareFeature.close();
+      return;
+    }
+    if (shell.isMoreMenuOpen()) {
+      shell.closeMoreMenu();
       return;
     }
     if (escapeGiftUi()) return;

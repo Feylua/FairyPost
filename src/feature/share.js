@@ -3,6 +3,7 @@ import {
 	SHARE_MENU_ID,
 	SHARE_TAMPERMONKEY_TEXT,
 	SHARE_USERSCRIPTS_TEXT,
+	MORE_LAUNCHER_ID,
 	V2_TOOLBAR_ID,
 } from "../constants.js";
 
@@ -43,9 +44,23 @@ export function createShareFeature(app) {
 	}
 
 	function getShareAnchor() {
-		return app.ui.isEmbedded()
-			? document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`)
-			: app.ui.getLauncher("share");
+		const usable = (element) => {
+			if (!element || element.hidden) return false;
+			const style = window.getComputedStyle(element);
+			return style.display !== "none" && style.visibility !== "hidden";
+		};
+		if (!app.ui.isEmbedded()) {
+			const launcher = app.ui.getLauncher("share");
+			if (usable(launcher)) return launcher;
+			const moreLauncher = document.getElementById(MORE_LAUNCHER_ID);
+			if (usable(moreLauncher)) return moreLauncher;
+			return launcher;
+		}
+		const button = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-share]`);
+		if (usable(button)) return button;
+		const moreButton = document.querySelector(`#${V2_TOOLBAR_ID} [data-v2-more]`);
+		if (usable(moreButton)) return moreButton;
+		return button;
 	}
 
 	function updateShareButtonState(expanded) {

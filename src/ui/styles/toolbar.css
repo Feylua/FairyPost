@@ -54,3 +54,6 @@
 #fairy-post-v2-toolbar button {
 	position: relative;
 }
+#fairy-post-v2-toolbar button[hidden] {
+	display: none !important;
+}

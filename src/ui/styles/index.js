@@ -10,6 +10,7 @@ import scratchcard from "./scratchcard.css";
 import cache from "./cache.css";
 import presence from "./presence.css";
 import share from "./share.css";
+import more from "./more.css";
 import transfer from "./transfer.css";
 import doodle_placement from "./doodle-placement.css";
 import toolbar from "./toolbar.css";
@@ -32,6 +33,7 @@ const css = [
 	cache,
 	presence,
 	share,
+	more,
 	transfer,
 	doodle_placement,
 	toolbar,

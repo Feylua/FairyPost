@@ -4,7 +4,9 @@ import {
 	getFairyPostSettings,
 	updateFairyPostDoodleScale,
 	updateFairyPostEmojiMaxHeight,
+	updateFairyPostFunctionIcon,
 } from "../core/settings.js";
+import { FUNCTION_ICONS } from "../core/function-icons.js";
 
 const SETTING_IDENTIFIER = "FairyPost";
 const REGISTER_RETRY_MS = 250;
@@ -14,6 +16,18 @@ const OPTION_START_X = 300;
 const OPTION_STRIDE = 300;
 const OPTION_HEIGHT = 64;
 const INPUT_WIDTH_REFERENCE = 240;
+
+const FUNCTION_VISIBILITY_SECTION = {
+	title: "显示的功能图标",
+	description: "(将哪些功能显示在聊天快捷栏中)",
+	titleY: 600,
+	descriptionY: 632,
+	gridY: 656,
+	rowGap: 76,
+	columns: 5,
+	hitWidth: 280,
+	errorY: 830,
+};
 
 const EMOJI_MAX_HEIGHT_OPTIONS = [
 	{ mode: "unlimited", label: "无限制" },
@@ -349,11 +363,97 @@ function createSettingSection(config) {
 	};
 }
 
+function createFunctionVisibilitySection(config) {
+	const state = {
+		visibility: {},
+		error: "",
+	};
+
+	function itemPosition(index) {
+		return {
+			x: OPTION_START_X + (index % config.columns) * OPTION_STRIDE,
+			y: config.gridY + Math.floor(index / config.columns) * config.rowGap,
+		};
+	}
+
+	function load(settings) {
+		state.visibility = { ...settings.functionIcons };
+		state.error = "";
+	}
+
+	function draw(previousFont) {
+		DrawText(config.title, OPTION_START_X, config.titleY, "Black", "Gray");
+		MainCanvas.font = getSmallerFont(previousFont);
+		DrawText(config.description, OPTION_START_X, config.descriptionY, "Gray", "Silver");
+		MainCanvas.font = previousFont;
+
+		FUNCTION_ICONS.forEach((item, index) => {
+			const { x, y } = itemPosition(index);
+			DrawCheckbox(
+				x,
+				y,
+				OPTION_HEIGHT,
+				OPTION_HEIGHT,
+				item.label,
+				state.visibility[item.key] !== false,
+			);
+		});
+
+		if (state.error) {
+			DrawText(state.error, OPTION_START_X, config.errorY, "Red", "Gray");
+		}
+	}
+
+	function click() {
+		for (let index = 0; index < FUNCTION_ICONS.length; index++) {
+			const item = FUNCTION_ICONS[index];
+			const { x, y } = itemPosition(index);
+			if (!MouseIn(x, y, config.hitWidth, OPTION_HEIGHT)) continue;
+			state.error = "";
+			const next = state.visibility[item.key] === false;
+			const saved = updateFairyPostFunctionIcon(item.key, next);
+			if (!saved) {
+				state.error = "设置保存失败";
+				return true;
+			}
+			state.visibility = { ...saved.functionIcons };
+			return true;
+		}
+		return false;
+	}
+
+	function exit() {
+
+	}
+
+	function unload() {
+
+	}
+
+	function resize() {
+
+	}
+
+	return {
+		config,
+		state,
+		load,
+		draw,
+		click,
+		exit,
+		unload,
+		resize,
+	};
+}
+
 export function createPreferenceSettingsFeature(app) {
 	let registeredSetting = null;
 	let registerTimer = null;
 	let registerAttempts = 0;
-	const sections = SETTING_SECTIONS.map((config) => createSettingSection(config));
+	const sections = [
+		...SETTING_SECTIONS.map((config) => createSettingSection(config)),
+		createFunctionVisibilitySection(FUNCTION_VISIBILITY_SECTION),
+	];
 
 	function load() {
 		app.panels?.closeAll?.();

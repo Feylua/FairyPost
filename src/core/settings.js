@@ -1,3 +1,8 @@
+import {
+	DEFAULT_FUNCTION_ICON_VISIBILITY,
+	FUNCTION_ICON_KEYS,
+} from "./function-icons.js";
+
 const EXTENSION_SETTINGS_KEY = "FairyPost";
 
 export const EMOJI_MAX_HEIGHT_MODES = Object.freeze({
@@ -80,6 +85,17 @@ function normalizeDoodleSetting(raw) {
 	return deriveDoodleSetting(source?.doodleScalePercent);
 }
 
+function normalizeFunctionIcons(value) {
+	const source = value && typeof value === "object" ? value : null;
+	const result = {};
+	for (const key of FUNCTION_ICON_KEYS) {
+		result[key] = typeof source?.[key] === "boolean"
+			? source[key]
+			: DEFAULT_FUNCTION_ICON_VISIBILITY[key];
+	}
+	return result;
+}
+
 function getRawSettings() {
 	const raw = window.Player?.ExtensionSettings?.[EXTENSION_SETTINGS_KEY];
 	return raw && typeof raw === "object" ? raw : null;
@@ -125,6 +141,7 @@ export function getFairyPostSettings() {
 		emojiMaxHeight: emoji.value,
 		doodleScaleMode: doodle.mode,
 		doodleScalePercent: doodle.value,
+		functionIcons: normalizeFunctionIcons(raw?.functionIcons),
 	};
 }
 
@@ -134,6 +151,10 @@ export function getEmojiMaxHeight() {
 
 export function getDoodleScalePercent() {
 	return getFairyPostSettings().doodleScalePercent;
+}
+
+export function getFunctionIconVisibility() {
+	return getFairyPostSettings().functionIcons;
 }
 
 export function updateFairyPostEmojiMaxHeight(mode, customValue) {
@@ -161,6 +182,23 @@ export function updateFairyPostDoodleScale(mode, customValue) {
 		...getRawSettings(),
 		doodleScaleMode: normalized.mode,
 		doodleScalePercent: normalized.value,
+	});
+}
+
+export function updateFairyPostFunctionIcon(key, visible) {
+	if (!FUNCTION_ICON_KEYS.includes(key) || typeof visible !== "boolean") return null;
+	const raw = getRawSettings();
+	const current = normalizeFunctionIcons(raw?.functionIcons);
+	const source = raw?.functionIcons && typeof raw.functionIcons === "object"
+		? raw.functionIcons
+		: {};
+	return writeSettings({
+		...raw,
+		functionIcons: {
+			...source,
+			...current,
+			[key]: visible,
+		},
 	});
 }
 

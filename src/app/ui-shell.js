@@ -5,6 +5,9 @@ import {
 	FILE_LAUNCHER_ID,
 	GIFT_LAUNCHER_ID,
 	LAUNCHER_ID,
+	MORE_BUTTON_ID,
+	MORE_LAUNCHER_ID,
+	MORE_MENU_ID,
 	RECEIVED_GIFT_LAUNCHER_ID,
 	RED_PACKET_LAUNCHER_ID,
 	SCRATCH_CARD_LAUNCHER_ID,
@@ -16,6 +19,8 @@ import {
 	VOICE_LAUNCHER_ID,
 	USE_V2_UI,
 } from "../constants.js";
+import { FUNCTION_ICONS } from "../core/function-icons.js";
+import { getFairyPostSettings, subscribeFairyPostSettings } from "../core/settings.js";
 import css from "../ui/styles/index.js";
 
 const shellState = {
@@ -32,6 +37,11 @@ const shellState = {
 	bubbleLauncher: null,
 	v2Toolbar: null,
 	v2Buttons: new Map(),
+	v2FunctionButtons: new Map(),
+	v2MoreButton: null,
+	v2MoreMenu: null,
+	functionVisibility: null,
+	moreLauncher: null,
 	fileLauncher: null,
 	voiceLauncher: null,
 	redPacketLauncher: null,
@@ -44,6 +54,184 @@ const shellState = {
 };
 
 export function createUiShell({ panels, features, isActive, resetTick }) {
+	let unsubscribeSettings = null;
+
+	function isMoreMenuOpen() {
+		return Boolean(shellState.v2MoreMenu && !shellState.v2MoreMenu.hidden);
+	}
+
+	function isElementVisible(element) {
+		if (!element || element.hidden) return false;
+		const style = window.getComputedStyle(element);
+		return style.display !== "none" && style.visibility !== "hidden";
+	}
+
+	function getMoreButton() {
+		if (shellState.uiMode === "embedded") {
+			const button = shellState.v2MoreButton;
+			return button && !button.hidden ? button : null;
+		}
+		return isElementVisible(shellState.moreLauncher) ? shellState.moreLauncher : null;
+	}
+
+	function setMoreExpanded(expanded) {
+		const value = expanded ? "true" : "false";
+		shellState.v2MoreButton?.setAttribute("aria-expanded", value);
+		shellState.moreLauncher?.setAttribute("aria-expanded", value);
+	}
+
+	function applyFunctionVisibility() {
+		const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+		shellState.functionVisibility = visibility;
+		let hiddenCount = 0;
+		for (const item of FUNCTION_ICONS) {
+			const hidden = visibility[item.key] === false;
+			if (hidden) hiddenCount += 1;
+			const button = shellState.v2FunctionButtons.get(item.key);
+			if (button) button.hidden = hidden;
+		}
+		if (shellState.v2MoreButton) {
+			shellState.v2MoreButton.hidden = hiddenCount === 0;
+		}
+		if (shellState.uiMode === "floating") {
+			applyLauncherVisibility();
+		}
+		const menu = shellState.v2MoreMenu;
+		if (menu) {
+			if (hiddenCount === 0) {
+				closeMoreMenu();
+			} else if (!menu.hidden) {
+				renderMoreMenu();
+				positionMoreMenu();
+			}
+		}
+		updateV2ToolbarState();
+		panels.positionOpen();
+	}
+
+	function ensureMoreMenu() {
+		if (shellState.v2MoreMenu) return shellState.v2MoreMenu;
+		const menu = document.createElement("div");
+		menu.id = MORE_MENU_ID;
+		menu.className = "fairy-post-more-menu";
+		menu.setAttribute("role", "menu");
+		menu.setAttribute("aria-label", "更多功能");
+		menu.hidden = true;
+		menu.addEventListener("click", onMoreMenuClick);
+		document.body.appendChild(menu);
+		shellState.v2MoreMenu = menu;
+		return menu;
+	}
+
+	function renderMoreMenu() {
+		const menu = ensureMoreMenu();
+		const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+		const hiddenItems = FUNCTION_ICONS.filter((item) => visibility[item.key] === false);
+		menu.replaceChildren();
+		for (const item of hiddenItems) {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.setAttribute("role", "menuitem");
+			button.dataset.moreFunction = item.key;
+			button.textContent = item.label;
+			menu.appendChild(button);
+		}
+		return hiddenItems.length;
+	}
+
+	function positionMoreMenu() {
+		const menu = shellState.v2MoreMenu;
+		const anchor = getMoreButton();
+		if (!menu || menu.hidden || !anchor) return;
+		const rect = anchor.getBoundingClientRect();
+		const width = menu.offsetWidth || 160;
+		const height = menu.offsetHeight || 40;
+		const gap = 8;
+		const left = Math.max(
+			8,
+			Math.min(
+				window.innerWidth - width - 8,
+				rect.left + rect.width / 2 - width / 2,
+			),
+		);
+		let top = rect.top - height - gap;
+		if (top < 8) top = Math.min(window.innerHeight - height - 8, rect.bottom + gap);
+		menu.style.left = `${Math.round(left)}px`;
+		menu.style.top = `${Math.max(8, Math.round(top))}px`;
+	}
+
+	function openMoreMenu() {
+		if (!getMoreButton()) return;
+		const hiddenCount = renderMoreMenu();
+		if (!hiddenCount) {
+			closeMoreMenu();
+			return;
+		}
+		panels.closeAll("more");
+		features.cache.close();
+		const menu = ensureMoreMenu();
+		menu.hidden = false;
+		setMoreExpanded(true);
+		updateV2ToolbarState();
+		positionMoreMenu();
+		requestAnimationFrame(() => {
+			if (shellState.v2MoreMenu && !shellState.v2MoreMenu.hidden) positionMoreMenu();
+		});
+	}
+
+	function closeMoreMenu() {
+		if (shellState.v2MoreMenu) shellState.v2MoreMenu.hidden = true;
+		setMoreExpanded(false);
+		if (shellState.v2Toolbar) updateV2ToolbarState();
+	}
+
+	function toggleMoreMenu() {
+		if (isMoreMenuOpen()) closeMoreMenu();
+		else openMoreMenu();
+	}
+
+	function onMoreMenuClick(event) {
+		const target = event.target instanceof Element ? event.target : null;
+		const item = target?.closest("[data-more-function]");
+		if (!item) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const key = item.dataset.moreFunction;
+		closeMoreMenu();
+		openFunctionFromMore(key);
+	}
+
+	function openFunctionFromMore(key) {
+		if (!key) return;
+		if (key === "share") {
+			features.share.toggle(getMoreButton());
+		} else if (key === "gift" || key === "receivedGift") {
+			panels.closeAll("gift");
+			features.cache.close();
+			features.gift.closePicker(false);
+			features.gift.closeConfirm();
+			if (key === "receivedGift") features.gift.toggleReceived();
+			else features.gift.toggle();
+		} else {
+			features.gift.close();
+			if (features.cache.isOpen()) features.cache.close();
+			if (key === "emoji") features.emoji.toggle();
+			else if (key === "bubble") features.bubble.toggle();
+			else if (key === "doodle") features.doodle.toggle();
+			else if (key === "file") features.file.toggle();
+			else if (key === "voice") features.voice.toggle();
+			else if (key === "redpacket") features.redPacket.toggle();
+			else if (key === "scratchcard") features.scratchCard.toggle();
+		}
+		updateV2ToolbarState();
+	}
+
+	const morePanel = {
+		isOpen: isMoreMenuOpen,
+		close: closeMoreMenu,
+		position: positionMoreMenu,
+		isTarget: (target) => Boolean(shellState.v2MoreMenu?.contains(target)),
+	};
 
 	function scratchCardIcon() {
 		return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
@@ -181,6 +369,13 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		}
 		shellState.shareLauncher = shareLauncher;
 
+		let moreLauncher = document.getElementById(MORE_LAUNCHER_ID);
+		if (!moreLauncher) {
+			moreLauncher = createMoreLauncher();
+			document.body.appendChild(moreLauncher);
+		}
+		shellState.moreLauncher = moreLauncher;
+
 		let uiSwitchLauncher = document.getElementById(UI_SWITCH_LAUNCHER_ID);
 		if (!uiSwitchLauncher) {
 			uiSwitchLauncher = createUiSwitchLauncher();
@@ -193,7 +388,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		shellState.floatingBase = { left, top };
 		positionFloatingLaunchers();
 
-		for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, scratchCardLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, uiSwitchLauncher]) {
+		for (const button of [toggleLauncher, emojiLauncher, bubbleLauncher, launcher, fileLauncher, voiceLauncher, redPacketLauncher, scratchCardLauncher, cacheLauncher, giftLauncher, receivedGiftLauncher, shareLauncher, moreLauncher, uiSwitchLauncher]) {
 			installFloatingDrag(button);
 		}
 
@@ -201,21 +396,58 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		features.gift.updateBadge();
 	}
 
+	function getFloatingFunctionButtons() {
+		return [
+			["emoji", shellState.emojiLauncher],
+			["bubble", shellState.bubbleLauncher],
+			["doodle", shellState.launcher],
+			["file", shellState.fileLauncher],
+			["voice", shellState.voiceLauncher],
+			["redpacket", shellState.redPacketLauncher],
+			["scratchcard", shellState.scratchCardLauncher],
+			["gift", shellState.giftLauncher],
+			["receivedGift", shellState.receivedGiftLauncher],
+			["share", shellState.shareLauncher],
+		];
+	}
+
+	function setFloatingButtonVisibility(button, visible) {
+		if (!button) return;
+		button.style.display = visible ? "flex" : "none";
+		button.style.visibility = visible ? "visible" : "hidden";
+	}
+
+	function getFloatingLauncherWidth() {
+		const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+		let count = 0;
+		for (const [key, button] of getFloatingFunctionButtons()) {
+			if (button && visibility[key] !== false) count += 1;
+		}
+		const hiddenCount = FUNCTION_ICONS.filter((item) => visibility[item.key] === false).length;
+		if (hiddenCount > 0 && shellState.moreLauncher) count += 1;
+		count += 2;
+		return count > 0 ? 38 * count - 4 : 0;
+	}
+
 	function applyLauncherVisibility() {
 		const show = !shellState.buttonsCollapsed;
+		const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+		shellState.functionVisibility = visibility;
+		const hiddenCount = FUNCTION_ICONS.filter((item) => visibility[item.key] === false).length;
 		if (!show) features.share.close();
-		for (const button of [shellState.emojiLauncher, shellState.bubbleLauncher, shellState.launcher, shellState.fileLauncher, shellState.voiceLauncher, shellState.redPacketLauncher, shellState.scratchCardLauncher, shellState.cacheLauncher, shellState.giftLauncher, shellState.receivedGiftLauncher, shellState.shareLauncher, shellState.uiSwitchLauncher]) {
-			if (!button) continue;
-			button.style.display = show ? "flex" : "none";
-			button.style.visibility = show ? "visible" : "hidden";
+		for (const [key, button] of getFloatingFunctionButtons()) {
+			setFloatingButtonVisibility(button, show && visibility[key] !== false);
 		}
+		setFloatingButtonVisibility(shellState.cacheLauncher, show);
+		setFloatingButtonVisibility(shellState.moreLauncher, show && hiddenCount > 0);
+		setFloatingButtonVisibility(shellState.uiSwitchLauncher, show);
 		if (shellState.toggleLauncher) {
-			shellState.toggleLauncher.style.display = "flex";
-			shellState.toggleLauncher.style.visibility = "visible";
+			setFloatingButtonVisibility(shellState.toggleLauncher, true);
 			shellState.toggleLauncher.classList.toggle("collapsed", shellState.buttonsCollapsed);
 			shellState.toggleLauncher.setAttribute("aria-expanded", show ? "true" : "false");
 			shellState.toggleLauncher.title = show ? "收起按钮和面板" : "展开按钮和面板";
 		}
+		positionFloatingLaunchers();
 	}
 
 	function toggleLauncherBar() {
@@ -229,9 +461,14 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 	}
 
 	function removeLauncher() {
+		closeMoreMenu();
+		shellState.v2MoreMenu?.remove();
+		shellState.v2MoreMenu = null;
 		shellState.v2Toolbar?.remove();
 		shellState.v2Toolbar = null;
 		shellState.v2Buttons.clear();
+		shellState.v2FunctionButtons.clear();
+		shellState.v2MoreButton = null;
 		shellState.toggleLauncher?.remove();
 		shellState.emojiLauncher?.remove();
 		shellState.bubbleLauncher?.remove();
@@ -239,6 +476,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		shellState.giftLauncher?.remove();
 		shellState.receivedGiftLauncher?.remove();
 		shellState.shareLauncher?.remove();
+		shellState.moreLauncher?.remove();
 		shellState.launcher?.remove();
 		shellState.fileLauncher?.remove();
 		shellState.voiceLauncher?.remove();
@@ -252,6 +490,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		shellState.giftLauncher = null;
 		shellState.receivedGiftLauncher = null;
 		shellState.shareLauncher = null;
+		shellState.moreLauncher = null;
 		shellState.launcher = null;
 		shellState.fileLauncher = null;
 		shellState.voiceLauncher = null;
@@ -261,7 +500,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 	}
 
 	function removeLegacyLaunchers() {
-		for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, SCRATCH_CARD_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
+		for (const id of [EMOJI_LAUNCHER_ID, BUBBLE_LAUNCHER_ID, LAUNCHER_ID, FILE_LAUNCHER_ID, VOICE_LAUNCHER_ID, RED_PACKET_LAUNCHER_ID, SCRATCH_CARD_LAUNCHER_ID, GIFT_LAUNCHER_ID, RECEIVED_GIFT_LAUNCHER_ID, SHARE_LAUNCHER_ID, MORE_LAUNCHER_ID, UI_SWITCH_LAUNCHER_ID, CACHE_LAUNCHER_ID, TOGGLE_LAUNCHER_ID]) {
 			const element = document.getElementById(id);
 			if (element) element.remove();
 		}
@@ -272,6 +511,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		shellState.giftLauncher = null;
 		shellState.receivedGiftLauncher = null;
 		shellState.shareLauncher = null;
+		shellState.moreLauncher = null;
 		shellState.launcher = null;
 		shellState.fileLauncher = null;
 		shellState.voiceLauncher = null;
@@ -299,26 +539,52 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		return button;
 	}
 
+	function createMoreLauncher() {
+		injectStyle();
+		const button = document.createElement("button");
+		button.type = "button";
+		button.id = MORE_LAUNCHER_ID;
+		button.title = "更多功能";
+		button.setAttribute("aria-label", "更多功能");
+		button.setAttribute("aria-haspopup", "menu");
+		button.setAttribute("aria-expanded", "false");
+		button.innerHTML = `
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+	<circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+	<circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+	<circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+	</svg>`;
+		button.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			toggleMoreMenu();
+		});
+		return button;
+	}
+
 	function positionFloatingLaunchers() {
 		const base = shellState.floatingBase;
 		if (!base) return;
 		const ox = shellState.floatingOffset.x;
 		const oy = shellState.floatingOffset.y;
-		const items = [
-			[shellState.toggleLauncher, -38],
-			[shellState.emojiLauncher, 0],
-			[shellState.bubbleLauncher, 38],
-			[shellState.launcher, 76],
-			[shellState.fileLauncher, 114],
-			[shellState.voiceLauncher, 152],
-			[shellState.redPacketLauncher, 190],
-			[shellState.scratchCardLauncher, 228],
-			[shellState.giftLauncher, 266],
-			[shellState.receivedGiftLauncher, 304],
-			[shellState.shareLauncher, 342],
-			[shellState.cacheLauncher, 380],
-			[shellState.uiSwitchLauncher, 418],
-		];
+		const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
+		const hiddenCount = FUNCTION_ICONS.filter((item) => visibility[item.key] === false).length;
+		const items = [[shellState.toggleLauncher, -38]];
+		let offset = 0;
+		for (const [key, button] of getFloatingFunctionButtons()) {
+			if (!button || visibility[key] === false) continue;
+			items.push([button, offset]);
+			offset += 38;
+		}
+		if (hiddenCount > 0 && shellState.moreLauncher) {
+			items.push([shellState.moreLauncher, offset]);
+			offset += 38;
+		}
+		for (const button of [shellState.cacheLauncher, shellState.uiSwitchLauncher]) {
+			if (!button) continue;
+			items.push([button, offset]);
+			offset += 38;
+		}
 		for (const [button, offset] of items) {
 			if (!button) continue;
 			button.style.left = `${Math.max(0, base.left + offset + ox)}px`;
@@ -364,7 +630,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 			const base = shellState.floatingBase;
 			if (!base) return;
 			const minX = 4 - (base.left - 38);
-			const maxX = window.innerWidth - 4 - (base.left + 452);
+			const maxX = window.innerWidth - 4 - (base.left + getFloatingLauncherWidth());
 			const minY = 4 - base.top;
 			const maxY = window.innerHeight - 4 - (base.top + 34);
 			shellState.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
@@ -438,7 +704,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		toolbar.setAttribute("role", "toolbar");
 		toolbar.setAttribute("aria-label", "FairyPost 工具栏");
 		toolbar.innerHTML = `
-	<button type="button" data-v2-panel="emoji" title="表情包" aria-label="表情包">
+	<button type="button" data-v2-panel="emoji" data-v2-function="emoji" title="表情包" aria-label="表情包">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<circle cx="12" cy="12" r="8.8" fill="none" stroke="currentColor" stroke-width="1.7"/>
 		<circle cx="8.7" cy="10.2" r="1.1" fill="currentColor"/>
@@ -446,10 +712,10 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		<path d="M8 14.2c1.2 1.5 2.5 2.2 4 2.2s2.8-.7 4-2.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="bubble" title="FairyPost气泡" aria-label="FairyPost气泡">
+	<button type="button" data-v2-panel="bubble" data-v2-function="bubble" title="FairyPost气泡" aria-label="FairyPost气泡">
 	${features.bubble.icon()}
 	</button>
-	<button type="button" data-v2-panel="doodle" title="FairyPost 涂鸦板" aria-label="FairyPost 涂鸦板">
+	<button type="button" data-v2-panel="doodle" data-v2-function="doodle" title="FairyPost 涂鸦板" aria-label="FairyPost 涂鸦板">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M12 2.8a9.2 9.2 0 1 0 0 18.4c1.1 0 2-.9 2-2 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h1.6a5.4 5.4 0 0 0 5.4-5.4C22 5.5 17.5 2.8 12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
 		<circle cx="7.4" cy="10.2" r="1.4" fill="#ff5d5d" stroke="none"/>
@@ -458,41 +724,48 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		<circle cx="17.2" cy="10.8" r="1.4" fill="#5b9dff" stroke="none"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="file" title="FairyPost 文件传输" aria-label="FairyPost 文件传输">
+	<button type="button" data-v2-panel="file" data-v2-function="file" title="FairyPost 文件传输" aria-label="FairyPost 文件传输">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M3.2 6.4h6.2l1.7 2h9.7v9.2a1.8 1.8 0 0 1-1.8 1.8H3.2a1.8 1.8 0 0 1-1.8-1.8V8.2a1.8 1.8 0 0 1 1.8-1.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
 		<path d="M1.8 9.4h18.2" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.75"/>
 		<path d="M13.5 12.1v4.2M11.4 14.2h4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="voice" title="FairyPost 语音" aria-label="FairyPost 语音">
+	<button type="button" data-v2-panel="voice" data-v2-function="voice" title="FairyPost 语音" aria-label="FairyPost 语音">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<rect x="9" y="3" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
 		<path d="M6.5 11a5.5 5.5 0 0 0 11 0M12 16.5v3M8.5 20h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
 		<path d="M12 5.5v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="redpacket" title="FairyPost 红包" aria-label="FairyPost 红包">
+	<button type="button" data-v2-panel="redpacket" data-v2-function="redpacket" title="FairyPost 红包" aria-label="FairyPost 红包">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
 		<path d="m4.5 6.2 7.5 5.8 7.5-5.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
 		<path d="M8 13.2h8M9.5 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
 	</svg>
 	</button>
-	<button type="button" data-v2-panel="scratchcard" title="FairyPost刮刮卡" aria-label="FairyPost刮刮卡">
+	<button type="button" data-v2-panel="scratchcard" data-v2-function="scratchcard" title="FairyPost刮刮卡" aria-label="FairyPost刮刮卡">
 	${scratchCardIcon()}
 	</button>
-	<button type="button" data-v2-gift="send" title="赠送礼物" aria-label="赠送礼物">
+	<button type="button" data-v2-gift="send" data-v2-function="gift" title="赠送礼物" aria-label="赠送礼物">
 	${features.gift.icon("send")}
 	</button>
-	<button type="button" data-v2-gift="received" title="接收礼物" aria-label="接收礼物">
+	<button type="button" data-v2-gift="received" data-v2-function="receivedGift" title="接收礼物" aria-label="接收礼物">
 	${features.gift.icon("received")}
 	<span class="fairy-post-gift-badge" id="fairy-post-received-gift-badge" hidden>0</span>
 	</button>
-	<button type="button" data-v2-share title="分享FairyPost" aria-label="分享FairyPost" aria-haspopup="menu" aria-expanded="false">
+	<button type="button" data-v2-share data-v2-function="share" title="分享FairyPost" aria-label="分享FairyPost" aria-haspopup="menu" aria-expanded="false">
 	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
 		<path d="M10.2 13.8a4.2 4.2 0 0 0 5.9 0l2.8-2.8a4.2 4.2 0 0 0-5.9-5.9l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
 		<path d="M13.8 10.2a4.2 4.2 0 0 0-5.9 0l-2.8 2.8a4.2 4.2 0 0 0 5.9 5.9l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+	</svg>
+	</button>
+	<button type="button" data-v2-more id="${MORE_BUTTON_ID}" title="更多功能" aria-label="更多功能" aria-haspopup="menu" aria-expanded="false" hidden>
+	<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+		<circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+		<circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/>
+		<circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/>
 	</svg>
 	</button>
 	<button type="button" data-v2-panel="cache" title="清除缓存" aria-label="清除缓存">
@@ -509,6 +782,14 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 
 		toolbar.addEventListener("click", (event) => {
 			const target = event.target instanceof Element ? event.target : null;
+			const moreButton = target?.closest("[data-v2-more]");
+			if (moreButton) {
+				event.preventDefault();
+				event.stopPropagation();
+				toggleMoreMenu();
+				return;
+			}
+			closeMoreMenu();
 			const giftButton = target?.closest("[data-v2-gift]");
 			if (giftButton) {
 				event.preventDefault();
@@ -575,6 +856,12 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		for (const button of toolbar.querySelectorAll("[data-v2-panel]")) {
 			shellState.v2Buttons.set(button.dataset.v2Panel, button);
 		}
+		shellState.v2FunctionButtons.clear();
+		for (const button of toolbar.querySelectorAll("[data-v2-function]")) {
+			shellState.v2FunctionButtons.set(button.dataset.v2Function, button);
+		}
+		shellState.v2MoreButton = toolbar.querySelector(`#${MORE_BUTTON_ID}`);
+		applyFunctionVisibility();
 		return toolbar;
 	}
 
@@ -594,6 +881,12 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 			const active = Boolean(states[name]);
 			button.classList.toggle("is-active", active);
 			button.setAttribute("aria-pressed", active ? "true" : "false");
+		}
+		if (shellState.v2MoreButton) {
+			const active = isMoreMenuOpen();
+			shellState.v2MoreButton.classList.toggle("is-active", active);
+			shellState.v2MoreButton.setAttribute("aria-pressed", active ? "true" : "false");
+			shellState.v2MoreButton.setAttribute("aria-expanded", active ? "true" : "false");
 		}
 		for (const button of shellState.v2Toolbar.querySelectorAll("[data-v2-gift]")) {
 			const active = button.dataset.v2Gift === "received"
@@ -637,8 +930,14 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 	}
 
 	function getPanelAnchor(key) {
-		if (shellState.uiMode === "embedded") return getV2Button(key);
-		return getLauncher(key);
+		if (shellState.uiMode === "embedded") {
+			const button = getV2Button(key);
+			if (button && !button.hidden) return button;
+			return getMoreButton();
+		}
+		const launcher = getLauncher(key);
+		if (isElementVisible(launcher)) return launcher;
+		return getMoreButton() || launcher;
 	}
 
 	function hideV2Ui() {
@@ -680,9 +979,18 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		} else if (shellState.v2Toolbar !== toolbar) {
 			shellState.v2Toolbar = toolbar;
 			if (!shellState.v2Buttons.size) {
+				shellState.v2Buttons.clear();
 				for (const button of toolbar.querySelectorAll("[data-v2-panel]")) {
 					shellState.v2Buttons.set(button.dataset.v2Panel, button);
 				}
+			}
+			if (!shellState.v2FunctionButtons.size) {
+				shellState.v2FunctionButtons.clear();
+				for (const button of toolbar.querySelectorAll("[data-v2-function]")) {
+					shellState.v2FunctionButtons.set(button.dataset.v2Function, button);
+				}
+				shellState.v2MoreButton = toolbar.querySelector(`#${MORE_BUTTON_ID}`);
+				applyFunctionVisibility();
 			}
 		}
 
@@ -925,10 +1233,17 @@ function isLauncherTarget(key, target) {
 }
 
 function cleanup() {
+	unsubscribeSettings?.();
+	unsubscribeSettings = null;
 	removeLauncher();
 	shellState.style?.remove();
 	shellState.style = null;
 }
+
+	unsubscribeSettings = subscribeFairyPostSettings((settings) => {
+		shellState.functionVisibility = settings.functionIcons;
+		applyFunctionVisibility();
+	});
 
 	return {
 		injectStyle,
@@ -948,6 +1263,9 @@ function cleanup() {
 		isFloating,
 		isToolbarTarget,
 		isLauncherTarget,
+		getMorePanel: () => morePanel,
+		isMoreMenuOpen,
+		closeMoreMenu,
 		cleanup,
 	};
 }

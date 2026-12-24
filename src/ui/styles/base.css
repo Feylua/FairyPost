@@ -10,7 +10,8 @@
 #fairy-post-gift-launcher,
 #fairy-post-received-gift-launcher,
 #fairy-post-ui-switch-launcher,
-#fairy-post-cache-launcher {
+#fairy-post-cache-launcher,
+#fairy-post-more-launcher {
 	position: fixed;
 	left: 0;
 	top: 0;
@@ -44,7 +45,8 @@
 #fairy-post-gift-launcher:hover,
 #fairy-post-received-gift-launcher:hover,
 #fairy-post-ui-switch-launcher:hover,
-#fairy-post-cache-launcher:hover {
+#fairy-post-cache-launcher:hover,
+#fairy-post-more-launcher:hover {
 	background: #3a3a46;
 	opacity: 1;
 }
@@ -53,7 +55,8 @@
 #fairy-post-voice-launcher[aria-expanded="true"],
 #fairy-post-redpacket-launcher[aria-expanded="true"],
 #fairy-post-scratchcard-launcher[aria-expanded="true"],
-#fairy-post-cache-launcher[aria-expanded="true"] {
+#fairy-post-cache-launcher[aria-expanded="true"],
+#fairy-post-more-launcher[aria-expanded="true"] {
 	background: #3d6df0;
 	border-color: #7a9cff;
 	opacity: 1;
@@ -70,7 +73,8 @@
 #fairy-post-gift-launcher svg,
 #fairy-post-received-gift-launcher svg,
 #fairy-post-ui-switch-launcher svg,
-#fairy-post-cache-launcher svg {
+#fairy-post-cache-launcher svg,
+#fairy-post-more-launcher svg {
 	display: block;
 	width: 22px;
 	height: 22px;

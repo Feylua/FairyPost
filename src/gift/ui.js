@@ -6,6 +6,7 @@ import {
 	GIFT_LAUNCHER_ID,
 	GIFT_PANEL_ID,
 	GIFT_PICKER_ID,
+	MORE_LAUNCHER_ID,
 	RECEIVED_GIFT_LAUNCHER_ID,
 	RECEIVED_GIFT_PANEL_ID,
 } from "../constants.js";
@@ -183,9 +184,24 @@ export function applyGiftTheme(element) {
 }
 
 export function getGiftAnchor(kind) {
+	const usable = (element) => {
+		if (!element || element.hidden) return false;
+		const style = window.getComputedStyle(element);
+		return style.display !== "none" && style.visibility !== "hidden";
+	};
 	const toolbar = document.getElementById(V2_TOOLBAR_ID);
-	if (toolbar) return toolbar.querySelector(`[data-v2-gift="${kind}"]`);
-	return document.getElementById(kind === "received" ? RECEIVED_GIFT_LAUNCHER_ID : GIFT_LAUNCHER_ID);
+	if (toolbar) {
+		const button = toolbar.querySelector(`[data-v2-gift="${kind}"]`);
+		if (usable(button)) return button;
+		const moreButton = toolbar.querySelector("[data-v2-more]");
+		if (usable(moreButton)) return moreButton;
+		if (button) return button;
+	}
+	const launcher = document.getElementById(kind === "received" ? RECEIVED_GIFT_LAUNCHER_ID : GIFT_LAUNCHER_ID);
+	if (usable(launcher)) return launcher;
+	const moreLauncher = document.getElementById(MORE_LAUNCHER_ID);
+	if (usable(moreLauncher)) return moreLauncher;
+	return launcher;
 }
 
 export function positionGiftPanel(panel, kind) {
@@ -200,7 +216,9 @@ export function positionGiftPanel(panel, kind) {
 	}
 	const rect = button.getBoundingClientRect();
 	const panelWidth = panel.offsetWidth || 560;
-	const left = Math.max(8, Math.min(rect.left - panelWidth / 3, window.innerWidth - panelWidth - 8));
+	const left = rect.left + panelWidth > window.innerWidth
+		? window.innerWidth - panelWidth - 20
+		: rect.left;
 	const bottom = Math.max(8, window.innerHeight - rect.top + 8);
 	panel.style.left = `${left}px`;
 	panel.style.top = "auto";
