@@ -1,3 +1,16 @@
+export function guessImageMime(pathname) {
+	const ext = String(pathname || "").split(".").pop()?.toLowerCase() || "";
+	const types = {
+		png: "image/png",
+		jpg: "image/jpeg",
+		jpeg: "image/jpeg",
+		webp: "image/webp",
+		gif: "image/gif",
+		bmp: "image/bmp",
+	};
+	return types[ext] || "";
+}
+
 export async function decodeImageSource(blob) {
 	if (typeof createImageBitmap === "function") {
 		try {
@@ -8,12 +21,12 @@ export async function decodeImageSource(blob) {
 					try {
 						source.close?.();
 					} catch {
-						/* ignore */
+
 					}
 				},
 			};
 		} catch {
-			/* try default orientation */
+
 		}
 		try {
 			const source = await createImageBitmap(blob);
@@ -23,12 +36,12 @@ export async function decodeImageSource(blob) {
 					try {
 						source.close?.();
 					} catch {
-						/* ignore */
+
 					}
 				},
 			};
 		} catch {
-			/* fall through to HTMLImageElement */
+
 		}
 	}
 
@@ -112,10 +125,6 @@ async function downloadCanvasFallback(canvas, baseName) {
 	}
 }
 
-/**
- * Save a canvas as an image. Uses the File System Access API when available
- * so the player can choose both the destination and an image format.
- */
 export async function saveCanvasImage(canvas, options = {}) {
 	if (!canvas) throw new Error("画板不可用");
 	const baseName = String(options.suggestedName || "FairyPost")
@@ -142,7 +151,7 @@ export async function saveCanvasImage(canvas, options = {}) {
 			try {
 				await writable.abort?.();
 			} catch {
-				/* ignore cleanup failure */
+
 			}
 			throw error;
 		}

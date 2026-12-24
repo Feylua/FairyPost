@@ -1,0 +1,26 @@
+.fairy-post-media-actions {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 4px;
+}
+.fairy-post-media-clear {
+	padding: 3px 9px;
+	border: 1px solid #775;
+	border-radius: 4px;
+	background: #302b23;
+	color: #ffd9a6;
+	cursor: pointer;
+	font: 11px/1.2 Arial, Helvetica, sans-serif;
+}
+.fairy-post-media-clear:hover {
+	background: #473b2c;
+}
+.fairy-post-file-clear {
+	margin-left: 6px;
+}
+.fairy-post-cleared {
+	margin-top: 4px;
+	padding: 5px 0;
+	color: #999;
+	font: italic 0.9em/1.3 Arial, Helvetica, sans-serif;
+}

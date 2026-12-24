@@ -1,4 +1,3 @@
-import { state } from "../core/state.js";
 import {
 	base64ToBytes,
 	formatFileSize,
@@ -9,6 +8,45 @@ import {
 	appendChatCard,
 } from "../core/utils.js";
 import { isValidBoardSize } from "../protocol.js";
+import { DEFAULT_BOARD_H, DEFAULT_BOARD_W } from "../constants.js";
+import { forgetOutgoingTransfer } from "../core/transfer-store.js";
+import {
+	getDoodleScalePercent,
+	getEmojiMaxHeight,
+	subscribeFairyPostSettings,
+} from "../core/settings.js";
+
+const mediaCards = new Set();
+
+function applyEmojiMaxHeightStyle(image, maxHeight) {
+	if (!image) return;
+	if (maxHeight > 0) image.style.maxHeight = `${maxHeight}px`;
+	else image.style.removeProperty("max-height");
+}
+
+function applyDoodleScaleStyle(image, imageWidth, percent) {
+	if (!image) return;
+	const width = Number(imageWidth) > 0 ? Number(imageWidth) : DEFAULT_BOARD_W;
+	const scale = Number(percent) > 0 ? Number(percent) / 100 : 1;
+	image.style.width = `${scale * 100}%`;
+	image.style.maxWidth = `min(100%, ${width * scale}px)`;
+	image.style.height = "auto";
+}
+
+function updateImageStyles(settings) {
+	for (const entry of mediaCards) {
+		if (!entry.image) continue;
+		if (entry.isEmoji) {
+			applyEmojiMaxHeightStyle(entry.image, settings.emojiMaxHeight);
+		} else if (entry.isDoodle) {
+			applyDoodleScaleStyle(entry.image, entry.imageWidth, settings.doodleScalePercent);
+		}
+	}
+}
+
+subscribeFairyPostSettings((settings) => {
+	updateImageStyles(settings);
+});
 
 function legacyDoodleTransferId(base64) {
 	let hash = 2166136261;
@@ -22,18 +60,17 @@ function legacyDoodleTransferId(base64) {
 export function registerMediaEntry(entry) {
 		entry.createdAt = Date.now();
 		entry.cleared = false;
-		state.mediaCards.add(entry);
+		mediaCards.add(entry);
 		return entry;
 	}
-
 
 export function clearMediaEntry(entry) {
 		if (!entry || entry.cleared) return;
 		entry.cleared = true;
-		state.mediaCards.delete(entry);
+		mediaCards.delete(entry);
 
 		if (entry.transferId) {
-			state.outgoingTransfers.delete(entry.transferId);
+			forgetOutgoingTransfer(entry.transferId);
 		}
 
 		try {
@@ -43,10 +80,9 @@ export function clearMediaEntry(entry) {
 		}
 	}
 
-
 export function clearOldMedia(maxAgeMs) {
 		const now = Date.now();
-		for (const entry of [...state.mediaCards]) {
+		for (const entry of [...mediaCards]) {
 			if (!entry.card?.isConnected) {
 				clearMediaEntry(entry);
 			} else if (now - entry.createdAt > maxAgeMs) {
@@ -55,19 +91,28 @@ export function clearOldMedia(maxAgeMs) {
 		}
 	}
 
+export function getMediaCardCount() {
+	return mediaCards.size;
+}
 
-export function renderDoodleImage(base64, sender, width, height, transferId = null, options = {}) {
+export function clearMediaCardRegistry() {
+	mediaCards.clear();
+}
+
+	export function renderDoodleImage(base64, sender, width, height, transferId = null, options = {}) {
 		const log = document.getElementById("TextAreaChatLog");
 		if (!log) return;
 
 		const isEmoji = options.kind === "emoji";
 		const imageWidth = isEmoji
-			? (Number(width) > 0 ? Number(width) : state.boardW)
-			: (isValidBoardSize(width, height) ? width : state.boardW);
+			? (Number(width) > 0 ? Number(width) : DEFAULT_BOARD_W)
+			: (isValidBoardSize(width, height) ? width : DEFAULT_BOARD_W);
 		const imageHeight = isEmoji
-			? (Number(height) > 0 ? Number(height) : state.boardH)
-			: (isValidBoardSize(width, height) ? height : state.boardH);
+			? (Number(height) > 0 ? Number(height) : DEFAULT_BOARD_H)
+			: (isValidBoardSize(width, height) ? height : DEFAULT_BOARD_H);
 		const mime = isEmoji ? (options.mime || "image/png") : "image/png";
+		const emojiMaxHeight = isEmoji ? getEmojiMaxHeight() : 0;
+		const doodleScalePercent = isEmoji ? 100 : getDoodleScalePercent();
 
 		const card = document.createElement("div");
 		card.className = "ChatMessage ChatMessageAction";
@@ -85,9 +130,15 @@ export function renderDoodleImage(base64, sender, width, height, transferId = nu
 		image.alt = `${getNickname(sender)}${isEmoji ? "的表情包" : "的涂鸦"}`;
 		image.decoding = "async";
 		image.loading = "eager";
-		image.style.cssText =
-			`display:block;width:100%;max-width:${imageWidth}px;height:auto;` +
-			"background:#fff;border-radius:2px;";
+		image.style.cssText = isEmoji
+			? `display:block;width:auto;max-width:min(100%, ${imageWidth}px);height:auto;` +
+				"object-fit:contain;background:#fff;border-radius:2px;"
+			: "display:block;height:auto;background:#fff;border-radius:2px;";
+		if (isEmoji) {
+			applyEmojiMaxHeightStyle(image, emojiMaxHeight);
+		} else {
+			applyDoodleScaleStyle(image, imageWidth, doodleScalePercent);
+		}
 		image.src = `data:${mime};base64,${base64}`;
 
 		const onImageError = () => card.remove();
@@ -99,7 +150,7 @@ export function renderDoodleImage(base64, sender, width, height, transferId = nu
 					ElementScrollToEnd("TextAreaChatLog");
 				}
 			} catch {
-				/* ignore */
+
 			}
 		};
 
@@ -128,6 +179,10 @@ export function renderDoodleImage(base64, sender, width, height, transferId = nu
 			type: "image",
 			card,
 			transferId,
+			image,
+			isEmoji,
+			isDoodle: !isEmoji,
+			imageWidth,
 			clear: () => {
 				image.removeEventListener("error", onImageError);
 				image.removeEventListener("load", onImageLoad);
@@ -152,7 +207,6 @@ export function renderDoodleImage(base64, sender, width, height, transferId = nu
 export function renderEmojiImage(base64, sender, mime, width, height, transferId = null) {
 		renderDoodleImage(base64, sender, width, height, transferId, { kind: "emoji", mime });
 	}
-
 
 export function renderFileCard(base64, transfer) {
 		const log = document.getElementById("TextAreaChatLog");

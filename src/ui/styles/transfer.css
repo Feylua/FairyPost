@@ -1,0 +1,29 @@
+.fairy-post-failure-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+}
+.fairy-post-failure-text {
+	flex: 1 1 auto;
+	color: #ff8a80;
+	font-size: 0.95em;
+}
+.fairy-post-failure-btn {
+	flex: 0 0 auto;
+	margin-left: auto;
+	padding: 3px 9px;
+	border: 1px solid #a33;
+	border-radius: 4px;
+	background: #3a2525;
+	color: #ffd6d6;
+	cursor: pointer;
+	font: 12px/1.2 Arial, Helvetica, sans-serif;
+}
+.fairy-post-failure-btn:hover {
+	background: #553030;
+}
+.fairy-post-failure-btn:disabled {
+	opacity: 0.55;
+	cursor: default;
+}

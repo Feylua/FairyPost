@@ -1,0 +1,51 @@
+.fairy-post-file-row {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	max-width: 100%;
+}
+.fairy-post-file-icon {
+	flex: 0 0 auto;
+	width: 34px;
+	height: 34px;
+	border-radius: 5px;
+	background: #2f3a55;
+	color: #9bb7ff;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 18px;
+}
+.fairy-post-file-info {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.fairy-post-file-card-name {
+	font-size: 0.95em;
+	font-weight: bold;
+	color: #000;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fairy-post-file-card-meta {
+	margin-top: 2px;
+	font-size: 0.82em;
+	color: #aaa;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fairy-post-file-download {
+	flex: 0 0 auto;
+	padding: 4px 10px;
+	border: 1px solid #5b86ff;
+	border-radius: 4px;
+	background: #3d6df0;
+	color: #fff;
+	cursor: pointer;
+	font: 12px/1.2 Arial, Helvetica, sans-serif;
+}
+.fairy-post-file-download:hover {
+	background: #4f7df5;
+}

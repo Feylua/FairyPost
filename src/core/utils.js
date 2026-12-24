@@ -8,7 +8,7 @@ export function getNickname(C) {
 	try {
 		if (typeof CharacterNickname === "function") return CharacterNickname(C);
 	} catch {
-		/* ignore */
+
 	}
 	return C?.Nickname || C?.Name || "玩家";
 }
@@ -17,7 +17,7 @@ export function getChatTime() {
 	try {
 		if (typeof ChatRoomCurrentTime === "function") return ChatRoomCurrentTime();
 	} catch {
-		/* ignore */
+
 	}
 	return new Date().toTimeString().slice(0, 5);
 }
@@ -36,6 +36,10 @@ export function formatFileSize(bytes) {
 	if (bytes < 1024) return `${bytes} B`;
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
 	return `${(bytes / 1024 / 1024).toFixed(2)}MB`;
+}
+
+export function formatKb(value) {
+	return `${(value / 1024).toFixed(1)}KB`;
 }
 
 export function getFileExtension(name) {

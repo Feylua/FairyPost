@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.6.5";
+export const MOD_VERSION = "1.6.8";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 
@@ -86,6 +86,7 @@ export const MAX_VOICE_B64_CHARS = Math.ceil(MAX_VOICE_BYTES / 3) * 4;
 export const SINGLE_B64_LIMIT = 150 * 1024;
 export const CHUNK_B64_CHARS = 120 * 1024;
 export const MAX_CHUNKS = Math.ceil(MAX_FILE_B64_CHARS / CHUNK_B64_CHARS);
+export const MAX_DECLARED_CHUNKS = 50;
 export const MAX_INCOMING_TRANSFERS = 16;
 export const TRANSFER_TIMEOUT_MS = 10000;
 export const TRANSFER_RETENTION_MS = 5 * 60 * 1000;
@@ -121,6 +122,9 @@ export const SHARE_GITHUB_TEXT = "https://github.com/Feylua/FairyPost";
 export const SHARE_TAMPERMONKEY_TEXT = "FairyPost安装链接(Tampermonkey): https://www.tampermonkey.net/script_installation.php#url=https://raw.githubusercontent.com/Feylua/FairyPost/main/FairyPost-Loader.user.js";
 export const SHARE_USERSCRIPTS_TEXT = "https://raw.githubusercontent.com/Feylua/FairyPost/main/FairyPost-Loader.user.js";
 export const CACHE_LAUNCHER_ID = "fairy-post-cache-launcher";
+export const MORE_BUTTON_ID = "fairy-post-more-button";
+export const MORE_MENU_ID = "fairy-post-more-menu";
+export const MORE_LAUNCHER_ID = "fairy-post-more-launcher";
 export const RED_PACKET_PANEL_ID = "fairy-post-redpacket-panel";
 export const RED_PACKET_TOTAL_ID = "fairy-post-redpacket-total";
 export const RED_PACKET_COUNT_ID = "fairy-post-redpacket-count";
