@@ -1162,7 +1162,7 @@ pnpm run build
 - “重置所有设置”通过 `resetFairyPostSettings()` 清空 `Player.ExtensionSettings.FairyPost`（写为空对象 `{}` 后同步）；随后所有设置读取都会回退到默认值，当前设置标签会重新加载并显示默认选项。
 - 默认 UI 样式由 `Player.ExtensionSettings.FairyPost.defaultUiMode` 控制（`embedded` / `floating`，默认 `embedded`）；UI 外壳在登录进入聊天室后的首次 `ensureLauncher()` 读取一次，插件先于登录初始化时不会提前锁定默认样式。面板中的修改需要刷新页面后生效，运行期切换只作用于当前页面。
 - 设置页滚动条由 `preference-settings.js` 绘制并监听窗口的 `wheel`、`pointerdown`、`pointermove`、`pointerup` 和 `click` 事件；拖动滑块或点击轨道会按滚动范围换算偏移，拖动产生的点击会被抑制以避免误触设置项。
-- 气泡面板的“隐藏气泡”不删除本地保存内容和预览区；隐藏时发送 `Has:false` 让其他玩家隐藏，再次显示时重新发送气泡内容。
+- 气泡面板的“隐藏”按钮不删除本地保存内容和预览区；隐藏时发送 `Has:false` 让其他玩家隐藏，再次点击“显示”时重新发送气泡内容。
 - 不同子版本之间按 `major.minor` 判断兼容；
 - 1.6.x 之间共享点赞/质疑/划掉等数据包，但旧版本会忽略自己不认识的 Content；
 - 礼物在线好友的 Beep 通道不依赖对方是否加载插件，但送达确认需要对方支持对应 Beep 协议；

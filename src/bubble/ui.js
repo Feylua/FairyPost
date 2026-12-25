@@ -104,7 +104,7 @@ export function updateBubbleVisibilityButton() {
 	const button = bubble.panel?.querySelector('[data-bubble-action="toggle-visibility"]');
 	if (!button) return;
 	const hidden = bubble.visible === false;
-	button.textContent = hidden ? "显示气泡" : "隐藏气泡";
+	button.textContent = hidden ? "显示" : "隐藏";
 	button.title = hidden
 		? "显示气泡"
 		: "隐藏气泡（气泡仍保留在预览区）";

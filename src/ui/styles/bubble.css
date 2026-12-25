@@ -135,6 +135,19 @@
 	flex: 0 0 auto;
 	margin-top: 22px;
 }
+.fairy-post-bubble-settings-box {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 100%;
+	padding: 6px;
+	border: 1px solid #555;
+	border-radius: 5px;
+	box-sizing: border-box;
+}
+.fairy-post-bubble-settings-box .fairy-post-bubble-settings {
+	margin-top: 0;
+}
 .fairy-post-bubble-actions button {
 	height: 32px;
 	padding: 0 6px;
@@ -169,7 +182,14 @@
 .fairy-post-bubble-delete-row button {
 	padding: 0 2px;
 	font-size: 11px;
+	font-weight: bold;
 	white-space: nowrap;
+}
+.fairy-post-bubble-actions button[data-bubble-action="confirm-settings"] {
+	align-self: flex-start;
+	width: 92px;
+	height: 28px;
+	box-sizing: border-box;
 }
 .fairy-post-bubble-settings {
 	display: flex;
