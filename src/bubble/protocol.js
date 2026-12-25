@@ -20,7 +20,9 @@ import {
 export function sendBubbleState(target = 0) {
 	if (!isInRoom()) return false;
 	const content = bubble.savedContentBase64 || "";
-	if (content && content.length > BUBBLE_SIZE_LIMIT) return false;
+	const visible = bubble.visible !== false;
+	const shown = Boolean(content) && visible;
+	if (shown && content.length > BUBBLE_SIZE_LIMIT) return false;
 	const member = Number(target) || 0;
 	if (member && member === selfMemberNumber()) return false;
 
@@ -28,8 +30,8 @@ export function sendBubbleState(target = 0) {
 		Tag: BUBBLE_CONTENT,
 		V: PROTO,
 		MV: MOD_VERSION,
-		Has: Boolean(content),
-		D: content,
+		Has: shown,
+		D: shown ? content : "",
 		PX: bubble.headConfirmed.posX,
 		PY: bubble.headConfirmed.posY,
 		SX: bubble.headConfirmed.scaleX,
@@ -65,7 +67,7 @@ export function sendBubbleHeadSettings(target = 0) {
 		Tag: BUBBLE_SETTINGS_CONTENT,
 		V: PROTO,
 		MV: MOD_VERSION,
-		Has: Boolean(bubble.savedContentBase64),
+		Has: Boolean(bubble.savedContentBase64) && bubble.visible !== false,
 		PX: bubble.headConfirmed.posX,
 		PY: bubble.headConfirmed.posY,
 		SX: bubble.headConfirmed.scaleX,

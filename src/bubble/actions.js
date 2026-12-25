@@ -24,6 +24,7 @@ import {
 import {
 	createBubbleClippedCanvas,
 	setBubbleStatus,
+	updateBubbleVisibilityButton,
 } from "./ui.js";
 
 export function saveBubblePreview() {
@@ -63,6 +64,7 @@ export function saveBubblePreview() {
 	image.src = `data:image/png;base64,${contentBase64}`;
 	bubble.savedContentBase64 = contentBase64;
 	bubble.savedContentImage = image;
+	updateBubbleVisibilityButton();
 	announceBubble();
 	setBubbleStatus("");
 }
@@ -102,7 +104,17 @@ export function deleteBubblePreview() {
 	bubble.previewCtx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
 	bubble.savedContentBase64 = "";
 	bubble.savedContentImage = null;
+	bubble.visible = true;
+	updateBubbleVisibilityButton();
 	rebuildBubbleCharacter(selfMemberNumber());
 	announceBubble();
 	setBubbleStatus("");
+}
+
+export function toggleBubbleVisibility() {
+	if (!bubble.savedContentBase64) return;
+	bubble.visible = !bubble.visible;
+	rebuildBubbleCharacter(selfMemberNumber());
+	updateBubbleVisibilityButton();
+	announceBubble();
 }

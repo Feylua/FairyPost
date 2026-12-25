@@ -20,7 +20,11 @@ import {
 	USE_V2_UI,
 } from "../constants.js";
 import { FUNCTION_ICONS } from "../core/function-icons.js";
-import { getFairyPostSettings, subscribeFairyPostSettings } from "../core/settings.js";
+import {
+	getDefaultUiMode,
+	getFairyPostSettings,
+	subscribeFairyPostSettings,
+} from "../core/settings.js";
 import css from "../ui/styles/index.js";
 
 const shellState = {
@@ -55,6 +59,17 @@ const shellState = {
 
 export function createUiShell({ panels, features, isActive, resetTick }) {
 	let unsubscribeSettings = null;
+	let defaultUiModeApplied = false;
+
+	function applyDefaultUiMode() {
+		if (defaultUiModeApplied) return;
+		// The mod can boot before login; wait until the chat room data exists.
+		if (!window.ChatRoomData) return;
+		defaultUiModeApplied = true;
+		const defaultMode = getDefaultUiMode();
+		shellState.uiMode = defaultMode === "floating" ? "floating" : "embedded";
+		shellState.buttonsCollapsed = false;
+	}
 
 	function isMoreMenuOpen() {
 		return Boolean(shellState.v2MoreMenu && !shellState.v2MoreMenu.hidden);
@@ -255,6 +270,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 
 	function ensureLauncher() {
 		if (!isActive()) return;
+		applyDefaultUiMode();
 		if (shellState.uiMode === "embedded") {
 			ensureV2Toolbar();
 			return;

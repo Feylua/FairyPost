@@ -1,5 +1,6 @@
 import {
 	BUBBLE_SIZE_LIMIT,
+	BRUSH_COLORS,
 	BRUSH_SIZES,
 	TOOL_DEFS,
 	TEXT_SIZES,
@@ -8,11 +9,28 @@ import {
 	clamp,
 } from "../core/utils.js";
 import {
+	getHistoryStepLimit,
+	getPaletteMode,
+	getSizeControlMode,
+} from "../core/settings.js";
+import {
+	formatUndoButtonText,
+	trimHistory,
+} from "../core/history.js";
+import {
+	advancedSizeMenuMarkup,
+	bindAdvancedSizeMenu,
+	getSizeSpec,
+} from "../ui/size-controls.js";
+import {
+	advancedPaletteMenuMarkup,
+	bindAdvancedPaletteMenu,
+} from "../ui/color-palette.js";
+import {
 	BUBBLE_MASK_PATH,
 } from "./bubble-mask.js";
 import {
 	BOARD_SIZE,
-	HISTORY_LIMIT,
 	MAX_HEAD_SCALE,
 	MIN_HEAD_SCALE,
 	SIZE_FILL_ID,
@@ -73,11 +91,24 @@ export function updateBubbleStatus() {
 }
 
 export function updateBubbleUndoButton() {
+	const limit = getHistoryStepLimit();
+	trimHistory(bubble.history, limit);
 	if (!bubble.toolbar) return;
 	const button = bubble.toolbar.querySelector('[data-bubble-action="undo"]');
 	if (!button) return;
-	button.textContent = `撤销 ${bubble.history.length}/${HISTORY_LIMIT}`;
+	button.textContent = formatUndoButtonText(bubble.history.length, limit);
 	button.disabled = bubble.history.length === 0;
+}
+
+export function updateBubbleVisibilityButton() {
+	const button = bubble.panel?.querySelector('[data-bubble-action="toggle-visibility"]');
+	if (!button) return;
+	const hidden = bubble.visible === false;
+	button.textContent = hidden ? "显示" : "隐藏";
+	button.title = hidden
+		? "显示气泡"
+		: "隐藏气泡（气泡仍保留在预览区）";
+	button.disabled = !bubble.savedContentBase64;
 }
 
 export function updateBubbleSaveButton() {
@@ -197,7 +228,6 @@ export function pushBubbleHistory(snapshot = null, dirtyBefore = bubble.dirty) {
 		}
 	}
 	bubble.history.push({ imageData, dirty: Boolean(dirtyBefore) });
-	if (bubble.history.length > HISTORY_LIMIT) bubble.history.shift();
 	updateBubbleUndoButton();
 }
 
@@ -264,11 +294,39 @@ export function updateBubbleSizeMeter() {
 
 export function updateBubbleColorButton() {
 	if (!bubble.toolbar) return;
-	const swatch = bubble.toolbar.querySelector(".fairy-post-swatch");
+	const button = bubble.toolbar.querySelector('[data-bubble-menu="color"]');
+	const swatch = button?.querySelector(".fairy-post-swatch");
 	if (swatch) swatch.style.background = bubble.color;
+	if (button) {
+		button.title = "调色板";
+		button.setAttribute("aria-label", "调色板");
+	}
 	for (const option of bubble.toolbar.querySelectorAll("[data-bubble-color]")) {
 		option.classList.toggle("is-active", option.dataset.bubbleColor === bubble.color);
 	}
+}
+
+export function updateBubbleColorMenu() {
+	if (!bubble.toolbar) return;
+	const menu = bubble.toolbar.querySelector('.fairy-post-menu[data-menu-panel="color"]');
+	if (!menu) return;
+	const advanced = getPaletteMode() === "advanced";
+	menu.classList.toggle("is-advanced-palette", advanced);
+	if (advanced) {
+		menu.innerHTML = advancedPaletteMenuMarkup(bubble.color);
+		bindAdvancedPaletteMenu(menu, {
+			getColor: () => bubble.color,
+			setColor: (color) => {
+				bubble.color = color;
+				updateBubbleColorButton();
+			},
+		});
+	} else {
+		menu.innerHTML = BRUSH_COLORS.map((color) => (
+			`<button type="button" class="fairy-post-color-option" data-bubble-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`
+		)).join("");
+	}
+	updateBubbleColorButton();
 }
 
 export function updateBubbleToolButton() {
@@ -292,7 +350,26 @@ export function updateBubbleSizeMenu() {
 	if (!bubble.toolbar) return;
 	const menu = bubble.toolbar.querySelector('.fairy-post-menu[data-menu-panel="size"]');
 	if (!menu) return;
-	if (bubble.tool === "text") {
+	const isText = bubble.tool === "text";
+	const advanced = getSizeControlMode() === "advanced";
+	menu.classList.toggle("is-advanced-size", advanced);
+	if (advanced) {
+		const spec = getSizeSpec(isText ? "text" : "brush");
+		menu.innerHTML = advancedSizeMenuMarkup(
+			spec,
+			isText ? bubble.textSize : bubble.size,
+		);
+		bindAdvancedSizeMenu(menu, spec, {
+			getValue: () => (spec.kind === "text" ? bubble.textSize : bubble.size),
+			setValue: (value) => {
+				if (spec.kind === "text") bubble.textSize = value;
+				else bubble.size = value;
+				updateBubbleSizeButton();
+			},
+		});
+		return;
+	}
+	if (isText) {
 		menu.innerHTML = TEXT_SIZES
 			.map((size) => `<button type="button" data-bubble-text-size="${size}">${size}px</button>`)
 			.join("");
@@ -316,4 +393,5 @@ export function renderBubbleToolbarState() {
 	updateBubbleColorButton();
 	updateBubbleUndoButton();
 	updateBubbleSaveButton();
+	updateBubbleVisibilityButton();
 }

@@ -46,6 +46,23 @@ import {
 } from "../constants.js";
 import { clamp, formatKb, getNickname } from "../core/utils.js";
 import { decodeImageSource, guessImageMime, saveCanvasImage } from "../core/image.js";
+import {
+	getClearHistoryOnClear,
+	getHistoryStepLimit,
+	getPaletteMode,
+	getSizeControlMode,
+} from "../core/settings.js";
+import { formatUndoButtonText, trimHistory } from "../core/history.js";
+import {
+	advancedSizeMenuMarkup,
+	bindAdvancedSizeMenu,
+	getSizeSpec,
+	normalizeSizeValue,
+} from "../ui/size-controls.js";
+import {
+	advancedPaletteMenuMarkup,
+	bindAdvancedPaletteMenu,
+} from "../ui/color-palette.js";
 import { makeTransferId, splitBase64, sendChunkedTransfer } from "../protocol.js";
 import { rememberOutgoing } from "./transfer.js";
 
@@ -67,7 +84,6 @@ export function createDoodleFeature(app) {
 		sendBtn: null,
 		undoBtn: null,
 		history: [],
-		historyLimit: 3,
 		drawing: false,
 		dirty: false,
 		size: DEFAULT_BRUSH_WIDTH,
@@ -99,6 +115,8 @@ export function createDoodleFeature(app) {
 
 		closeMenus();
 		clearStatus();
+		updateSizeButton();
+		updateUndoButton();
 		state.panel.hidden = false;
 		state.panel.style.visibility = "hidden";
 		app.ui.getLauncher("doodle")?.setAttribute("aria-expanded", "true");
@@ -190,7 +208,7 @@ export function createDoodleFeature(app) {
 	</button>
 	<button type="button" data-menu="tool" aria-expanded="false" title="选择工具">画笔</button>
 	<button type="button" data-menu="size" aria-expanded="false" title="线条粗细">3px</button>
-	<button type="button" data-menu="color" aria-expanded="false" title="颜色"><span class="fairy-post-swatch"></span>颜色</button>
+	<button type="button" data-menu="color" aria-expanded="false" title="调色板"><span class="fairy-post-swatch"></span>颜色</button>
 	<div id="${SIZE_METER_ID}" title="当前画布 PNG Base64 大小" role="progressbar" aria-valuemin="0" aria-valuemax="${MAX_B64_CHARS}" aria-valuenow="0">
 		<div id="${SIZE_TRACK_ID}"><div id="${SIZE_FILL_ID}"></div></div>
 		<div id="${SIZE_TEXT_ID}">0.0KB/${(MAX_B64_CHARS / 1024).toFixed(1)}KB</div>
@@ -367,7 +385,7 @@ export function createDoodleFeature(app) {
 					undoCanvas();
 					break;
 				case "clear":
-					resetCanvas();
+					clearCanvasWithHistory();
 					break;
 				case "image":
 					openImagePicker();
@@ -593,7 +611,7 @@ export function createDoodleFeature(app) {
 		closeMenus();
 		clearStatus();
 
-		const fontSize = TEXT_SIZES.includes(state.textSize) ? state.textSize : DEFAULT_TEXT_SIZE;
+		const fontSize = normalizeSizeValue(state.textSize, getSizeSpec("text"));
 		state.textPlacement = {
 			stage: 1,
 			x: point.x,
@@ -1050,6 +1068,8 @@ export function createDoodleFeature(app) {
 		if (!menu.hidden) {
 			closeMenus();
 		} else {
+			if (name === "size") updateSizeButton();
+			if (name === "color") updateColorMenu();
 			openMenu(name);
 		}
 	}
@@ -1071,9 +1091,8 @@ export function createDoodleFeature(app) {
 		}
 	}
 
-	function updateSizeButton() {
+	function updateSizeButtonLabel() {
 		const button = getMenuButton("size");
-		const menu = getMenu("size");
 		const isText = state.tool === "text";
 		const isBucket = state.tool === "bucket";
 
@@ -1082,13 +1101,37 @@ export function createDoodleFeature(app) {
 			button.textContent = isText ? `${state.textSize}px` : `${state.size}px`;
 			button.title = isText ? "文字大小" : "线条粗细";
 		}
+	}
 
-		if (menu) {
+	function updateSizeButton() {
+		const menu = getMenu("size");
+		const isText = state.tool === "text";
+		updateSizeButtonLabel();
+		if (!menu) return;
+
+		const advanced = getSizeControlMode() === "advanced";
+		menu.classList.toggle("is-advanced-size", advanced);
+		if (advanced) {
+			const spec = getSizeSpec(isText ? "text" : "brush");
+			menu.innerHTML = advancedSizeMenuMarkup(
+				spec,
+				isText ? state.textSize : state.size,
+			);
+			bindAdvancedSizeMenu(menu, spec, {
+				getValue: () => (spec.kind === "text" ? state.textSize : state.size),
+				setValue: (value) => {
+					if (spec.kind === "text") state.textSize = value;
+					else state.size = value;
+					updateSizeButtonLabel();
+				},
+			});
+		} else {
 			menu.innerHTML = isText
 				? TEXT_SIZES.map((size) => `<button type="button" data-text-size="${size}">${size}px</button>`).join("")
 				: BRUSH_SIZES.map((size) => `<button type="button" data-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("");
-			menu.hidden = true;
 		}
+		menu.hidden = true;
+		updateMenuSelections();
 	}
 
 	function updateColorButton() {
@@ -1096,9 +1139,31 @@ export function createDoodleFeature(app) {
 		const swatch = button?.querySelector(".fairy-post-swatch");
 		if (swatch) swatch.style.background = state.color;
 		if (button) {
-			const color = BRUSH_COLORS.find((item) => item.value === state.color);
-			button.title = color ? `颜色：${color.name}` : "颜色";
+			button.title = "调色板";
+			button.setAttribute("aria-label", "调色板");
 		}
+	}
+
+	function updateColorMenu() {
+		if (!state.panel) return;
+		const menu = getMenu("color");
+		if (!menu) return;
+		const advanced = getPaletteMode() === "advanced";
+		menu.classList.toggle("is-advanced-palette", advanced);
+		if (advanced) {
+			menu.innerHTML = advancedPaletteMenuMarkup(state.color);
+			bindAdvancedPaletteMenu(menu, {
+				getColor: () => state.color,
+				setColor: (color) => {
+					state.color = color;
+					updateColorButton();
+				},
+			});
+			return;
+		}
+		menu.innerHTML = BRUSH_COLORS.map((color) => (
+			`<button type="button" class="fairy-post-color-option" data-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`
+		)).join("");
 	}
 
 	function updateMenuSelections() {
@@ -1908,7 +1973,17 @@ export function createDoodleFeature(app) {
 		finishImagePlacement();
 	}
 
-	function resetCanvas() {
+	function clearCanvasWithHistory() {
+		if (!state.ctx) return;
+		if (getClearHistoryOnClear()) {
+			resetCanvas();
+			return;
+		}
+		pushHistory();
+		resetCanvas(true);
+	}
+
+	function resetCanvas(preserveHistory = false) {
 		if (state.textPlacement) cancelTextPlacement();
 		const ctx = state.ctx;
 		if (!ctx) return;
@@ -1924,16 +1999,18 @@ export function createDoodleFeature(app) {
 		ctx.lineJoin = "round";
 
 		clearStatus();
-		state.history.length = 0;
+		if (!preserveHistory) state.history.length = 0;
 		updateUndoButton();
 		setDirty(false);
 		scheduleSizeMeterUpdate();
 	}
 
 	function updateUndoButton() {
+		const limit = getHistoryStepLimit();
+		trimHistory(state.history, limit);
 		if (!state.undoBtn) return;
 		const count = state.history.length;
-		state.undoBtn.textContent = `撤销 ${count}/${state.historyLimit}`;
+		state.undoBtn.textContent = formatUndoButtonText(count, limit);
 		state.undoBtn.disabled = count === 0;
 	}
 
@@ -1947,9 +2024,6 @@ export function createDoodleFeature(app) {
 				imageData,
 				dirty: state.dirty,
 			});
-			if (state.history.length > state.historyLimit) {
-				state.history.splice(0, state.history.length - state.historyLimit);
-			}
 			updateUndoButton();
 		} catch (error) {
 			console.warn("[FairyPost] history snapshot failed", error);
@@ -1958,6 +2032,7 @@ export function createDoodleFeature(app) {
 
 	function undoCanvas() {
 		if (!state.ctx || state.textPlacement || state.placement || state.imageLoading) return;
+		updateUndoButton();
 		const snapshot = state.history.pop();
 		if (!snapshot) {
 			updateUndoButton();

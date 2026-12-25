@@ -2,6 +2,7 @@ import {
 	DEFAULT_FUNCTION_ICON_VISIBILITY,
 	FUNCTION_ICON_KEYS,
 } from "./function-icons.js";
+import { USE_V2_UI } from "../constants.js";
 
 const EXTENSION_SETTINGS_KEY = "FairyPost";
 
@@ -22,6 +23,28 @@ export const DOODLE_SCALE_MODES = Object.freeze({
 
 export const DEFAULT_DOODLE_SCALE_MODE = "original";
 export const DEFAULT_DOODLE_SCALE_PERCENT = DOODLE_SCALE_MODES[DEFAULT_DOODLE_SCALE_MODE];
+export const DEFAULT_CLEAR_HISTORY_ON_CLEAR = true;
+export const SIZE_CONTROL_MODES = Object.freeze({
+	simple: "simple",
+	advanced: "advanced",
+});
+export const DEFAULT_SIZE_CONTROL_MODE = SIZE_CONTROL_MODES.simple;
+export const HISTORY_LIMIT_MODES = Object.freeze({
+	unlimited: "unlimited",
+	ten: "10",
+	three: "3",
+});
+export const DEFAULT_HISTORY_LIMIT_MODE = HISTORY_LIMIT_MODES.three;
+export const PALETTE_MODES = Object.freeze({
+	simple: "simple",
+	advanced: "advanced",
+});
+export const DEFAULT_PALETTE_MODE = PALETTE_MODES.simple;
+export const UI_MODES = Object.freeze({
+	embedded: "embedded",
+	floating: "floating",
+});
+export const DEFAULT_UI_MODE = USE_V2_UI ? UI_MODES.embedded : UI_MODES.floating;
 
 const settingsListeners = new Set();
 
@@ -96,6 +119,35 @@ function normalizeFunctionIcons(value) {
 	return result;
 }
 
+function normalizeClearHistoryOnClear(value) {
+	return typeof value === "boolean" ? value : DEFAULT_CLEAR_HISTORY_ON_CLEAR;
+}
+
+function normalizeSizeControlMode(value) {
+	return value === SIZE_CONTROL_MODES.advanced
+		? SIZE_CONTROL_MODES.advanced
+		: DEFAULT_SIZE_CONTROL_MODE;
+}
+
+function normalizeHistoryLimitMode(value) {
+	if (value === HISTORY_LIMIT_MODES.unlimited
+		|| value === HISTORY_LIMIT_MODES.ten
+		|| value === HISTORY_LIMIT_MODES.three) {
+		return value;
+	}
+	return DEFAULT_HISTORY_LIMIT_MODE;
+}
+
+function normalizeUiMode(value) {
+	if (value === UI_MODES.embedded || value === UI_MODES.floating) return value;
+	return DEFAULT_UI_MODE;
+}
+
+function normalizePaletteMode(value) {
+	if (value === PALETTE_MODES.simple || value === PALETTE_MODES.advanced) return value;
+	return DEFAULT_PALETTE_MODE;
+}
+
 function getRawSettings() {
 	const raw = window.Player?.ExtensionSettings?.[EXTENSION_SETTINGS_KEY];
 	return raw && typeof raw === "object" ? raw : null;
@@ -142,6 +194,11 @@ export function getFairyPostSettings() {
 		doodleScaleMode: doodle.mode,
 		doodleScalePercent: doodle.value,
 		functionIcons: normalizeFunctionIcons(raw?.functionIcons),
+		clearHistoryOnClear: normalizeClearHistoryOnClear(raw?.clearHistoryOnClear),
+		sizeControlMode: normalizeSizeControlMode(raw?.sizeControlMode),
+		historyLimitMode: normalizeHistoryLimitMode(raw?.historyLimitMode),
+		paletteMode: normalizePaletteMode(raw?.paletteMode),
+		defaultUiMode: normalizeUiMode(raw?.defaultUiMode),
 	};
 }
 
@@ -155,6 +212,31 @@ export function getDoodleScalePercent() {
 
 export function getFunctionIconVisibility() {
 	return getFairyPostSettings().functionIcons;
+}
+
+export function getClearHistoryOnClear() {
+	return getFairyPostSettings().clearHistoryOnClear;
+}
+
+export function getSizeControlMode() {
+	return getFairyPostSettings().sizeControlMode;
+}
+
+export function getHistoryLimitMode() {
+	return getFairyPostSettings().historyLimitMode;
+}
+
+export function getHistoryStepLimit() {
+	const mode = getHistoryLimitMode();
+	return mode === HISTORY_LIMIT_MODES.unlimited ? null : Number(mode);
+}
+
+export function getDefaultUiMode() {
+	return getFairyPostSettings().defaultUiMode;
+}
+
+export function getPaletteMode() {
+	return getFairyPostSettings().paletteMode;
 }
 
 export function updateFairyPostEmojiMaxHeight(mode, customValue) {
@@ -200,6 +282,54 @@ export function updateFairyPostFunctionIcon(key, visible) {
 			[key]: visible,
 		},
 	});
+}
+
+export function updateFairyPostClearHistoryOnClear(value) {
+	if (typeof value !== "boolean") return null;
+	return writeSettings({
+		...getRawSettings(),
+		clearHistoryOnClear: value,
+	});
+}
+
+export function updateFairyPostSizeControlMode(mode) {
+	if (mode !== SIZE_CONTROL_MODES.simple && mode !== SIZE_CONTROL_MODES.advanced) return null;
+	return writeSettings({
+		...getRawSettings(),
+		sizeControlMode: mode,
+	});
+}
+
+export function updateFairyPostHistoryLimitMode(mode) {
+	if (mode !== HISTORY_LIMIT_MODES.unlimited
+		&& mode !== HISTORY_LIMIT_MODES.ten
+		&& mode !== HISTORY_LIMIT_MODES.three) {
+		return null;
+	}
+	return writeSettings({
+		...getRawSettings(),
+		historyLimitMode: mode,
+	});
+}
+
+export function updateFairyPostDefaultUiMode(mode) {
+	if (mode !== UI_MODES.embedded && mode !== UI_MODES.floating) return null;
+	return writeSettings({
+		...getRawSettings(),
+		defaultUiMode: mode,
+	});
+}
+
+export function updateFairyPostPaletteMode(mode) {
+	if (mode !== PALETTE_MODES.simple && mode !== PALETTE_MODES.advanced) return null;
+	return writeSettings({
+		...getRawSettings(),
+		paletteMode: mode,
+	});
+}
+
+export function resetFairyPostSettings() {
+	return writeSettings({});
 }
 
 export function subscribeFairyPostSettings(listener) {

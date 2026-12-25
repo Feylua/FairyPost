@@ -53,6 +53,7 @@ export const bubble = {
 	snapshot: null,
 	history: [],
 	dirty: false,
+	visible: true,
 	sizeTimer: null,
 	statusTimer: null,
 	textEditor: null,

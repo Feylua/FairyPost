@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.6.8
+// @version      1.6.10
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -23,7 +23,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.6.8";
+  var MOD_VERSION = "1.6.10";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -517,6 +517,28 @@
   });
   var DEFAULT_DOODLE_SCALE_MODE = "original";
   var DEFAULT_DOODLE_SCALE_PERCENT = DOODLE_SCALE_MODES[DEFAULT_DOODLE_SCALE_MODE];
+  var DEFAULT_CLEAR_HISTORY_ON_CLEAR = true;
+  var SIZE_CONTROL_MODES = Object.freeze({
+    simple: "simple",
+    advanced: "advanced"
+  });
+  var DEFAULT_SIZE_CONTROL_MODE = SIZE_CONTROL_MODES.simple;
+  var HISTORY_LIMIT_MODES = Object.freeze({
+    unlimited: "unlimited",
+    ten: "10",
+    three: "3"
+  });
+  var DEFAULT_HISTORY_LIMIT_MODE = HISTORY_LIMIT_MODES.three;
+  var PALETTE_MODES = Object.freeze({
+    simple: "simple",
+    advanced: "advanced"
+  });
+  var DEFAULT_PALETTE_MODE = PALETTE_MODES.simple;
+  var UI_MODES = Object.freeze({
+    embedded: "embedded",
+    floating: "floating"
+  });
+  var DEFAULT_UI_MODE = USE_V2_UI ? UI_MODES.embedded : UI_MODES.floating;
   var settingsListeners = /* @__PURE__ */ new Set();
   function normalizePositiveHeight(value) {
     const height = Number(value);
@@ -580,6 +602,26 @@
     }
     return result;
   }
+  function normalizeClearHistoryOnClear(value) {
+    return typeof value === "boolean" ? value : DEFAULT_CLEAR_HISTORY_ON_CLEAR;
+  }
+  function normalizeSizeControlMode(value) {
+    return value === SIZE_CONTROL_MODES.advanced ? SIZE_CONTROL_MODES.advanced : DEFAULT_SIZE_CONTROL_MODE;
+  }
+  function normalizeHistoryLimitMode(value) {
+    if (value === HISTORY_LIMIT_MODES.unlimited || value === HISTORY_LIMIT_MODES.ten || value === HISTORY_LIMIT_MODES.three) {
+      return value;
+    }
+    return DEFAULT_HISTORY_LIMIT_MODE;
+  }
+  function normalizeUiMode(value) {
+    if (value === UI_MODES.embedded || value === UI_MODES.floating) return value;
+    return DEFAULT_UI_MODE;
+  }
+  function normalizePaletteMode(value) {
+    if (value === PALETTE_MODES.simple || value === PALETTE_MODES.advanced) return value;
+    return DEFAULT_PALETTE_MODE;
+  }
   function getRawSettings() {
     const raw = window.Player?.ExtensionSettings?.[EXTENSION_SETTINGS_KEY];
     return raw && typeof raw === "object" ? raw : null;
@@ -620,7 +662,12 @@
       emojiMaxHeight: emoji.value,
       doodleScaleMode: doodle.mode,
       doodleScalePercent: doodle.value,
-      functionIcons: normalizeFunctionIcons(raw?.functionIcons)
+      functionIcons: normalizeFunctionIcons(raw?.functionIcons),
+      clearHistoryOnClear: normalizeClearHistoryOnClear(raw?.clearHistoryOnClear),
+      sizeControlMode: normalizeSizeControlMode(raw?.sizeControlMode),
+      historyLimitMode: normalizeHistoryLimitMode(raw?.historyLimitMode),
+      paletteMode: normalizePaletteMode(raw?.paletteMode),
+      defaultUiMode: normalizeUiMode(raw?.defaultUiMode)
     };
   }
   function getEmojiMaxHeight() {
@@ -628,6 +675,25 @@
   }
   function getDoodleScalePercent() {
     return getFairyPostSettings().doodleScalePercent;
+  }
+  function getClearHistoryOnClear() {
+    return getFairyPostSettings().clearHistoryOnClear;
+  }
+  function getSizeControlMode() {
+    return getFairyPostSettings().sizeControlMode;
+  }
+  function getHistoryLimitMode() {
+    return getFairyPostSettings().historyLimitMode;
+  }
+  function getHistoryStepLimit() {
+    const mode = getHistoryLimitMode();
+    return mode === HISTORY_LIMIT_MODES.unlimited ? null : Number(mode);
+  }
+  function getDefaultUiMode() {
+    return getFairyPostSettings().defaultUiMode;
+  }
+  function getPaletteMode() {
+    return getFairyPostSettings().paletteMode;
   }
   function updateFairyPostEmojiMaxHeight(mode, customValue) {
     const normalized = normalizeEmojiSetting({
@@ -666,6 +732,46 @@
         [key]: visible
       }
     });
+  }
+  function updateFairyPostClearHistoryOnClear(value) {
+    if (typeof value !== "boolean") return null;
+    return writeSettings({
+      ...getRawSettings(),
+      clearHistoryOnClear: value
+    });
+  }
+  function updateFairyPostSizeControlMode(mode) {
+    if (mode !== SIZE_CONTROL_MODES.simple && mode !== SIZE_CONTROL_MODES.advanced) return null;
+    return writeSettings({
+      ...getRawSettings(),
+      sizeControlMode: mode
+    });
+  }
+  function updateFairyPostHistoryLimitMode(mode) {
+    if (mode !== HISTORY_LIMIT_MODES.unlimited && mode !== HISTORY_LIMIT_MODES.ten && mode !== HISTORY_LIMIT_MODES.three) {
+      return null;
+    }
+    return writeSettings({
+      ...getRawSettings(),
+      historyLimitMode: mode
+    });
+  }
+  function updateFairyPostDefaultUiMode(mode) {
+    if (mode !== UI_MODES.embedded && mode !== UI_MODES.floating) return null;
+    return writeSettings({
+      ...getRawSettings(),
+      defaultUiMode: mode
+    });
+  }
+  function updateFairyPostPaletteMode(mode) {
+    if (mode !== PALETTE_MODES.simple && mode !== PALETTE_MODES.advanced) return null;
+    return writeSettings({
+      ...getRawSettings(),
+      paletteMode: mode
+    });
+  }
+  function resetFairyPostSettings() {
+    return writeSettings({});
   }
   function subscribeFairyPostSettings(listener) {
     if (typeof listener !== "function") return () => {
@@ -2798,6 +2904,7 @@
     snapshot: null,
     history: [],
     dirty: false,
+    visible: true,
     sizeTimer: null,
     statusTimer: null,
     textEditor: null,
@@ -2839,15 +2946,17 @@
   function sendBubbleState(target = 0) {
     if (!isInRoom2()) return false;
     const content = bubble.savedContentBase64 || "";
-    if (content && content.length > BUBBLE_SIZE_LIMIT) return false;
+    const visible = bubble.visible !== false;
+    const shown = Boolean(content) && visible;
+    if (shown && content.length > BUBBLE_SIZE_LIMIT) return false;
     const member = Number(target) || 0;
     if (member && member === selfMemberNumber3()) return false;
     const entry = {
       Tag: BUBBLE_CONTENT,
       V: PROTO,
       MV: MOD_VERSION,
-      Has: Boolean(content),
-      D: content,
+      Has: shown,
+      D: shown ? content : "",
       PX: bubble.headConfirmed.posX,
       PY: bubble.headConfirmed.posY,
       SX: bubble.headConfirmed.scaleX,
@@ -2881,7 +2990,7 @@
       Tag: BUBBLE_SETTINGS_CONTENT,
       V: PROTO,
       MV: MOD_VERSION,
-      Has: Boolean(bubble.savedContentBase64),
+      Has: Boolean(bubble.savedContentBase64) && bubble.visible !== false,
       PX: bubble.headConfirmed.posX,
       PY: bubble.headConfirmed.posY,
       SX: bubble.headConfirmed.scaleX,
@@ -2963,6 +3072,7 @@
     const member = Number(C?.MemberNumber) || 0;
     if (!member || !bubble.backgroundImage) return null;
     const isSelf = member === selfMemberNumber3();
+    if (isSelf && !bubble.visible) return null;
     const settings = isSelf ? bubble.headDraft : bubble.remoteBubbles.get(member);
     const content = isSelf ? bubble.savedContentImage : bubble.imageCache.get(settings?.imageKey)?.image;
     if (!settings || !content) return null;
@@ -3055,6 +3165,7 @@
     if (!member || !bubble.backgroundUrl) return;
     if (typeof window.DrawImageResize !== "function") return;
     const isSelf = member === selfMemberNumber3();
+    if (isSelf && !bubble.visible) return;
     const settings = isSelf ? bubble.headDraft : bubble.remoteBubbles.get(member);
     const content = isSelf ? bubble.savedContentImage : bubble.imageCache.get(settings?.imageKey)?.image;
     if (!settings || !content) return;
@@ -3325,6 +3436,374 @@
     return { cancelled: false, fileName: `${baseName}.png`, mime: "image/png", fallback: true };
   }
 
+  // src/core/history.js
+  function trimHistory(history, limit) {
+    if (!Array.isArray(history)) return history;
+    if (limit == null || !Number.isFinite(Number(limit))) return history;
+    const max = Math.max(0, Math.floor(Number(limit)));
+    if (history.length > max) {
+      history.splice(0, history.length - max);
+    }
+    return history;
+  }
+  function formatUndoButtonText(count, limit) {
+    const steps = Math.max(0, Math.floor(Number(count) || 0));
+    if (limit == null || !Number.isFinite(Number(limit))) {
+      return `\u64A4\u9500 ${steps > 99 ? "99+" : steps}`;
+    }
+    return `\u64A4\u9500 ${steps}/${Number(limit)}`;
+  }
+
+  // src/ui/size-controls.js
+  var SIZE_LEVEL_STEP = 1e-3;
+  var BRUSH_SIZE_SPEC = Object.freeze({
+    kind: "brush",
+    label: "\u7B14\u5C16\u7C97\u7EC6",
+    min: 1,
+    max: 25,
+    levelMax: 4
+  });
+  var TEXT_SIZE_SPEC = Object.freeze({
+    kind: "text",
+    label: "\u5B57\u53F7",
+    min: 1,
+    max: 100,
+    levelMax: 9
+  });
+  function getSizeSpec(kind) {
+    return kind === "text" ? TEXT_SIZE_SPEC : BRUSH_SIZE_SPEC;
+  }
+  function normalizeSizeValue(value, spec) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return spec.min;
+    return clamp(Math.round(numeric), spec.min, spec.max);
+  }
+  function sizeLevelToPx(level, spec) {
+    const numeric = Number(level);
+    const clamped = clamp(Number.isFinite(numeric) ? numeric : 0, 0, spec.levelMax);
+    return clamp(Math.round((1 + clamped) ** 2), spec.min, spec.max);
+  }
+  function sizePxToLevel(value, spec) {
+    const px = normalizeSizeValue(value, spec);
+    return clamp(Math.sqrt(px) - 1, 0, spec.levelMax);
+  }
+  function advancedSizeMenuMarkup(spec, value) {
+    const px = normalizeSizeValue(value, spec);
+    const level = sizePxToLevel(px, spec);
+    return `<div class="fairy-post-size-advanced" data-size-kind="${spec.kind}">
+		<div class="fairy-post-size-slider-wrap">
+			<input type="range" class="fairy-post-size-range" data-size-range aria-label="${spec.label}" aria-orientation="vertical" aria-valuetext="${px}px" min="0" max="${spec.levelMax}" step="${SIZE_LEVEL_STEP}" value="${level.toFixed(3)}">
+		</div>
+		<label class="fairy-post-size-number">
+			<input type="number" class="fairy-post-size-input" data-size-input aria-label="${spec.label}" min="${spec.min}" max="${spec.max}" step="1" inputmode="numeric" value="${px}">
+		</label>
+	</div>`;
+  }
+  function bindAdvancedSizeMenu(menu, spec, callbacks = {}) {
+    const range = menu.querySelector("[data-size-range]");
+    const input = menu.querySelector("[data-size-input]");
+    if (!range || !input) return;
+    const getValue = typeof callbacks.getValue === "function" ? callbacks.getValue : () => spec.min;
+    const setValue = typeof callbacks.setValue === "function" ? callbacks.setValue : () => {
+    };
+    function readCurrent() {
+      return normalizeSizeValue(getValue(), spec);
+    }
+    function syncControls(value, source) {
+      const px = normalizeSizeValue(value, spec);
+      if (source !== "range") range.value = String(sizePxToLevel(px, spec));
+      if (source !== "input") input.value = String(px);
+      range.setAttribute("aria-valuetext", `${px}px`);
+      setValue(px);
+    }
+    range.addEventListener("input", () => {
+      syncControls(sizeLevelToPx(Number(range.value), spec), "range");
+    });
+    range.addEventListener("change", () => {
+      syncControls(sizeLevelToPx(Number(range.value), spec), "range");
+    });
+    input.addEventListener("input", () => {
+      const raw = input.value.trim();
+      if (!/^\d+$/.test(raw)) return;
+      const px = Number(raw);
+      if (px < spec.min || px > spec.max) return;
+      syncControls(px, "input");
+    });
+    input.addEventListener("change", () => {
+      const raw = input.value.trim();
+      const parsed = raw === "" ? Number.NaN : Number(raw);
+      syncControls(
+        Number.isFinite(parsed) ? Math.round(parsed) : readCurrent(),
+        ""
+      );
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      input.blur();
+    });
+    const initial = readCurrent();
+    input.value = String(initial);
+    range.value = String(sizePxToLevel(initial, spec));
+    range.setAttribute("aria-valuetext", `${initial}px`);
+  }
+
+  // src/ui/color-palette.js
+  var HUE_BOARD_SIZE = 132;
+  var DEFAULT_PALETTE_STATE = Object.freeze({ x: 0.5, y: 0.5, brightness: 0 });
+  var WHITE_PALETTE_STATE = Object.freeze({ x: 0.5, y: 0.5, brightness: 1 });
+  function clampUnit(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return 0;
+    return clamp(numeric, 0, 1);
+  }
+  function normalizeHexColor(value) {
+    const text = String(value ?? "").trim();
+    const match = /^#?([0-9a-f]{6})$/i.exec(text);
+    return match ? `#${match[1].toLowerCase()}` : null;
+  }
+  function hexToRgb(hex) {
+    const normalized = normalizeHexColor(hex);
+    if (!normalized) return null;
+    const value = Number.parseInt(normalized.slice(1), 16);
+    return {
+      r: value >> 16 & 255,
+      g: value >> 8 & 255,
+      b: value & 255
+    };
+  }
+  function rgbToHex(rgb) {
+    const toByte = (value) => Math.round(clamp(Number(value) || 0, 0, 255)).toString(16).padStart(2, "0");
+    return `#${toByte(rgb?.r)}${toByte(rgb?.g)}${toByte(rgb?.b)}`;
+  }
+  function huePointToFullColor(x, y) {
+    const px = clampUnit(x);
+    const py = clampUnit(y);
+    const max = Math.max(px, py);
+    const denominator = px + py + 1 - max;
+    const rawR = px / denominator;
+    const rawG = py / denominator;
+    const rawB = (1 - max) / denominator;
+    const rawMax = Math.max(rawR, rawG, rawB);
+    const scale = rawMax > 0 ? 255 / rawMax : 0;
+    return {
+      r: rawR * scale,
+      g: rawG * scale,
+      b: rawB * scale
+    };
+  }
+  function huePointToColor(x, y, brightness) {
+    const full = huePointToFullColor(x, y);
+    const factor = clampUnit(brightness);
+    return {
+      r: full.r * factor,
+      g: full.g * factor,
+      b: full.b * factor
+    };
+  }
+  function palettePositionFromColor(hex) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return null;
+    const maxChannel = Math.max(rgb.r, rgb.g, rgb.b);
+    if (maxChannel <= 0) return null;
+    const r = rgb.r / maxChannel;
+    const g = rgb.g / maxChannel;
+    const b = rgb.b / maxChannel;
+    const sum = r + g + b;
+    const redShare = r / sum;
+    const greenShare = g / sum;
+    const minRedGreen = Math.min(redShare, greenShare);
+    const denominator = 1 - minRedGreen;
+    if (denominator <= 0) return null;
+    return {
+      x: clampUnit(redShare / denominator),
+      y: clampUnit(greenShare / denominator),
+      brightness: clampUnit(maxChannel / 255)
+    };
+  }
+  function paletteStateFromColor(hex) {
+    const normalized = normalizeHexColor(hex) || "#000000";
+    const position = palettePositionFromColor(normalized);
+    return {
+      color: normalized,
+      x: position?.x ?? DEFAULT_PALETTE_STATE.x,
+      y: position?.y ?? DEFAULT_PALETTE_STATE.y,
+      brightness: position?.brightness ?? DEFAULT_PALETTE_STATE.brightness
+    };
+  }
+  function rgbCss(rgb) {
+    return `rgb(${Math.round(rgb.r)}, ${Math.round(rgb.g)}, ${Math.round(rgb.b)})`;
+  }
+  function brightnessGradient(x, y) {
+    const full = huePointToFullColor(x, y);
+    return `linear-gradient(to bottom, ${rgbCss(full)}, rgb(0, 0, 0))`;
+  }
+  function advancedPaletteMenuMarkup(color) {
+    const state2 = paletteStateFromColor(color);
+    const hex = state2.color.slice(1).toUpperCase();
+    return `<div class="fairy-post-palette" data-palette-root>
+		<div class="fairy-post-palette-hue-wrap">
+			<canvas class="fairy-post-palette-hue" data-palette-hue width="${HUE_BOARD_SIZE}" height="${HUE_BOARD_SIZE}" role="img" aria-label="\u8272\u76F8\u677F"></canvas>
+			<span class="fairy-post-palette-hue-marker" data-palette-hue-marker style="left:${(state2.x * 100).toFixed(2)}%;top:${(state2.y * 100).toFixed(2)}%"></span>
+		</div>
+		<div class="fairy-post-palette-brightness-wrap">
+			<div class="fairy-post-palette-brightness-gradient" data-palette-brightness-gradient style="background:${brightnessGradient(state2.x, state2.y)}"></div>
+			<input type="range" class="fairy-post-palette-brightness" data-palette-brightness min="0" max="1" step="0.001" value="${state2.brightness.toFixed(3)}" aria-label="\u4EAE\u5EA6" aria-orientation="vertical" aria-valuetext="${Math.round(state2.brightness * 100)}%">
+		</div>
+		<label class="fairy-post-palette-hex">
+			<span>#</span>
+			<input type="text" class="fairy-post-palette-hex-input" data-palette-hex maxlength="7" value="${hex}" spellcheck="false" autocomplete="off" autocapitalize="characters" aria-label="\u5341\u516D\u8FDB\u5236 RGB \u989C\u8272\u4EE3\u7801">
+		</label>
+		<button type="button" class="fairy-post-palette-white" data-palette-white title="\u767D\u8272" aria-label="\u767D\u8272"></button>
+	</div>`;
+  }
+  function drawHueBoard(canvas) {
+    const context = canvas?.getContext?.("2d");
+    if (!context) return;
+    const width = canvas.width;
+    const height = canvas.height;
+    const image = context.createImageData(width, height);
+    const data = image.data;
+    let offset = 0;
+    for (let y = 0; y < height; y += 1) {
+      const py = height > 1 ? y / (height - 1) : 0;
+      for (let x = 0; x < width; x += 1) {
+        const px = width > 1 ? x / (width - 1) : 0;
+        const color = huePointToFullColor(px, py);
+        data[offset] = Math.round(color.r);
+        data[offset + 1] = Math.round(color.g);
+        data[offset + 2] = Math.round(color.b);
+        data[offset + 3] = 255;
+        offset += 4;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  }
+  function bindAdvancedPaletteMenu(menu, callbacks = {}) {
+    const hueCanvas = menu.querySelector("[data-palette-hue]");
+    const hueMarker = menu.querySelector("[data-palette-hue-marker]");
+    const brightnessInput = menu.querySelector("[data-palette-brightness]");
+    const brightnessLayer = menu.querySelector("[data-palette-brightness-gradient]");
+    const hexInput = menu.querySelector("[data-palette-hex]");
+    const whiteButton = menu.querySelector("[data-palette-white]");
+    if (!hueCanvas || !hueMarker || !brightnessInput || !brightnessLayer || !hexInput || !whiteButton) {
+      return;
+    }
+    const getColor = typeof callbacks.getColor === "function" ? callbacks.getColor : () => "#000000";
+    const setColor = typeof callbacks.setColor === "function" ? callbacks.setColor : () => {
+    };
+    let state2 = paletteStateFromColor(getColor());
+    let currentHex = state2.color;
+    let huePointerId = null;
+    function syncVisuals({ updateHex = true } = {}) {
+      hueMarker.style.left = `${(state2.x * 100).toFixed(2)}%`;
+      hueMarker.style.top = `${(state2.y * 100).toFixed(2)}%`;
+      brightnessLayer.style.background = brightnessGradient(state2.x, state2.y);
+      brightnessInput.value = state2.brightness.toFixed(3);
+      brightnessInput.setAttribute("aria-valuetext", `${Math.round(state2.brightness * 100)}%`);
+      if (updateHex) {
+        hexInput.value = currentHex.slice(1).toUpperCase();
+      }
+    }
+    function applyState(nextState, options = {}) {
+      state2 = {
+        x: clampUnit(nextState.x),
+        y: clampUnit(nextState.y),
+        brightness: clampUnit(nextState.brightness)
+      };
+      currentHex = normalizeHexColor(options.color) || rgbToHex(huePointToColor(state2.x, state2.y, state2.brightness));
+      syncVisuals({ updateHex: options.updateHex !== false });
+      setColor(currentHex);
+    }
+    function updateHueFromPointer(event) {
+      const rect = hueCanvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      applyState({
+        x: (event.clientX - rect.left) / rect.width,
+        y: (event.clientY - rect.top) / rect.height,
+        brightness: state2.brightness
+      });
+    }
+    hueCanvas.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      huePointerId = event.pointerId;
+      try {
+        hueCanvas.setPointerCapture(event.pointerId);
+      } catch {
+      }
+      event.preventDefault();
+      updateHueFromPointer(event);
+    });
+    hueCanvas.addEventListener("pointermove", (event) => {
+      if (huePointerId !== event.pointerId) return;
+      event.preventDefault();
+      updateHueFromPointer(event);
+    });
+    const endHuePointer = (event) => {
+      if (huePointerId !== event.pointerId) return;
+      huePointerId = null;
+      try {
+        hueCanvas.releasePointerCapture(event.pointerId);
+      } catch {
+      }
+    };
+    hueCanvas.addEventListener("pointerup", endHuePointer);
+    hueCanvas.addEventListener("pointercancel", endHuePointer);
+    const onBrightnessInput = () => {
+      applyState({
+        x: state2.x,
+        y: state2.y,
+        brightness: brightnessInput.value
+      });
+    };
+    brightnessInput.addEventListener("input", onBrightnessInput);
+    brightnessInput.addEventListener("change", onBrightnessInput);
+    function applyHexInput(canonicalize) {
+      const parsed = normalizeHexColor(hexInput.value);
+      if (!parsed) {
+        if (canonicalize) hexInput.value = currentHex.slice(1).toUpperCase();
+        return;
+      }
+      if (parsed === "#000000") {
+        applyState({
+          x: state2.x,
+          y: state2.y,
+          brightness: 0
+        }, {
+          color: parsed,
+          updateHex: false
+        });
+      } else {
+        const position = palettePositionFromColor(parsed);
+        if (!position) {
+          if (canonicalize) hexInput.value = currentHex.slice(1).toUpperCase();
+          return;
+        }
+        applyState(position, {
+          color: parsed,
+          updateHex: false
+        });
+      }
+      if (canonicalize) hexInput.value = currentHex.slice(1).toUpperCase();
+    }
+    hexInput.addEventListener("input", () => applyHexInput(false));
+    hexInput.addEventListener("change", () => applyHexInput(true));
+    hexInput.addEventListener("blur", () => applyHexInput(true));
+    hexInput.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      hexInput.blur();
+    });
+    whiteButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      applyState({ ...WHITE_PALETTE_STATE }, { color: "#ffffff" });
+    });
+    drawHueBoard(hueCanvas);
+    syncVisuals();
+  }
+
   // src/bubble/ui.js
   function getBubbleFontFamily() {
     try {
@@ -3361,11 +3840,21 @@
     }
   }
   function updateBubbleUndoButton() {
+    const limit = getHistoryStepLimit();
+    trimHistory(bubble.history, limit);
     if (!bubble.toolbar) return;
     const button = bubble.toolbar.querySelector('[data-bubble-action="undo"]');
     if (!button) return;
-    button.textContent = `\u64A4\u9500 ${bubble.history.length}/${HISTORY_LIMIT}`;
+    button.textContent = formatUndoButtonText(bubble.history.length, limit);
     button.disabled = bubble.history.length === 0;
+  }
+  function updateBubbleVisibilityButton() {
+    const button = bubble.panel?.querySelector('[data-bubble-action="toggle-visibility"]');
+    if (!button) return;
+    const hidden = bubble.visible === false;
+    button.textContent = hidden ? "\u663E\u793A" : "\u9690\u85CF";
+    button.title = hidden ? "\u663E\u793A\u6C14\u6CE1" : "\u9690\u85CF\u6C14\u6CE1\uFF08\u6C14\u6CE1\u4ECD\u4FDD\u7559\u5728\u9884\u89C8\u533A\uFF09";
+    button.disabled = !bubble.savedContentBase64;
   }
   function updateBubbleSaveButton() {
     if (!bubble.toolbar) return;
@@ -3467,7 +3956,6 @@
       }
     }
     bubble.history.push({ imageData, dirty: Boolean(dirtyBefore) });
-    if (bubble.history.length > HISTORY_LIMIT) bubble.history.shift();
     updateBubbleUndoButton();
   }
   function scheduleBubbleSizeUpdate() {
@@ -3527,11 +4015,36 @@
   }
   function updateBubbleColorButton() {
     if (!bubble.toolbar) return;
-    const swatch = bubble.toolbar.querySelector(".fairy-post-swatch");
+    const button = bubble.toolbar.querySelector('[data-bubble-menu="color"]');
+    const swatch = button?.querySelector(".fairy-post-swatch");
     if (swatch) swatch.style.background = bubble.color;
+    if (button) {
+      button.title = "\u8C03\u8272\u677F";
+      button.setAttribute("aria-label", "\u8C03\u8272\u677F");
+    }
     for (const option of bubble.toolbar.querySelectorAll("[data-bubble-color]")) {
       option.classList.toggle("is-active", option.dataset.bubbleColor === bubble.color);
     }
+  }
+  function updateBubbleColorMenu() {
+    if (!bubble.toolbar) return;
+    const menu = bubble.toolbar.querySelector('.fairy-post-menu[data-menu-panel="color"]');
+    if (!menu) return;
+    const advanced = getPaletteMode() === "advanced";
+    menu.classList.toggle("is-advanced-palette", advanced);
+    if (advanced) {
+      menu.innerHTML = advancedPaletteMenuMarkup(bubble.color);
+      bindAdvancedPaletteMenu(menu, {
+        getColor: () => bubble.color,
+        setColor: (color) => {
+          bubble.color = color;
+          updateBubbleColorButton();
+        }
+      });
+    } else {
+      menu.innerHTML = BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-bubble-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("");
+    }
+    updateBubbleColorButton();
   }
   function updateBubbleToolButton() {
     if (!bubble.toolbar) return;
@@ -3552,7 +4065,26 @@
     if (!bubble.toolbar) return;
     const menu = bubble.toolbar.querySelector('.fairy-post-menu[data-menu-panel="size"]');
     if (!menu) return;
-    if (bubble.tool === "text") {
+    const isText = bubble.tool === "text";
+    const advanced = getSizeControlMode() === "advanced";
+    menu.classList.toggle("is-advanced-size", advanced);
+    if (advanced) {
+      const spec = getSizeSpec(isText ? "text" : "brush");
+      menu.innerHTML = advancedSizeMenuMarkup(
+        spec,
+        isText ? bubble.textSize : bubble.size
+      );
+      bindAdvancedSizeMenu(menu, spec, {
+        getValue: () => spec.kind === "text" ? bubble.textSize : bubble.size,
+        setValue: (value) => {
+          if (spec.kind === "text") bubble.textSize = value;
+          else bubble.size = value;
+          updateBubbleSizeButton();
+        }
+      });
+      return;
+    }
+    if (isText) {
       menu.innerHTML = TEXT_SIZES.map((size) => `<button type="button" data-bubble-text-size="${size}">${size}px</button>`).join("");
     } else {
       menu.innerHTML = BRUSH_SIZES.map((size) => `<button type="button" data-bubble-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("");
@@ -3571,6 +4103,7 @@
     updateBubbleColorButton();
     updateBubbleUndoButton();
     updateBubbleSaveButton();
+    updateBubbleVisibilityButton();
   }
 
   // src/bubble/text.js
@@ -4275,6 +4808,7 @@
     image.src = `data:image/png;base64,${contentBase64}`;
     bubble.savedContentBase64 = contentBase64;
     bubble.savedContentImage = image;
+    updateBubbleVisibilityButton();
     announceBubble();
     setBubbleStatus("");
   }
@@ -4311,9 +4845,18 @@
     bubble.previewCtx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
     bubble.savedContentBase64 = "";
     bubble.savedContentImage = null;
+    bubble.visible = true;
+    updateBubbleVisibilityButton();
     rebuildBubbleCharacter(selfMemberNumber3());
     announceBubble();
     setBubbleStatus("");
+  }
+  function toggleBubbleVisibility() {
+    if (!bubble.savedContentBase64) return;
+    bubble.visible = !bubble.visible;
+    rebuildBubbleCharacter(selfMemberNumber3());
+    updateBubbleVisibilityButton();
+    announceBubble();
   }
 
   // src/bubble/tools.js
@@ -4528,6 +5071,7 @@
   }
   function undoBubble() {
     if (!bubble.ctx || bubble.textEditor) return;
+    updateBubbleUndoButton();
     const entry = bubble.history.pop();
     if (!entry) {
       updateBubbleUndoButton();
@@ -4544,8 +5088,10 @@
   function clearBubbleBoard() {
     cancelBubbleText();
     if (!bubble.ctx) return;
+    const clearHistory = getClearHistoryOnClear();
+    if (!clearHistory) pushBubbleHistory();
     bubble.ctx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
-    bubble.history.length = 0;
+    if (clearHistory) bubble.history.length = 0;
     updateBubbleUndoButton();
     setBubbleDirty(false);
     scheduleBubbleSizeUpdate();
@@ -4577,7 +5123,8 @@
 		</div>
 	</div>
 	<div class="fairy-post-bubble-actions">
-		<div class="fairy-post-bubble-settings">
+		<div class="fairy-post-bubble-settings-box">
+			<div class="fairy-post-bubble-settings">
 			<div class="fairy-post-bubble-setting-title">\u4F4D\u7F6E</div>
 			<label class="fairy-post-bubble-setting-row" title="\u76F8\u5BF9\u89D2\u8272\u753B\u5E03\u4E2D\u5FC3\u7684\u50CF\u7D20\u504F\u79FB">
 				<span>X</span>
@@ -4600,9 +5147,13 @@
 				<input type="number" data-bubble-setting="scaleY" step="0.0001" min="${MIN_HEAD_SCALE}" max="${MAX_HEAD_SCALE}" inputmode="decimal" value="${bubble.headDraft.scaleY}" aria-label="\u6C14\u6CE1\u5927\u5C0F Y \u6BD4\u4F8B">
 				<span class="fairy-post-bubble-setting-unit">\xD7</span>
 			</label>
+			</div>
+			<button type="button" data-bubble-action="confirm-settings" disabled title="\u786E\u8BA4\u5E76\u53D1\u9001\u4F4D\u7F6E\u4E0E\u5927\u5C0F\u8BBE\u7F6E">\u786E\u8BA4\u66F4\u6539</button>
 		</div>
-		<button type="button" data-bubble-action="confirm-settings" disabled title="\u786E\u8BA4\u5E76\u53D1\u9001\u4F4D\u7F6E\u4E0E\u5927\u5C0F\u8BBE\u7F6E">\u786E\u8BA4\u66F4\u6539</button>
-		<button type="button" class="fairy-post-bubble-delete" data-bubble-action="delete" title="\u5220\u9664\u5F53\u524D\u6C14\u6CE1">\u5220\u9664\u6C14\u6CE1</button>
+		<div class="fairy-post-bubble-delete-row">
+			<button type="button" data-bubble-action="toggle-visibility" title="\u9690\u85CF\u6C14\u6CE1\uFF08\u6C14\u6CE1\u4ECD\u4FDD\u7559\u5728\u9884\u89C8\u533A\uFF09">\u9690\u85CF</button>
+			<button type="button" class="fairy-post-bubble-delete" data-bubble-action="delete" title="\u5220\u9664\u5F53\u524D\u6C14\u6CE1">\u5220\u9664</button>
+		</div>
 	</div>
 </div>
 <div class="fairy-post-bubble-placement" hidden>
@@ -4623,7 +5174,7 @@
 	</button>
 	<button type="button" data-bubble-menu="tool" aria-expanded="false" title="\u9009\u62E9\u5DE5\u5177">\u753B\u7B14</button>
 	<button type="button" data-bubble-menu="size" aria-expanded="false" title="\u7EBF\u6761\u7C97\u7EC6">3px</button>
-	<button type="button" data-bubble-menu="color" aria-expanded="false" title="\u989C\u8272"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
+	<button type="button" data-bubble-menu="color" aria-expanded="false" title="\u8C03\u8272\u677F"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
 	<div id="${SIZE_METER_ID2}" class="fairy-post-bubble-size-meter" title="\u88C1\u526A\u540E\u5185\u5BB9 PNG Base64 \u5927\u5C0F" role="progressbar" aria-valuemin="0" aria-valuemax="${BUBBLE_SIZE_LIMIT}" aria-valuenow="0">
 		<div id="${SIZE_TRACK_ID2}" class="fairy-post-bubble-size-track"><div id="${SIZE_FILL_ID2}" class="fairy-post-bubble-size-fill"></div></div>
 		<div id="${SIZE_TEXT_ID2}" class="fairy-post-bubble-size-text">0.0KB/${formatKb2(BUBBLE_SIZE_LIMIT)}</div>
@@ -4736,6 +5287,8 @@
     const action = target.closest("[data-bubble-action]")?.dataset.bubbleAction;
     if (action === "delete") {
       deleteBubblePreview();
+    } else if (action === "toggle-visibility") {
+      toggleBubbleVisibility();
     } else if (action === "confirm-settings") {
       confirmBubbleHeadSettings();
     }
@@ -4768,6 +5321,8 @@
       const menu = bubble.toolbar?.querySelector(`.fairy-post-menu[data-menu-panel="${name}"]`);
       if (!menu) return;
       const open = menu.hidden;
+      if (open && name === "size") updateBubbleSizeMenu();
+      if (open && name === "color") updateBubbleColorMenu();
       closeBubbleMenus();
       menu.hidden = !open;
       menuButton.setAttribute("aria-expanded", open ? "true" : "false");
@@ -8646,7 +9201,6 @@
       sendBtn: null,
       undoBtn: null,
       history: [],
-      historyLimit: 3,
       drawing: false,
       dirty: false,
       size: DEFAULT_BRUSH_WIDTH,
@@ -8675,6 +9229,8 @@
       if (!state2.panel) return;
       closeMenus();
       clearStatus();
+      updateSizeButton();
+      updateUndoButton();
       state2.panel.hidden = false;
       state2.panel.style.visibility = "hidden";
       app.ui.getLauncher("doodle")?.setAttribute("aria-expanded", "true");
@@ -8757,7 +9313,7 @@
 	</button>
 	<button type="button" data-menu="tool" aria-expanded="false" title="\u9009\u62E9\u5DE5\u5177">\u753B\u7B14</button>
 	<button type="button" data-menu="size" aria-expanded="false" title="\u7EBF\u6761\u7C97\u7EC6">3px</button>
-	<button type="button" data-menu="color" aria-expanded="false" title="\u989C\u8272"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
+	<button type="button" data-menu="color" aria-expanded="false" title="\u8C03\u8272\u677F"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
 	<div id="${SIZE_METER_ID}" title="\u5F53\u524D\u753B\u5E03 PNG Base64 \u5927\u5C0F" role="progressbar" aria-valuemin="0" aria-valuemax="${MAX_B64_CHARS}" aria-valuenow="0">
 		<div id="${SIZE_TRACK_ID}"><div id="${SIZE_FILL_ID}"></div></div>
 		<div id="${SIZE_TEXT_ID}">0.0KB/${(MAX_B64_CHARS / 1024).toFixed(1)}KB</div>
@@ -8917,7 +9473,7 @@
             undoCanvas();
             break;
           case "clear":
-            resetCanvas();
+            clearCanvasWithHistory();
             break;
           case "image":
             openImagePicker();
@@ -9100,7 +9656,7 @@
       if (!overlay || !content || !drag || !rotate) return;
       closeMenus();
       clearStatus();
-      const fontSize = TEXT_SIZES.includes(state2.textSize) ? state2.textSize : DEFAULT_TEXT_SIZE;
+      const fontSize = normalizeSizeValue(state2.textSize, getSizeSpec("text"));
       state2.textPlacement = {
         stage: 1,
         x: point.x,
@@ -9479,6 +10035,8 @@
       if (!menu.hidden) {
         closeMenus();
       } else {
+        if (name === "size") updateSizeButton();
+        if (name === "color") updateColorMenu();
         openMenu(name);
       }
     }
@@ -9498,9 +10056,8 @@
         }
       }
     }
-    function updateSizeButton() {
+    function updateSizeButtonLabel() {
       const button = getMenuButton("size");
-      const menu = getMenu("size");
       const isText = state2.tool === "text";
       const isBucket = state2.tool === "bucket";
       if (button) {
@@ -9508,19 +10065,61 @@
         button.textContent = isText ? `${state2.textSize}px` : `${state2.size}px`;
         button.title = isText ? "\u6587\u5B57\u5927\u5C0F" : "\u7EBF\u6761\u7C97\u7EC6";
       }
-      if (menu) {
+    }
+    function updateSizeButton() {
+      const menu = getMenu("size");
+      const isText = state2.tool === "text";
+      updateSizeButtonLabel();
+      if (!menu) return;
+      const advanced = getSizeControlMode() === "advanced";
+      menu.classList.toggle("is-advanced-size", advanced);
+      if (advanced) {
+        const spec = getSizeSpec(isText ? "text" : "brush");
+        menu.innerHTML = advancedSizeMenuMarkup(
+          spec,
+          isText ? state2.textSize : state2.size
+        );
+        bindAdvancedSizeMenu(menu, spec, {
+          getValue: () => spec.kind === "text" ? state2.textSize : state2.size,
+          setValue: (value) => {
+            if (spec.kind === "text") state2.textSize = value;
+            else state2.size = value;
+            updateSizeButtonLabel();
+          }
+        });
+      } else {
         menu.innerHTML = isText ? TEXT_SIZES.map((size) => `<button type="button" data-text-size="${size}">${size}px</button>`).join("") : BRUSH_SIZES.map((size) => `<button type="button" data-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("");
-        menu.hidden = true;
       }
+      menu.hidden = true;
+      updateMenuSelections();
     }
     function updateColorButton() {
       const button = getMenuButton("color");
       const swatch = button?.querySelector(".fairy-post-swatch");
       if (swatch) swatch.style.background = state2.color;
       if (button) {
-        const color = BRUSH_COLORS.find((item) => item.value === state2.color);
-        button.title = color ? `\u989C\u8272\uFF1A${color.name}` : "\u989C\u8272";
+        button.title = "\u8C03\u8272\u677F";
+        button.setAttribute("aria-label", "\u8C03\u8272\u677F");
       }
+    }
+    function updateColorMenu() {
+      if (!state2.panel) return;
+      const menu = getMenu("color");
+      if (!menu) return;
+      const advanced = getPaletteMode() === "advanced";
+      menu.classList.toggle("is-advanced-palette", advanced);
+      if (advanced) {
+        menu.innerHTML = advancedPaletteMenuMarkup(state2.color);
+        bindAdvancedPaletteMenu(menu, {
+          getColor: () => state2.color,
+          setColor: (color) => {
+            state2.color = color;
+            updateColorButton();
+          }
+        });
+        return;
+      }
+      menu.innerHTML = BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("");
     }
     function updateMenuSelections() {
       if (!state2.panel) return;
@@ -10218,7 +10817,16 @@
       state2.ctx.drawImage(output, 0, 0);
       finishImagePlacement();
     }
-    function resetCanvas() {
+    function clearCanvasWithHistory() {
+      if (!state2.ctx) return;
+      if (getClearHistoryOnClear()) {
+        resetCanvas();
+        return;
+      }
+      pushHistory();
+      resetCanvas(true);
+    }
+    function resetCanvas(preserveHistory = false) {
       if (state2.textPlacement) cancelTextPlacement();
       const ctx = state2.ctx;
       if (!ctx) return;
@@ -10231,15 +10839,17 @@
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       clearStatus();
-      state2.history.length = 0;
+      if (!preserveHistory) state2.history.length = 0;
       updateUndoButton();
       setDirty(false);
       scheduleSizeMeterUpdate();
     }
     function updateUndoButton() {
+      const limit = getHistoryStepLimit();
+      trimHistory(state2.history, limit);
       if (!state2.undoBtn) return;
       const count = state2.history.length;
-      state2.undoBtn.textContent = `\u64A4\u9500 ${count}/${state2.historyLimit}`;
+      state2.undoBtn.textContent = formatUndoButtonText(count, limit);
       state2.undoBtn.disabled = count === 0;
     }
     function pushHistory() {
@@ -10252,9 +10862,6 @@
           imageData,
           dirty: state2.dirty
         });
-        if (state2.history.length > state2.historyLimit) {
-          state2.history.splice(0, state2.history.length - state2.historyLimit);
-        }
         updateUndoButton();
       } catch (error) {
         console.warn("[FairyPost] history snapshot failed", error);
@@ -10262,6 +10869,7 @@
     }
     function undoCanvas() {
       if (!state2.ctx || state2.textPlacement || state2.placement || state2.imageLoading) return;
+      updateUndoButton();
       const snapshot = state2.history.pop();
       if (!snapshot) {
         updateUndoButton();
@@ -10440,7 +11048,7 @@
       }
       scheduleSizeMeterUpdate();
     }
-    function hexToRgb(hex) {
+    function hexToRgb2(hex) {
       const match = /^#([0-9a-f]{6})$/i.exec(String(hex));
       if (!match) return { r: 0, g: 0, b: 0 };
       const value = Number.parseInt(match[1], 16);
@@ -10463,7 +11071,7 @@
         return false;
       }
       const data = imageData.data;
-      const fill = hexToRgb(hex);
+      const fill = hexToRgb2(hex);
       const startIndex = (y0 * state2.boardW + x0) * 4;
       const target = [
         data[startIndex],
@@ -11042,16 +11650,70 @@
   var OPTION_STRIDE = 300;
   var OPTION_HEIGHT = 64;
   var INPUT_WIDTH_REFERENCE = 240;
+  var TAB_DEFS = [
+    { key: "display", label: "\u754C\u9762\u4E0E\u663E\u793A" },
+    { key: "board", label: "\u753B\u677F\u8BBE\u7F6E" }
+  ];
+  var TAB_BUTTON_Y = 150;
+  var TAB_BUTTON_WIDTH = 280;
+  var TAB_BUTTON_HEIGHT = 60;
+  var TAB_BUTTON_GAP = 20;
+  var RESET_BUTTON = Object.freeze({
+    x: 1500,
+    y: TAB_BUTTON_Y,
+    width: 280,
+    height: TAB_BUTTON_HEIGHT
+  });
+  var RESET_CONFIRM_MESSAGE = "\u662F\u5426\u91CD\u7F6EFairyPost\u7684\u6240\u6709\u504F\u597D\u8BBE\u7F6E\uFF1F";
+  var RESET_DIALOG = Object.freeze({
+    width: 820,
+    height: 230,
+    buttonWidth: 180,
+    buttonHeight: 60,
+    buttonGap: 40,
+    messageY: 95,
+    buttonY: 145
+  });
+  var CONTENT_VIEW_TOP = 230;
+  var CONTENT_BOTTOM_GAP = 50;
+  var CONTENT_ERROR_BOTTOM_PADDING = 24;
+  var SETTINGS_PANEL_BOTTOM = 940;
+  var SETTINGS_PANEL_RIGHT = 1950;
+  var SCROLLBAR_WIDTH = 20;
+  var SCROLLBAR_RIGHT_MARGIN = 24;
+  var SCROLLBAR_MIN_THUMB = 48;
+  var SCROLLBAR_HIT_PADDING = 6;
   var FUNCTION_VISIBILITY_SECTION = {
     title: "\u663E\u793A\u7684\u529F\u80FD\u56FE\u6807",
     description: "(\u5C06\u54EA\u4E9B\u529F\u80FD\u663E\u793A\u5728\u804A\u5929\u5FEB\u6377\u680F\u4E2D)",
-    titleY: 600,
-    descriptionY: 632,
-    gridY: 656,
+    titleY: 870,
+    descriptionY: 902,
+    gridY: 926,
     rowGap: 76,
     columns: 5,
     hitWidth: 280,
-    errorY: 830
+    errorY: 1100
+  };
+  var DEFAULT_UI_SECTION = {
+    key: "defaultUiMode",
+    title: "\u9ED8\u8BA4UI\u6837\u5F0F",
+    description: "\u767B\u9646\u65F6\u9ED8\u8BA4\u7684UI\u6837\u5F0F\uFF0C\u5237\u65B0\u751F\u6548",
+    titleY: 270,
+    descriptionY: 302,
+    optionY: 326,
+    errorY: 420,
+    options: [
+      { label: "\u5D4C\u5165UI", value: UI_MODES.embedded },
+      { label: "\u60AC\u6D6EUI", value: UI_MODES.floating }
+    ],
+    hitWidths: [280, 280],
+    defaultValue: DEFAULT_UI_MODE,
+    read(settings) {
+      return settings.defaultUiMode;
+    },
+    save(value) {
+      return updateFairyPostDefaultUiMode(value);
+    }
   };
   var EMOJI_MAX_HEIGHT_OPTIONS = [
     { mode: "unlimited", label: "\u65E0\u9650\u5236" },
@@ -11070,10 +11732,10 @@
       key: "emoji",
       title: "\u8868\u60C5\u5305\u56FE\u7247\u6700\u5927\u9AD8\u5EA6",
       description: "(\u53EA\u5F71\u54CD\u672C\u5730\u804A\u5929\u6846\u4E2D\u8868\u60C5\u5305\u7684\u663E\u793A\u9AD8\u5EA6)",
-      titleY: 200,
-      descriptionY: 232,
-      optionY: 256,
-      errorY: 350,
+      titleY: 470,
+      descriptionY: 502,
+      optionY: 526,
+      errorY: 620,
       options: EMOJI_MAX_HEIGHT_OPTIONS,
       hitWidths: [280, 280, 280, 280, 210],
       inputId: "fairy-post-emoji-max-height-input",
@@ -11097,10 +11759,10 @@
       key: "doodle",
       title: "\u6D82\u9E26\u663E\u793A\u5927\u5C0F",
       description: "(\u53EA\u5F71\u54CD\u672C\u5730\u804A\u5929\u6846\u4E2D\u6D82\u9E26\u7684\u5927\u5C0F)",
-      titleY: 400,
-      descriptionY: 432,
-      optionY: 456,
-      errorY: 550,
+      titleY: 670,
+      descriptionY: 702,
+      optionY: 726,
+      errorY: 820,
       options: DOODLE_SCALE_OPTIONS,
       hitWidths: [280, 280, 210],
       inputId: "fairy-post-doodle-scale-input",
@@ -11121,6 +11783,91 @@
       }
     }
   ];
+  var SIZE_CONTROL_SECTION = {
+    key: "sizeControlMode",
+    title: "\u7B14\u5C16\u4E0E\u5B57\u53F7\u529F\u80FD",
+    description: "\u7B80\u6613\u7248\u63D0\u4F9B\u9884\u5236\u6570\u503C\uFF0C\u9AD8\u7EA7\u7248\u53EF\u81EA\u7531\u8C03\u8282",
+    titleY: 270,
+    descriptionY: 302,
+    optionY: 326,
+    errorY: 420,
+    options: [
+      { label: "\u7B80\u6613", value: SIZE_CONTROL_MODES.simple },
+      { label: "\u9AD8\u7EA7", value: SIZE_CONTROL_MODES.advanced }
+    ],
+    hitWidths: [280, 280],
+    defaultValue: DEFAULT_SIZE_CONTROL_MODE,
+    read(settings) {
+      return settings.sizeControlMode;
+    },
+    save(value) {
+      return updateFairyPostSizeControlMode(value);
+    }
+  };
+  var CLEAR_HISTORY_SECTION = {
+    key: "clearHistory",
+    title: "\u6E05\u7A7A\u529F\u80FD",
+    description: "\u6E05\u7A7A\u753B\u677F\u65F6\u662F\u5426\u6E05\u7A7A\u5386\u53F2\u8BB0\u5F55",
+    titleY: 870,
+    descriptionY: 902,
+    optionY: 926,
+    errorY: 1020,
+    options: [
+      { label: "\u6E05\u7A7A\u5386\u53F2", value: true },
+      { label: "\u53EA\u6E05\u7A7A\u753B\u677F", value: false }
+    ],
+    hitWidths: [280, 280],
+    defaultValue: DEFAULT_CLEAR_HISTORY_ON_CLEAR,
+    read(settings) {
+      return settings.clearHistoryOnClear !== false;
+    },
+    save(value) {
+      return updateFairyPostClearHistoryOnClear(value);
+    }
+  };
+  var UNDO_FUNCTION_SECTION = {
+    key: "historyLimitMode",
+    title: "\u64A4\u9500\u529F\u80FD",
+    description: "\u8BB0\u5F55\u7684\u5386\u53F2\u6B65\u6570\uFF0C\u53EF\u80FD\u5BFC\u81F4\u5185\u5B58\u5360\u7528\u589E\u52A0",
+    titleY: 670,
+    descriptionY: 702,
+    optionY: 726,
+    errorY: 820,
+    options: [
+      { label: "\u65E0\u9650\u5236", value: HISTORY_LIMIT_MODES.unlimited },
+      { label: "10\u6B21", value: HISTORY_LIMIT_MODES.ten },
+      { label: "3\u6B21", value: HISTORY_LIMIT_MODES.three }
+    ],
+    hitWidths: [280, 280, 280],
+    defaultValue: DEFAULT_HISTORY_LIMIT_MODE,
+    read(settings) {
+      return settings.historyLimitMode;
+    },
+    save(value) {
+      return updateFairyPostHistoryLimitMode(value);
+    }
+  };
+  var PALETTE_FUNCTION_SECTION = {
+    key: "paletteMode",
+    title: "\u8C03\u8272\u677F\u529F\u80FD",
+    description: "\u7B80\u6613\u7248\u63D0\u4F9B\u9884\u5236\u989C\u8272\uFF0C\u9AD8\u7EA7\u7248\u53EF\u81EA\u7531\u8C03\u8282",
+    titleY: 470,
+    descriptionY: 502,
+    optionY: 526,
+    errorY: 620,
+    options: [
+      { label: "\u7B80\u6613", value: PALETTE_MODES.simple },
+      { label: "\u9AD8\u7EA7", value: PALETTE_MODES.advanced }
+    ],
+    hitWidths: [280, 280],
+    defaultValue: DEFAULT_PALETTE_MODE,
+    read(settings) {
+      return settings.paletteMode;
+    },
+    save(value) {
+      return updateFairyPostPaletteMode(value);
+    }
+  };
   function parsePositiveInteger(value) {
     const text = String(value ?? "").trim();
     if (!/^\d+$/.test(text)) return null;
@@ -11143,8 +11890,66 @@
     }
     return null;
   }
+  function getContentViewport() {
+    const height = Number(MainCanvas?.height) || 1e3;
+    const top = CONTENT_VIEW_TOP;
+    const bottom = Math.max(top, height - CONTENT_BOTTOM_GAP);
+    return { top, bottom, height: bottom - top };
+  }
+  function getSectionContentBottom(section) {
+    const config = section?.config || {};
+    let bottom = 0;
+    if (Number.isFinite(config.optionY)) {
+      bottom = Math.max(bottom, config.optionY + OPTION_HEIGHT);
+    }
+    if (Number.isFinite(config.gridY)) {
+      const columns = Math.max(1, Number(config.columns) || 1);
+      const rows = Math.max(1, Math.ceil(FUNCTION_ICONS.length / columns));
+      const rowGap = Number(config.rowGap) || 0;
+      bottom = Math.max(bottom, config.gridY + (rows - 1) * rowGap + OPTION_HEIGHT);
+    }
+    if (Number.isFinite(config.errorY)) {
+      bottom = Math.max(bottom, config.errorY + CONTENT_ERROR_BOTTOM_PADDING);
+    }
+    return bottom;
+  }
+  function getSectionsContentBottom(sections) {
+    let bottom = 0;
+    for (const section of sections) {
+      bottom = Math.max(bottom, getSectionContentBottom(section));
+    }
+    return bottom;
+  }
+  function isMouseInContentRect(x, y, width, height, scrollOffset = 0) {
+    const contentY = MouseY + (Number(scrollOffset) || 0);
+    return MouseX >= x && MouseX <= x + width && contentY >= y && contentY <= y + height;
+  }
+  function getCanvasPoint(event) {
+    const canvas = MainCanvas?.canvas;
+    const rect = canvas?.getBoundingClientRect?.();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      const width = Number(MainCanvas.width) || 2e3;
+      const height = Number(MainCanvas.height) || 1e3;
+      return {
+        x: (event.clientX - rect.left) / rect.width * width,
+        y: (event.clientY - rect.top) / rect.height * height
+      };
+    }
+    if (typeof MouseX === "number" && typeof MouseY === "number") {
+      return { x: MouseX, y: MouseY };
+    }
+    return null;
+  }
+  function normalizeWheelDelta(event) {
+    const delta = Number(event?.deltaY) || 0;
+    if (!delta) return 0;
+    if (event.deltaMode === 1) return delta * 32;
+    if (event.deltaMode === 2) return delta * 600;
+    return delta;
+  }
   function createSettingSection(config) {
     let input = null;
+    let scrollOffset = 0;
     const state2 = {
       mode: config.defaultMode,
       customDraft: config.defaultDraft,
@@ -11160,13 +11965,21 @@
     }
     function positionInput() {
       if (!input) return;
+      const viewport = getContentViewport();
+      const rowTop = config.optionY - scrollOffset;
+      const rowBottom = rowTop + OPTION_HEIGHT;
+      const visible = rowTop >= viewport.top && rowBottom <= viewport.bottom;
       if (typeof ElementPosition === "function") {
-        ElementPosition(
-          config.inputId,
-          config.inputCenterX,
-          config.optionY + OPTION_HEIGHT / 2,
-          INPUT_WIDTH_REFERENCE
-        );
+        if (visible) {
+          ElementPosition(
+            config.inputId,
+            config.inputCenterX,
+            config.optionY + OPTION_HEIGHT / 2 - scrollOffset,
+            INPUT_WIDTH_REFERENCE
+          );
+        } else {
+          ElementPosition(config.inputId, -999, -999, INPUT_WIDTH_REFERENCE);
+        }
       }
       applyInputWidth();
     }
@@ -11327,10 +12140,10 @@
         DrawText(state2.error, OPTION_START_X, config.errorY, "Red", "Gray");
       }
     }
-    function click() {
+    function click(scrollOffsetValue = 0) {
       for (let index = 0; index < config.options.length; index++) {
         const x = OPTION_START_X + index * OPTION_STRIDE;
-        if (MouseIn(x, config.optionY, config.hitWidths[index], OPTION_HEIGHT)) {
+        if (isMouseInContentRect(x, config.optionY, config.hitWidths[index], OPTION_HEIGHT, scrollOffsetValue)) {
           selectMode(config.options[index].mode);
           return true;
         }
@@ -11346,6 +12159,10 @@
     function resize() {
       if (state2.mode === "custom") positionInput();
     }
+    function setScrollOffset(value) {
+      scrollOffset = Number(value) || 0;
+      if (state2.mode === "custom") positionInput();
+    }
     return {
       config,
       state: state2,
@@ -11354,7 +12171,8 @@
       click,
       exit,
       unload,
-      resize
+      resize,
+      setScrollOffset
     };
   }
   function createFunctionVisibilitySection(config) {
@@ -11392,11 +12210,11 @@
         DrawText(state2.error, OPTION_START_X, config.errorY, "Red", "Gray");
       }
     }
-    function click() {
+    function click(scrollOffsetValue = 0) {
       for (let index = 0; index < FUNCTION_ICONS.length; index++) {
         const item = FUNCTION_ICONS[index];
         const { x, y } = itemPosition(index);
-        if (!MouseIn(x, y, config.hitWidth, OPTION_HEIGHT)) continue;
+        if (!isMouseInContentRect(x, y, config.hitWidth, OPTION_HEIGHT, scrollOffsetValue)) continue;
         state2.error = "";
         const next = state2.visibility[item.key] === false;
         const saved = updateFairyPostFunctionIcon(item.key, next);
@@ -11426,21 +12244,431 @@
       resize
     };
   }
+  function createBoardOptionSection(config) {
+    const state2 = {
+      selected: config.defaultValue,
+      error: ""
+    };
+    function load(settings) {
+      state2.selected = config.read(settings);
+      state2.error = "";
+    }
+    function draw(previousFont) {
+      DrawText(config.title, OPTION_START_X, config.titleY, "Black", "Gray");
+      MainCanvas.font = getSmallerFont(previousFont);
+      DrawText(config.description, OPTION_START_X, config.descriptionY, "Gray", "Silver");
+      MainCanvas.font = previousFont;
+      config.options.forEach((option, index) => {
+        DrawCheckbox(
+          OPTION_START_X + index * OPTION_STRIDE,
+          config.optionY,
+          OPTION_HEIGHT,
+          OPTION_HEIGHT,
+          option.label,
+          state2.selected === option.value
+        );
+      });
+      if (state2.error) {
+        DrawText(state2.error, OPTION_START_X, config.errorY, "Red", "Gray");
+      }
+    }
+    function click(scrollOffsetValue = 0) {
+      for (let index = 0; index < config.options.length; index++) {
+        const hit = isMouseInContentRect(
+          OPTION_START_X + index * OPTION_STRIDE,
+          config.optionY,
+          config.hitWidths[index],
+          OPTION_HEIGHT,
+          scrollOffsetValue
+        );
+        if (!hit) continue;
+        state2.error = "";
+        const saved = config.save(config.options[index].value);
+        if (!saved) {
+          state2.error = "\u8BBE\u7F6E\u4FDD\u5B58\u5931\u8D25";
+          return true;
+        }
+        state2.selected = config.read(saved);
+        return true;
+      }
+      return false;
+    }
+    function exit() {
+    }
+    function unload() {
+    }
+    function resize() {
+    }
+    return {
+      config,
+      state: state2,
+      load,
+      draw,
+      click,
+      exit,
+      unload,
+      resize
+    };
+  }
   function createPreferenceSettingsFeature(app) {
     let registeredSetting = null;
     let registerTimer = null;
     let registerAttempts = 0;
-    const sections = [
+    const displaySections = [
+      createBoardOptionSection(DEFAULT_UI_SECTION),
       ...SETTING_SECTIONS.map((config) => createSettingSection(config)),
       createFunctionVisibilitySection(FUNCTION_VISIBILITY_SECTION)
     ];
+    const boardSections = [
+      createBoardOptionSection(SIZE_CONTROL_SECTION),
+      createBoardOptionSection(PALETTE_FUNCTION_SECTION),
+      createBoardOptionSection(UNDO_FUNCTION_SECTION),
+      createBoardOptionSection(CLEAR_HISTORY_SECTION)
+    ];
+    const sectionsByTab = {
+      display: displaySections,
+      board: boardSections
+    };
+    const allSections = [...displaySections, ...boardSections];
+    let activeTab = TAB_DEFS[0].key;
+    let resetConfirmOpen = false;
+    const scrollByTab = Object.fromEntries(TAB_DEFS.map((tab) => [tab.key, 0]));
+    let interactionBound = false;
+    let scrollbarDrag = null;
+    let suppressScrollbarClick = false;
+    function getTabRect(index) {
+      return {
+        x: OPTION_START_X + index * (TAB_BUTTON_WIDTH + TAB_BUTTON_GAP),
+        y: TAB_BUTTON_Y,
+        width: TAB_BUTTON_WIDTH,
+        height: TAB_BUTTON_HEIGHT
+      };
+    }
+    function getActiveSections() {
+      return sectionsByTab[activeTab] || [];
+    }
+    function getMaxScroll(tabKey) {
+      const sections = sectionsByTab[tabKey] || [];
+      const contentBottom = getSectionsContentBottom(sections);
+      return Math.max(0, contentBottom - getContentViewport().bottom);
+    }
+    function clampScroll(tabKey, value) {
+      const max = getMaxScroll(tabKey);
+      return Math.max(0, Math.min(max, Number(value) || 0));
+    }
+    function applyScrollToActiveSections() {
+      const offset = scrollByTab[activeTab] || 0;
+      for (const section of getActiveSections()) {
+        section.setScrollOffset?.(offset);
+      }
+    }
+    function getScrollbarMetrics() {
+      const maxScroll = getMaxScroll(activeTab);
+      if (maxScroll <= 0) return null;
+      const viewport = getContentViewport();
+      const contentBottom = getSectionsContentBottom(getActiveSections());
+      const contentHeight = Math.max(viewport.height, contentBottom - viewport.top);
+      const trackTop = viewport.top + 8;
+      const trackBottom = Math.max(
+        trackTop,
+        Math.min(viewport.bottom, SETTINGS_PANEL_BOTTOM) - 8
+      );
+      const trackHeight = trackBottom - trackTop;
+      const thumbHeight = Math.min(
+        trackHeight,
+        Math.max(
+          SCROLLBAR_MIN_THUMB,
+          Math.round(trackHeight * (viewport.height / contentHeight))
+        )
+      );
+      const scroll = scrollByTab[activeTab] || 0;
+      const thumbTop = trackTop + Math.round(scroll / maxScroll * (trackHeight - thumbHeight));
+      return {
+        x: SETTINGS_PANEL_RIGHT - SCROLLBAR_RIGHT_MARGIN - SCROLLBAR_WIDTH,
+        trackTop,
+        trackHeight,
+        thumbTop,
+        thumbHeight,
+        width: SCROLLBAR_WIDTH
+      };
+    }
+    function drawContentScrollbar() {
+      const metrics = getScrollbarMetrics();
+      if (!metrics) return;
+      DrawRect(metrics.x, metrics.trackTop, metrics.width, metrics.trackHeight, "#cccccc");
+      DrawRect(metrics.x, metrics.thumbTop, metrics.width, metrics.thumbHeight, "#555555");
+    }
+    function onWheel(event) {
+      if (resetConfirmOpen) return;
+      const maxScroll = getMaxScroll(activeTab);
+      if (maxScroll <= 0) return;
+      const point = getCanvasPoint(event);
+      if (!point) return;
+      const viewport = getContentViewport();
+      if (point.y < viewport.top || point.y > viewport.bottom) return;
+      const delta = normalizeWheelDelta(event);
+      if (!delta) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = clampScroll(activeTab, (scrollByTab[activeTab] || 0) + delta);
+      if (next === scrollByTab[activeTab]) return;
+      scrollByTab[activeTab] = next;
+      applyScrollToActiveSections();
+    }
+    function isPointInScrollbar(point, metrics) {
+      return point.x >= metrics.x - SCROLLBAR_HIT_PADDING && point.x <= metrics.x + metrics.width + SCROLLBAR_HIT_PADDING && point.y >= metrics.trackTop && point.y <= metrics.trackTop + metrics.trackHeight;
+    }
+    function updateScrollbarFromDrag(point) {
+      if (!scrollbarDrag) return;
+      const metrics = getScrollbarMetrics();
+      const maxScroll = getMaxScroll(activeTab);
+      if (!metrics || maxScroll <= 0) {
+        scrollbarDrag = null;
+        return;
+      }
+      const range = metrics.trackHeight - metrics.thumbHeight;
+      if (range <= 0) return;
+      const thumbTop = Math.max(
+        metrics.trackTop,
+        Math.min(metrics.trackTop + range, point.y - scrollbarDrag.offsetY)
+      );
+      const next = clampScroll(
+        activeTab,
+        Math.round((thumbTop - metrics.trackTop) / range * maxScroll)
+      );
+      if (next === scrollByTab[activeTab]) return;
+      scrollByTab[activeTab] = next;
+      applyScrollToActiveSections();
+    }
+    function onPointerDown(event) {
+      if (resetConfirmOpen) return;
+      if (event.button !== 0) return;
+      const metrics = getScrollbarMetrics();
+      const point = getCanvasPoint(event);
+      if (!metrics || !point || !isPointInScrollbar(point, metrics)) {
+        suppressScrollbarClick = false;
+        return;
+      }
+      const maxScroll = getMaxScroll(activeTab);
+      if (maxScroll <= 0) return;
+      const onThumb = point.y >= metrics.thumbTop && point.y <= metrics.thumbTop + metrics.thumbHeight;
+      scrollbarDrag = {
+        pointerId: event.pointerId,
+        offsetY: onThumb ? point.y - metrics.thumbTop : metrics.thumbHeight / 2
+      };
+      suppressScrollbarClick = true;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!onThumb) updateScrollbarFromDrag(point);
+    }
+    function onPointerMove(event) {
+      if (!scrollbarDrag || event.pointerId !== scrollbarDrag.pointerId) return;
+      if (resetConfirmOpen) {
+        scrollbarDrag = null;
+        return;
+      }
+      const point = getCanvasPoint(event);
+      if (!point) return;
+      event.preventDefault();
+      event.stopPropagation();
+      updateScrollbarFromDrag(point);
+    }
+    function onPointerUp(event) {
+      if (!scrollbarDrag || event.pointerId !== scrollbarDrag.pointerId) return;
+      scrollbarDrag = null;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    function onSuppressScrollbarClick(event) {
+      if (!suppressScrollbarClick) return;
+      suppressScrollbarClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    }
+    function bindInteractionListeners() {
+      if (interactionBound) return;
+      window.addEventListener("wheel", onWheel, { passive: false });
+      window.addEventListener("pointerdown", onPointerDown, true);
+      window.addEventListener("pointermove", onPointerMove, true);
+      window.addEventListener("pointerup", onPointerUp, true);
+      window.addEventListener("pointercancel", onPointerUp, true);
+      window.addEventListener("click", onSuppressScrollbarClick, true);
+      interactionBound = true;
+    }
+    function unbindInteractionListeners() {
+      if (!interactionBound) return;
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointermove", onPointerMove, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+      window.removeEventListener("pointercancel", onPointerUp, true);
+      window.removeEventListener("click", onSuppressScrollbarClick, true);
+      interactionBound = false;
+      scrollbarDrag = null;
+      suppressScrollbarClick = false;
+    }
+    function getResetDialogLayout() {
+      const width = Number(MainCanvas?.width) || 2e3;
+      const height = Number(MainCanvas?.height) || 1e3;
+      const left = Math.round((width - RESET_DIALOG.width) / 2);
+      const top = Math.round((height - RESET_DIALOG.height) / 2);
+      const buttonsWidth = RESET_DIALOG.buttonWidth * 2 + RESET_DIALOG.buttonGap;
+      const buttonLeft = Math.round((width - buttonsWidth) / 2);
+      const buttonTop = top + RESET_DIALOG.buttonY;
+      return {
+        width,
+        height,
+        left,
+        top,
+        cancel: {
+          x: buttonLeft,
+          y: buttonTop,
+          width: RESET_DIALOG.buttonWidth,
+          height: RESET_DIALOG.buttonHeight
+        },
+        confirm: {
+          x: buttonLeft + RESET_DIALOG.buttonWidth + RESET_DIALOG.buttonGap,
+          y: buttonTop,
+          width: RESET_DIALOG.buttonWidth,
+          height: RESET_DIALOG.buttonHeight
+        }
+      };
+    }
+    function drawCenteredButton(x, y, width, height, label, color) {
+      const previousAlign = MainCanvas.textAlign;
+      const previousFont = MainCanvas.font;
+      MainCanvas.textAlign = "center";
+      try {
+        DrawButton(x, y, width, height, label, color);
+      } finally {
+        MainCanvas.textAlign = previousAlign;
+        MainCanvas.font = previousFont;
+      }
+    }
+    function drawResetButton() {
+      drawCenteredButton(
+        RESET_BUTTON.x,
+        RESET_BUTTON.y,
+        RESET_BUTTON.width,
+        RESET_BUTTON.height,
+        "\u91CD\u7F6E\u6240\u6709\u8BBE\u7F6E",
+        "#e53935"
+      );
+    }
+    function drawResetConfirmation(previousFont) {
+      const layout = getResetDialogLayout();
+      const previousAlign = MainCanvas.textAlign;
+      const previousFontNow = MainCanvas.font;
+      try {
+        DrawRect(0, 0, layout.width, layout.height, "rgba(0, 0, 0, 0.5)");
+        DrawRect(layout.left, layout.top, RESET_DIALOG.width, RESET_DIALOG.height, "White");
+        DrawEmptyRect(layout.left, layout.top, RESET_DIALOG.width, RESET_DIALOG.height, "Black", 2);
+        MainCanvas.textAlign = "center";
+        MainCanvas.font = previousFont;
+        DrawText(RESET_CONFIRM_MESSAGE, layout.width / 2, layout.top + RESET_DIALOG.messageY, "Black", null);
+        DrawButton(
+          layout.cancel.x,
+          layout.cancel.y,
+          layout.cancel.width,
+          layout.cancel.height,
+          "\u53D6\u6D88",
+          "White"
+        );
+        DrawButton(
+          layout.confirm.x,
+          layout.confirm.y,
+          layout.confirm.width,
+          layout.confirm.height,
+          "\u786E\u5B9A",
+          "#e53935"
+        );
+      } finally {
+        MainCanvas.textAlign = previousAlign;
+        MainCanvas.font = previousFontNow;
+      }
+    }
+    function reloadActiveSections() {
+      const settings = getFairyPostSettings();
+      const offset = clampScroll(activeTab, scrollByTab[activeTab] || 0);
+      scrollByTab[activeTab] = offset;
+      for (const section of getActiveSections()) {
+        section.unload();
+        section.load(settings);
+      }
+      applyScrollToActiveSections();
+    }
+    function confirmResetAllSettings() {
+      resetFairyPostSettings();
+      resetConfirmOpen = false;
+      reloadActiveSections();
+    }
+    function drawTabs() {
+      const previousAlign = MainCanvas.textAlign;
+      const previousFont = MainCanvas.font;
+      MainCanvas.textAlign = "center";
+      try {
+        TAB_DEFS.forEach((tab, index) => {
+          const rect = getTabRect(index);
+          const selected = tab.key === activeTab;
+          DrawButton(
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height,
+            tab.label,
+            selected ? "White" : "#cfcfcf",
+            null,
+            null,
+            selected
+          );
+        });
+      } finally {
+        MainCanvas.textAlign = previousAlign;
+        MainCanvas.font = previousFont;
+      }
+    }
+    function switchTab(key) {
+      if (key === activeTab || !sectionsByTab[key]) return false;
+      for (const section of getActiveSections()) {
+        section.exit();
+        section.unload();
+      }
+      activeTab = key;
+      scrollByTab[key] = clampScroll(key, scrollByTab[key] || 0);
+      const settings = getFairyPostSettings();
+      for (const section of getActiveSections()) {
+        section.load(settings);
+      }
+      applyScrollToActiveSections();
+      return true;
+    }
+    function clickTabs() {
+      for (let index = 0; index < TAB_DEFS.length; index++) {
+        const rect = getTabRect(index);
+        if (!MouseIn(rect.x, rect.y, rect.width, rect.height)) continue;
+        switchTab(TAB_DEFS[index].key);
+        return true;
+      }
+      return false;
+    }
     function load() {
       app.panels?.closeAll?.();
       app.ui?.closeMenus?.();
+      resetConfirmOpen = false;
+      for (const section of allSections) {
+        section.unload();
+      }
+      for (const tab of TAB_DEFS) {
+        scrollByTab[tab.key] = 0;
+      }
+      activeTab = TAB_DEFS[0].key;
       const settings = getFairyPostSettings();
-      for (const section of sections) {
+      for (const section of getActiveSections()) {
         section.load(settings);
       }
+      applyScrollToActiveSections();
+      bindInteractionListeners();
     }
     function run() {
       if (typeof MainCanvas === "undefined" || !MainCanvas) return;
@@ -11449,36 +12677,85 @@
       try {
         MainCanvas.textAlign = "left";
         DrawText("FairyPost \u8BBE\u7F6E", OPTION_START_X, 125, "Black", "Gray");
-        for (const section of sections) {
-          section.draw(previousFont);
+        drawTabs();
+        drawResetButton();
+        const viewport = getContentViewport();
+        const canvasWidth = Number(MainCanvas.width) || 2e3;
+        MainCanvas.save();
+        try {
+          MainCanvas.beginPath();
+          MainCanvas.rect(0, viewport.top, canvasWidth, viewport.height);
+          MainCanvas.clip();
+          MainCanvas.translate(0, -(scrollByTab[activeTab] || 0));
+          for (const section of getActiveSections()) {
+            section.draw(previousFont);
+          }
+        } finally {
+          MainCanvas.restore();
         }
+        drawContentScrollbar();
         DrawButton(1815, 75, 90, 90, "", "White", "Icons/Exit.png", "\u8FD4\u56DE");
+        if (resetConfirmOpen) drawResetConfirmation(previousFont);
       } finally {
         MainCanvas.font = previousFont;
         MainCanvas.textAlign = previousAlign;
       }
     }
     function click() {
+      if (resetConfirmOpen) {
+        const layout = getResetDialogLayout();
+        if (MouseIn(layout.confirm.x, layout.confirm.y, layout.confirm.width, layout.confirm.height)) {
+          confirmResetAllSettings();
+          return;
+        }
+        if (MouseIn(layout.cancel.x, layout.cancel.y, layout.cancel.width, layout.cancel.height)) {
+          resetConfirmOpen = false;
+        }
+        return;
+      }
+      if (suppressScrollbarClick) {
+        suppressScrollbarClick = false;
+        return;
+      }
+      if (MouseIn(RESET_BUTTON.x, RESET_BUTTON.y, RESET_BUTTON.width, RESET_BUTTON.height)) {
+        resetConfirmOpen = true;
+        return;
+      }
       if (MouseIn(1815, 75, 90, 90)) {
         PreferenceExit();
         return;
       }
-      for (const section of sections) {
-        if (section.click()) return;
+      if (clickTabs()) return;
+      const viewport = getContentViewport();
+      if (MouseY >= viewport.top && MouseY <= viewport.bottom) {
+        const offset = scrollByTab[activeTab] || 0;
+        for (const section of getActiveSections()) {
+          if (section.click(offset)) return;
+        }
       }
     }
     function exit() {
-      for (const section of sections) {
+      if (resetConfirmOpen) {
+        resetConfirmOpen = false;
+        return false;
+      }
+      for (const section of allSections) {
         section.exit();
       }
+      unbindInteractionListeners();
     }
     function unload() {
-      for (const section of sections) {
+      resetConfirmOpen = false;
+      unbindInteractionListeners();
+      for (const section of allSections) {
         section.unload();
       }
     }
     function resize() {
-      for (const section of sections) {
+      const offset = clampScroll(activeTab, scrollByTab[activeTab] || 0);
+      scrollByTab[activeTab] = offset;
+      applyScrollToActiveSections();
+      for (const section of allSections) {
         section.resize();
       }
     }
@@ -11527,7 +12804,9 @@
         window.clearTimeout(registerTimer);
         registerTimer = null;
       }
-      for (const section of sections) {
+      resetConfirmOpen = false;
+      unbindInteractionListeners();
+      for (const section of allSections) {
         section.unload();
       }
       if (!registeredSetting) return;
@@ -11601,13 +12880,13 @@
   var emoji_default = "#fairy-post-emoji-panel {\r\n	position: fixed;\r\n	left: 8px;\r\n	top: auto;\r\n	bottom: 150px;\r\n	width: 544px;\r\n	max-width: calc(100vw - 16px);\r\n	max-height: calc(100vh - 32px);\r\n	padding: 6px;\r\n	box-sizing: border-box;\r\n	background: #2b2b34;\r\n	border: 1px solid #555;\r\n	border-radius: 8px;\r\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\r\n	color: #ddd;\r\n	font-family: Arial, Helvetica, sans-serif;\r\n	z-index: 100010;\r\n	display: flex;\r\n	flex-direction: column;\r\n	overflow: hidden;\r\n}\r\n#fairy-post-emoji-panel[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-emoji-header {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: space-between;\r\n	gap: 8px;\r\n	padding: 2px 4px 6px;\r\n	font-size: 13px;\r\n	font-weight: bold;\r\n	color: #fff;\r\n}\r\n.fairy-post-emoji-header > span:first-child {\r\n	flex: 0 0 auto;\r\n}\r\n.fairy-post-emoji-status {\r\n	flex: 1 1 auto;\r\n	min-width: 0;\r\n	overflow: hidden;\r\n	text-align: right;\r\n	text-overflow: ellipsis;\r\n	white-space: nowrap;\r\n	font-size: 10px;\r\n	font-weight: normal;\r\n	color: #aaa;\r\n}\r\n.fairy-post-emoji-status[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-emoji-header button {\r\n	flex: 0 0 auto;\r\n	margin-left: auto;\r\n	width: 26px;\r\n	height: 24px;\r\n	padding: 0;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font-size: 16px;\r\n	line-height: 1;\r\n}\r\n#fairy-post-emoji-grid {\r\n	display: grid;\r\n	grid-template-columns: repeat(4, 120px);\r\n	gap: 8px;\r\n	flex: 1 1 auto;\r\n	min-height: 0;\r\n	max-height: 376px;\r\n	overflow-x: hidden;\r\n	overflow-y: auto;\r\n	padding: 0 2px 2px;\r\n}\r\n.fairy-post-emoji-cell {\r\n	width: 120px;\r\n	height: 120px;\r\n	padding: 0;\r\n	box-sizing: border-box;\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #aaa;\r\n	cursor: pointer;\r\n	overflow: hidden;\r\n	font: 10px/1.2 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-emoji-cell:hover {\r\n	border-color: #7a9cff;\r\n	background: #30303a;\r\n}\r\n.fairy-post-emoji-cell img {\r\n	display: block;\r\n	max-width: 100%;\r\n	max-height: 100%;\r\n	width: auto;\r\n	height: auto;\r\n	object-fit: contain;\r\n	pointer-events: none;\r\n}\r\n.fairy-post-emoji-cell.is-error {\r\n	padding: 6px;\r\n	word-break: break-all;\r\n	text-align: center;\r\n}\r\n.fairy-post-emoji-footer {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: flex-start;\r\n	gap: 8px;\r\n	flex: 0 0 auto;\r\n	min-width: 0;\r\n	margin-top: 4px;\r\n	padding: 6px 4px 2px;\r\n	border-top: 1px solid #41414b;\r\n}\r\n.fairy-post-emoji-hint {\r\n	min-width: 0;\r\n	overflow: hidden;\r\n	text-overflow: ellipsis;\r\n	white-space: nowrap;\r\n	color: #aaa;\r\n	font-size: 10px;\r\n	line-height: 1.2;\r\n}\r\n.fairy-post-emoji-footer button {\r\n	flex: 0 0 auto;\r\n	padding: 4px 10px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font-size: 12px;\r\n	line-height: 1.2;\r\n}\r\n.fairy-post-emoji-footer button:hover {\r\n	border-color: #7a9cff;\r\n	background: #454552;\r\n}\r\n.fairy-post-emoji-local-status {\r\n	margin-left: auto;\r\n	min-width: 0;\r\n	overflow: hidden;\r\n	text-align: right;\r\n	text-overflow: ellipsis;\r\n	white-space: nowrap;\r\n	color: #ff8a8a;\r\n	font-size: 10px;\r\n}\r\n.fairy-post-emoji-local-status[hidden] {\r\n	display: none !important;\r\n}\r\n";
 
   // src/ui/styles/bubble.css
-  var bubble_default = '#fairy-post-bubble-panel {\r\n	position: fixed;\r\n	left: 8px;\r\n	top: auto;\r\n	bottom: 150px;\r\n	width: 668px;\r\n	max-width: calc(100vw - 16px);\r\n	max-height: calc(100vh - 32px);\r\n	padding: 8px;\r\n	box-sizing: border-box;\r\n	background: #2b2b34;\r\n	border: 1px solid #555;\r\n	border-radius: 8px;\r\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\r\n	color: #ddd;\r\n	font-family: Arial, Helvetica, sans-serif;\r\n	z-index: 100010;\r\n	overflow: auto;\r\n}\r\n#fairy-post-bubble-panel[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-bubble-content {\r\n	display: flex;\r\n	flex-wrap: nowrap;\r\n	align-items: flex-start;\r\n	justify-content: flex-start;\r\n	gap: 10px;\r\n}\r\n.fairy-post-bubble-column {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 6px;\r\n	flex: 0 0 auto;\r\n}\r\n.fairy-post-bubble-title {\r\n	height: 16px;\r\n	line-height: 16px;\r\n	font-size: 12px;\r\n	font-weight: bold;\r\n	color: #cfd6e6;\r\n	text-align: left;\r\n}\r\n.fairy-post-bubble-board {\r\n	position: relative;\r\n	width: 256px;\r\n	height: 256px;\r\n	flex: 0 0 auto;\r\n	isolation: isolate;\r\n}\r\n#fairy-post-bubble-canvas {\r\n	display: block;\r\n	position: static;\r\n	top: auto;\r\n	right: auto;\r\n	bottom: auto;\r\n	left: auto;\r\n	margin: 0;\r\n	transform: none;\r\n	width: 256px;\r\n	height: 256px;\r\n	background-color: #e8e8e8;\r\n	background-image:\r\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%),\r\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%);\r\n	background-size: 16px 16px;\r\n	background-position: 0 0, 8px 8px;\r\n	cursor: crosshair;\r\n	touch-action: none;\r\n	border-radius: 6px;\r\n	box-shadow: 0 0 0 1px #666;\r\n}\r\n.fairy-post-bubble-guide {\r\n	position: absolute;\r\n	left: 0;\r\n	top: 0;\r\n	display: block;\r\n	width: 256px;\r\n	height: 256px;\r\n	box-sizing: border-box;\r\n	pointer-events: none;\r\n	z-index: 10;\r\n	overflow: visible;\r\n}\r\n.fairy-post-bubble-guide path {\r\n	fill: rgba(61, 109, 240, 0.1);\r\n	stroke: #3d6df0;\r\n	stroke-width: 2;\r\n	stroke-dasharray: 6 4;\r\n	stroke-linejoin: round;\r\n	vector-effect: non-scaling-stroke;\r\n}\r\n.fairy-post-bubble-panel.is-placing .fairy-post-bubble-guide {\r\n	z-index: 25;\r\n}\r\n#fairy-post-bubble-preview {\r\n	display: block;\r\n	position: static;\r\n	top: auto;\r\n	right: auto;\r\n	bottom: auto;\r\n	left: auto;\r\n	margin: 0;\r\n	transform: none;\r\n	width: 256px;\r\n	height: 256px;\r\n	flex: 0 0 auto;\r\n	background-color: transparent;\r\n	border-radius: 6px;\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-bubble-preview[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-bubble-preview-slot {\r\n	position: relative;\r\n	width: 256px;\r\n	height: 256px;\r\n	flex: 0 0 auto;\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	overflow: hidden;\r\n	background: #1b1b21;\r\n	border-radius: 6px;\r\n	box-shadow: 0 0 0 1px #666;\r\n	color: #888;\r\n	font-size: 14px;\r\n}\r\n.fairy-post-bubble-actions {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 6px;\r\n	width: 116px;\r\n	flex: 0 0 auto;\r\n	margin-top: 22px;\r\n}\r\n.fairy-post-bubble-actions button {\r\n	height: 32px;\r\n	padding: 0 6px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-bubble-actions button:hover {\r\n	background: #4a4a58;\r\n}\r\n.fairy-post-bubble-actions button:disabled {\r\n	opacity: 0.45;\r\n	cursor: not-allowed;\r\n}\r\n.fairy-post-bubble-actions button.fairy-post-bubble-delete {\r\n	background: #a83232;\r\n	border-color: #d14a4a;\r\n	color: #fff;\r\n}\r\n.fairy-post-bubble-actions button.fairy-post-bubble-delete:hover {\r\n	background: #c0392b;\r\n}\r\n.fairy-post-bubble-settings {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 4px;\r\n	margin-top: 2px;\r\n}\r\n.fairy-post-bubble-setting-title {\r\n	margin-top: 4px;\r\n	color: #cfd6e6;\r\n	font-size: 11px;\r\n	font-weight: bold;\r\n	line-height: 14px;\r\n}\r\n.fairy-post-bubble-setting-row {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 4px;\r\n	color: #cfd6e6;\r\n	font-size: 11px;\r\n	line-height: 24px;\r\n}\r\n.fairy-post-bubble-setting-row > span:first-child {\r\n	width: 10px;\r\n	flex: 0 0 10px;\r\n}\r\n.fairy-post-bubble-setting-row input {\r\n	width: 60px;\r\n	height: 24px;\r\n	padding: 0 4px;\r\n	box-sizing: border-box;\r\n	background: #1e1e25;\r\n	border: 1px solid #555;\r\n	border-radius: 3px;\r\n	color: #eee;\r\n	font: 11px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-bubble-setting-row input:focus {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 0;\r\n}\r\n.fairy-post-bubble-setting-row input::-webkit-outer-spin-button,\r\n.fairy-post-bubble-setting-row input::-webkit-inner-spin-button {\r\n	margin: 0;\r\n	-webkit-appearance: none;\r\n}\r\n.fairy-post-bubble-setting-unit {\r\n	width: 14px;\r\n	flex: 0 0 14px;\r\n	color: #9da5b5;\r\n}\r\n#fairy-post-bubble-toolbar {\r\n	display: flex;\r\n	position: relative;\r\n	align-items: center;\r\n	gap: 8px;\r\n	width: 100%;\r\n	height: 44px;\r\n	padding: 0 10px;\r\n	margin-top: 8px;\r\n	background: #2b2b34;\r\n	color: #ddd;\r\n	box-sizing: border-box;\r\n	border: 1px solid #555;\r\n	border-radius: 6px;\r\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\r\n}\r\n#fairy-post-bubble-toolbar button {\r\n	height: 28px;\r\n	padding: 0 10px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n#fairy-post-bubble-toolbar button:hover {\r\n	background: #4a4a58;\r\n}\r\n#fairy-post-bubble-toolbar button:active {\r\n	transform: translateY(1px);\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-action="close"] {\r\n	width: 28px;\r\n	padding: 0;\r\n	font-size: 18px;\r\n	line-height: 1;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] {\r\n	width: 34px;\r\n	padding: 0;\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] svg {\r\n	display: block;\r\n	width: 20px;\r\n	height: 20px;\r\n	pointer-events: none;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-action="save"] {\r\n	background: #3d6df0;\r\n	border-color: #5b86ff;\r\n	font-weight: bold;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-action="save"]:hover {\r\n	background: #4f7df5;\r\n}\r\n#fairy-post-bubble-toolbar button:disabled {\r\n	opacity: 0.5;\r\n	cursor: not-allowed;\r\n	transform: none;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-menu] {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 6px;\r\n	white-space: nowrap;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-menu][aria-expanded="true"] {\r\n	background: #3d6df0;\r\n	border-color: #7a9cff;\r\n}\r\n.fairy-post-bubble-size-meter {\r\n	margin-left: auto;\r\n	display: flex;\r\n	flex-direction: column;\r\n	justify-content: center;\r\n	gap: 3px;\r\n	width: 112px;\r\n	min-width: 96px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-size-track {\r\n	width: 100%;\r\n	height: 6px;\r\n	background: #17171d;\r\n	border: 1px solid #555;\r\n	border-radius: 3px;\r\n	overflow: hidden;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-size-fill {\r\n	width: 0%;\r\n	height: 100%;\r\n	background: #43a047;\r\n	transition: width 0.15s linear, background-color 0.15s linear;\r\n}\r\n.fairy-post-bubble-size-text {\r\n	color: #bbb;\r\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\r\n	text-align: right;\r\n	white-space: nowrap;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: flex-start;\r\n	gap: 8px;\r\n	width: 100%;\r\n	height: 30px;\r\n	padding: 0 8px;\r\n	border: 1px solid transparent;\r\n	border-radius: 4px;\r\n	background: transparent;\r\n	color: #eee;\r\n	text-align: left;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button:hover {\r\n	background: #3d3d4a;\r\n	border-color: #555;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.is-active {\r\n	background: #3d6df0;\r\n	border-color: #7a9cff;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="image"] {\r\n	left: auto;\r\n	right: 0;\r\n	min-width: 300px;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 5px;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url input {\r\n	flex: 1 1 auto;\r\n	min-width: 0;\r\n	height: 28px;\r\n	padding: 0 7px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #eee;\r\n	font: 11px/1 Arial, Helvetica, sans-serif;\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url input::placeholder {\r\n	color: #888;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url button {\r\n	flex: 0 0 auto;\r\n	width: auto;\r\n	padding: 0 10px;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"] {\r\n	display: grid;\r\n	grid-template-columns: repeat(4, 30px);\r\n	gap: 6px;\r\n	min-width: 0;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option {\r\n	width: 30px;\r\n	height: 30px;\r\n	padding: 0;\r\n	border: 2px solid #ddd;\r\n	border-radius: 50%;\r\n	background: var(--swatch, #000);\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\r\n	border-color: #fff;\r\n	transform: scale(1.08);\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\r\n	border-color: #fff;\r\n	box-shadow: 0 0 0 2px #3d6df0;\r\n}\r\n#fairy-post-bubble-status {\r\n	display: flex;\r\n	justify-content: flex-end;\r\n	margin-top: 4px;\r\n	pointer-events: none;\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-bubble-status[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-bubble-status > span {\r\n	max-width: 100%;\r\n	padding: 3px 7px;\r\n	background: rgba(30, 30, 38, 0.94);\r\n	border: 1px solid #7a3b3b;\r\n	border-radius: 4px;\r\n	color: #ffb3b3;\r\n	font-size: 12px;\r\n}\r\n#fairy-post-bubble-image-input {\r\n	position: fixed;\r\n	left: -10000px;\r\n	top: 0;\r\n	width: 1px;\r\n	height: 1px;\r\n	opacity: 0;\r\n	pointer-events: none;\r\n}\r\n.fairy-post-bubble-stage {\r\n	position: absolute;\r\n	left: 0;\r\n	top: 0;\r\n	display: block;\r\n	width: 256px;\r\n	height: 256px;\r\n	z-index: 20;\r\n	touch-action: none;\r\n	border-radius: 6px;\r\n	background: transparent;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-stage[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-bubble-panel.is-placing .fairy-post-bubble-toolbar button {\r\n	pointer-events: none;\r\n	opacity: 0.35;\r\n}\r\n.fairy-post-bubble-placement {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 6px;\r\n	margin-top: 6px;\r\n	padding: 4px 6px;\r\n	background: #222229;\r\n	border: 1px solid #555;\r\n	border-radius: 5px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-placement[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-bubble-placement-step {\r\n	flex: 1 1 auto;\r\n	text-align: center;\r\n	color: #bbb;\r\n	font-size: 12px;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-bubble-placement button {\r\n	height: 28px;\r\n	padding: 0 9px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-bubble-placement button[data-bubble-place="confirm"] {\r\n	background: #3d6df0;\r\n	border-color: #5b86ff;\r\n	font-weight: bold;\r\n}\r\n.fairy-post-bubble-text-overlay {\r\n	position: absolute;\r\n	z-index: 30;\r\n	border: 1px dashed #7a9cff;\r\n	border-radius: 3px;\r\n	background: rgba(61, 109, 240, 0.08);\r\n	transform-origin: center center;\r\n	touch-action: none;\r\n	overflow: visible;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-text-content {\r\n	display: block;\r\n	width: 100%;\r\n	height: 100%;\r\n	padding: 6px;\r\n	border: none;\r\n	border-radius: 3px;\r\n	background: transparent;\r\n	color: inherit;\r\n	outline: none;\r\n	overflow: hidden;\r\n	white-space: pre;\r\n	word-break: normal;\r\n	cursor: text;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-text-content:empty::before {\r\n	content: attr(data-placeholder);\r\n	color: rgba(160, 160, 170, 0.85);\r\n	pointer-events: none;\r\n}\r\n.fairy-post-bubble-text-drag {\r\n	position: absolute;\r\n	left: 0;\r\n	top: -23px;\r\n	height: 18px;\r\n	line-height: 18px;\r\n	padding: 0 7px;\r\n	border: 1px solid #5b86ff;\r\n	border-radius: 4px;\r\n	background: #2b2b34;\r\n	color: #dbe6ff;\r\n	cursor: move;\r\n	font: 11px/18px Arial, Helvetica, sans-serif;\r\n	user-select: none;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-bubble-text-rotate {\r\n	position: absolute;\r\n	right: -12px;\r\n	top: -12px;\r\n	width: 24px;\r\n	height: 24px;\r\n	padding: 0;\r\n	border: 1px solid #ffd166;\r\n	border-radius: 50%;\r\n	background: #2b2b34;\r\n	color: #ffd166;\r\n	cursor: grab;\r\n	font: 16px/22px Arial, Helvetica, sans-serif;\r\n	user-select: none;\r\n}';
+  var bubble_default = '#fairy-post-bubble-panel {\r\n	position: fixed;\r\n	left: 8px;\r\n	top: auto;\r\n	bottom: 150px;\r\n	width: 668px;\r\n	max-width: calc(100vw - 16px);\r\n	max-height: calc(100vh - 32px);\r\n	padding: 8px;\r\n	box-sizing: border-box;\r\n	background: #2b2b34;\r\n	border: 1px solid #555;\r\n	border-radius: 8px;\r\n	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);\r\n	color: #ddd;\r\n	font-family: Arial, Helvetica, sans-serif;\r\n	z-index: 100010;\r\n	overflow: auto;\r\n}\r\n#fairy-post-bubble-panel[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-bubble-content {\r\n	display: flex;\r\n	flex-wrap: nowrap;\r\n	align-items: flex-start;\r\n	justify-content: flex-start;\r\n	gap: 10px;\r\n}\r\n.fairy-post-bubble-column {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 6px;\r\n	flex: 0 0 auto;\r\n}\r\n.fairy-post-bubble-title {\r\n	height: 16px;\r\n	line-height: 16px;\r\n	font-size: 12px;\r\n	font-weight: bold;\r\n	color: #cfd6e6;\r\n	text-align: left;\r\n}\r\n.fairy-post-bubble-board {\r\n	position: relative;\r\n	width: 256px;\r\n	height: 256px;\r\n	flex: 0 0 auto;\r\n	isolation: isolate;\r\n}\r\n#fairy-post-bubble-canvas {\r\n	display: block;\r\n	position: static;\r\n	top: auto;\r\n	right: auto;\r\n	bottom: auto;\r\n	left: auto;\r\n	margin: 0;\r\n	transform: none;\r\n	width: 256px;\r\n	height: 256px;\r\n	background-color: #e8e8e8;\r\n	background-image:\r\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%),\r\n		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%);\r\n	background-size: 16px 16px;\r\n	background-position: 0 0, 8px 8px;\r\n	cursor: crosshair;\r\n	touch-action: none;\r\n	border-radius: 6px;\r\n	box-shadow: 0 0 0 1px #666;\r\n}\r\n.fairy-post-bubble-guide {\r\n	position: absolute;\r\n	left: 0;\r\n	top: 0;\r\n	display: block;\r\n	width: 256px;\r\n	height: 256px;\r\n	box-sizing: border-box;\r\n	pointer-events: none;\r\n	z-index: 10;\r\n	overflow: visible;\r\n}\r\n.fairy-post-bubble-guide path {\r\n	fill: rgba(61, 109, 240, 0.1);\r\n	stroke: #3d6df0;\r\n	stroke-width: 2;\r\n	stroke-dasharray: 6 4;\r\n	stroke-linejoin: round;\r\n	vector-effect: non-scaling-stroke;\r\n}\r\n.fairy-post-bubble-panel.is-placing .fairy-post-bubble-guide {\r\n	z-index: 25;\r\n}\r\n#fairy-post-bubble-preview {\r\n	display: block;\r\n	position: static;\r\n	top: auto;\r\n	right: auto;\r\n	bottom: auto;\r\n	left: auto;\r\n	margin: 0;\r\n	transform: none;\r\n	width: 256px;\r\n	height: 256px;\r\n	flex: 0 0 auto;\r\n	background-color: transparent;\r\n	border-radius: 6px;\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-bubble-preview[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-bubble-preview-slot {\r\n	position: relative;\r\n	width: 256px;\r\n	height: 256px;\r\n	flex: 0 0 auto;\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	overflow: hidden;\r\n	background: #1b1b21;\r\n	border-radius: 6px;\r\n	box-shadow: 0 0 0 1px #666;\r\n	color: #888;\r\n	font-size: 14px;\r\n}\r\n.fairy-post-bubble-actions {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 6px;\r\n	width: 116px;\r\n	flex: 0 0 auto;\r\n	margin-top: 22px;\r\n}\r\n.fairy-post-bubble-settings-box {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 6px;\r\n	width: 100%;\r\n	padding: 6px;\r\n	border: 1px solid #555;\r\n	border-radius: 5px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-settings-box .fairy-post-bubble-settings {\r\n	margin-top: 0;\r\n}\r\n.fairy-post-bubble-actions button {\r\n	height: 32px;\r\n	padding: 0 6px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-bubble-actions button:hover {\r\n	background: #4a4a58;\r\n}\r\n.fairy-post-bubble-actions button:disabled {\r\n	opacity: 0.45;\r\n	cursor: not-allowed;\r\n}\r\n.fairy-post-bubble-actions button.fairy-post-bubble-delete {\r\n	background: #a83232;\r\n	border-color: #d14a4a;\r\n	color: #fff;\r\n}\r\n.fairy-post-bubble-actions button.fairy-post-bubble-delete:hover {\r\n	background: #c0392b;\r\n}\r\n.fairy-post-bubble-delete-row {\r\n	display: grid;\r\n	grid-template-columns: 1fr 1fr;\r\n	gap: 6px;\r\n	width: 100%;\r\n}\r\n.fairy-post-bubble-delete-row button {\r\n	padding: 0 2px;\r\n	font-size: 11px;\r\n	font-weight: bold;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-bubble-actions button[data-bubble-action="confirm-settings"] {\r\n	align-self: flex-start;\r\n	width: 92px;\r\n	height: 28px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-settings {\r\n	display: flex;\r\n	flex-direction: column;\r\n	gap: 4px;\r\n	margin-top: 2px;\r\n}\r\n.fairy-post-bubble-setting-title {\r\n	margin-top: 4px;\r\n	color: #cfd6e6;\r\n	font-size: 11px;\r\n	font-weight: bold;\r\n	line-height: 14px;\r\n}\r\n.fairy-post-bubble-setting-row {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 4px;\r\n	color: #cfd6e6;\r\n	font-size: 11px;\r\n	line-height: 24px;\r\n}\r\n.fairy-post-bubble-setting-row > span:first-child {\r\n	width: 10px;\r\n	flex: 0 0 10px;\r\n}\r\n.fairy-post-bubble-setting-row input {\r\n	width: 60px;\r\n	height: 24px;\r\n	padding: 0 4px;\r\n	box-sizing: border-box;\r\n	background: #1e1e25;\r\n	border: 1px solid #555;\r\n	border-radius: 3px;\r\n	color: #eee;\r\n	font: 11px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-bubble-setting-row input:focus {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 0;\r\n}\r\n.fairy-post-bubble-setting-row input::-webkit-outer-spin-button,\r\n.fairy-post-bubble-setting-row input::-webkit-inner-spin-button {\r\n	margin: 0;\r\n	-webkit-appearance: none;\r\n}\r\n.fairy-post-bubble-setting-unit {\r\n	width: 14px;\r\n	flex: 0 0 14px;\r\n	color: #9da5b5;\r\n}\r\n#fairy-post-bubble-toolbar {\r\n	display: flex;\r\n	position: relative;\r\n	align-items: center;\r\n	gap: 8px;\r\n	width: 100%;\r\n	height: 44px;\r\n	padding: 0 10px;\r\n	margin-top: 8px;\r\n	background: #2b2b34;\r\n	color: #ddd;\r\n	box-sizing: border-box;\r\n	border: 1px solid #555;\r\n	border-radius: 6px;\r\n	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);\r\n}\r\n#fairy-post-bubble-toolbar button {\r\n	height: 28px;\r\n	padding: 0 10px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n#fairy-post-bubble-toolbar button:hover {\r\n	background: #4a4a58;\r\n}\r\n#fairy-post-bubble-toolbar button:active {\r\n	transform: translateY(1px);\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-action="close"] {\r\n	width: 28px;\r\n	padding: 0;\r\n	font-size: 18px;\r\n	line-height: 1;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] {\r\n	width: 34px;\r\n	padding: 0;\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-menu="image"] svg {\r\n	display: block;\r\n	width: 20px;\r\n	height: 20px;\r\n	pointer-events: none;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-action="save"] {\r\n	background: #3d6df0;\r\n	border-color: #5b86ff;\r\n	font-weight: bold;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-action="save"]:hover {\r\n	background: #4f7df5;\r\n}\r\n#fairy-post-bubble-toolbar button:disabled {\r\n	opacity: 0.5;\r\n	cursor: not-allowed;\r\n	transform: none;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-menu] {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 6px;\r\n	white-space: nowrap;\r\n}\r\n#fairy-post-bubble-toolbar button[data-bubble-menu][aria-expanded="true"] {\r\n	background: #3d6df0;\r\n	border-color: #7a9cff;\r\n}\r\n.fairy-post-bubble-size-meter {\r\n	margin-left: auto;\r\n	display: flex;\r\n	flex-direction: column;\r\n	justify-content: center;\r\n	gap: 3px;\r\n	width: 112px;\r\n	min-width: 96px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-size-track {\r\n	width: 100%;\r\n	height: 6px;\r\n	background: #17171d;\r\n	border: 1px solid #555;\r\n	border-radius: 3px;\r\n	overflow: hidden;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-size-fill {\r\n	width: 0%;\r\n	height: 100%;\r\n	background: #43a047;\r\n	transition: width 0.15s linear, background-color 0.15s linear;\r\n}\r\n.fairy-post-bubble-size-text {\r\n	color: #bbb;\r\n	font: 10px/1.1 Arial, Helvetica, sans-serif;\r\n	text-align: right;\r\n	white-space: nowrap;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: flex-start;\r\n	gap: 8px;\r\n	width: 100%;\r\n	height: 30px;\r\n	padding: 0 8px;\r\n	border: 1px solid transparent;\r\n	border-radius: 4px;\r\n	background: transparent;\r\n	color: #eee;\r\n	text-align: left;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button:hover {\r\n	background: #3d3d4a;\r\n	border-color: #555;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.is-active {\r\n	background: #3d6df0;\r\n	border-color: #7a9cff;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="image"] {\r\n	left: auto;\r\n	right: 0;\r\n	min-width: 300px;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 5px;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url input {\r\n	flex: 1 1 auto;\r\n	min-width: 0;\r\n	height: 28px;\r\n	padding: 0 7px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #eee;\r\n	font: 11px/1 Arial, Helvetica, sans-serif;\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url input::placeholder {\r\n	color: #888;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-image-url button {\r\n	flex: 0 0 auto;\r\n	width: auto;\r\n	padding: 0 10px;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"] {\r\n	display: grid;\r\n	grid-template-columns: repeat(4, 30px);\r\n	gap: 6px;\r\n	min-width: 0;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option {\r\n	width: 30px;\r\n	height: 30px;\r\n	padding: 0;\r\n	border: 2px solid #ddd;\r\n	border-radius: 50%;\r\n	background: var(--swatch, #000);\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option:hover {\r\n	border-color: #fff;\r\n	transform: scale(1.08);\r\n}\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {\r\n	border-color: #fff;\r\n	box-shadow: 0 0 0 2px #3d6df0;\r\n}\r\n#fairy-post-bubble-status {\r\n	display: flex;\r\n	justify-content: flex-end;\r\n	margin-top: 4px;\r\n	pointer-events: none;\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-bubble-status[hidden] {\r\n	display: none !important;\r\n}\r\n#fairy-post-bubble-status > span {\r\n	max-width: 100%;\r\n	padding: 3px 7px;\r\n	background: rgba(30, 30, 38, 0.94);\r\n	border: 1px solid #7a3b3b;\r\n	border-radius: 4px;\r\n	color: #ffb3b3;\r\n	font-size: 12px;\r\n}\r\n#fairy-post-bubble-image-input {\r\n	position: fixed;\r\n	left: -10000px;\r\n	top: 0;\r\n	width: 1px;\r\n	height: 1px;\r\n	opacity: 0;\r\n	pointer-events: none;\r\n}\r\n.fairy-post-bubble-stage {\r\n	position: absolute;\r\n	left: 0;\r\n	top: 0;\r\n	display: block;\r\n	width: 256px;\r\n	height: 256px;\r\n	z-index: 20;\r\n	touch-action: none;\r\n	border-radius: 6px;\r\n	background: transparent;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-stage[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-bubble-panel.is-placing .fairy-post-bubble-toolbar button {\r\n	pointer-events: none;\r\n	opacity: 0.35;\r\n}\r\n.fairy-post-bubble-placement {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 6px;\r\n	margin-top: 6px;\r\n	padding: 4px 6px;\r\n	background: #222229;\r\n	border: 1px solid #555;\r\n	border-radius: 5px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-placement[hidden] {\r\n	display: none !important;\r\n}\r\n.fairy-post-bubble-placement-step {\r\n	flex: 1 1 auto;\r\n	text-align: center;\r\n	color: #bbb;\r\n	font-size: 12px;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-bubble-placement button {\r\n	height: 28px;\r\n	padding: 0 9px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #3a3a45;\r\n	color: #eee;\r\n	cursor: pointer;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n}\r\n.fairy-post-bubble-placement button[data-bubble-place="confirm"] {\r\n	background: #3d6df0;\r\n	border-color: #5b86ff;\r\n	font-weight: bold;\r\n}\r\n.fairy-post-bubble-text-overlay {\r\n	position: absolute;\r\n	z-index: 30;\r\n	border: 1px dashed #7a9cff;\r\n	border-radius: 3px;\r\n	background: rgba(61, 109, 240, 0.08);\r\n	transform-origin: center center;\r\n	touch-action: none;\r\n	overflow: visible;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-text-content {\r\n	display: block;\r\n	width: 100%;\r\n	height: 100%;\r\n	padding: 6px;\r\n	border: none;\r\n	border-radius: 3px;\r\n	background: transparent;\r\n	color: inherit;\r\n	outline: none;\r\n	overflow: hidden;\r\n	white-space: pre;\r\n	word-break: normal;\r\n	cursor: text;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-bubble-text-content:empty::before {\r\n	content: attr(data-placeholder);\r\n	color: rgba(160, 160, 170, 0.85);\r\n	pointer-events: none;\r\n}\r\n.fairy-post-bubble-text-drag {\r\n	position: absolute;\r\n	left: 0;\r\n	top: -23px;\r\n	height: 18px;\r\n	line-height: 18px;\r\n	padding: 0 7px;\r\n	border: 1px solid #5b86ff;\r\n	border-radius: 4px;\r\n	background: #2b2b34;\r\n	color: #dbe6ff;\r\n	cursor: move;\r\n	font: 11px/18px Arial, Helvetica, sans-serif;\r\n	user-select: none;\r\n	white-space: nowrap;\r\n}\r\n.fairy-post-bubble-text-rotate {\r\n	position: absolute;\r\n	right: -12px;\r\n	top: -12px;\r\n	width: 24px;\r\n	height: 24px;\r\n	padding: 0;\r\n	border: 1px solid #ffd166;\r\n	border-radius: 50%;\r\n	background: #2b2b34;\r\n	color: #ffd166;\r\n	cursor: grab;\r\n	font: 16px/22px Arial, Helvetica, sans-serif;\r\n	user-select: none;\r\n}\r\n';
 
   // src/ui/styles/reactions.css
   var reactions_default = ".fairy-post-message-reactions {\r\n	display: flex;\r\n	flex-wrap: wrap;\r\n	align-items: flex-start;\r\n	margin: 2px 20px 4px;\r\n}\r\n.fairy-post-message-likes,\r\n.fairy-post-message-strike,\r\n.fairy-post-message-question {\r\n	display: block;\r\n	width: fit-content;\r\n	max-width: calc(100% - 4px);\r\n	margin: 2px;\r\n	padding: 3px 8px;\r\n	border: 1px solid #000;\r\n	border-radius: 6px;\r\n	color: #e6e6e6;\r\n	font: 10px/1.35 Arial, Helvetica, sans-serif;\r\n	white-space: normal;\r\n	word-break: break-word;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-message-likes {\r\n	background: #c2185b;\r\n	border-color: #c2185b;\r\n}\r\n.fairy-post-message-strike {\r\n	background: #b00000;\r\n	border-color: #b00000;\r\n}\r\n.fairy-post-message-question {\r\n	background: #6a1b9a;\r\n	border-color: #6a1b9a;\r\n}\r\n.fairy-post-message-struck-text {\r\n	text-decoration: line-through;\r\n}";
 
   // src/ui/styles/shared.css
-  var shared_default = "#fairy-post-toolbar .fairy-post-menu button.fairy-post-export-option,\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-export-option {\r\n	color: #ffd166;\r\n}";
+  var shared_default = '#fairy-post-toolbar .fairy-post-menu button.fairy-post-export-option,\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-export-option {\r\n	color: #ffd166;\r\n}\r\n\r\n.fairy-post-size-advanced {\r\n	display: flex;\r\n	flex-direction: column;\r\n	align-items: center;\r\n	gap: 8px;\r\n	width: 28px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-menu.is-advanced-size {\r\n	min-width: 0;\r\n}\r\n.fairy-post-size-slider-wrap {\r\n	position: relative;\r\n	width: 28px;\r\n	height: 132px;\r\n	flex: 0 0 auto;\r\n}\r\n.fairy-post-size-range {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 50%;\r\n	width: 132px;\r\n	height: 28px;\r\n	margin: 0;\r\n	transform: translate(-50%, -50%) rotate(-90deg);\r\n	transform-origin: center;\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	background: transparent;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range::-webkit-slider-runnable-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	border-radius: 2px;\r\n	background: #555;\r\n}\r\n.fairy-post-size-range::-webkit-slider-thumb {\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	width: 16px;\r\n	height: 16px;\r\n	margin-top: -6px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #777;\r\n	border-radius: 50%;\r\n	background: #c8c8c8;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range::-moz-range-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	border-radius: 2px;\r\n	background: #555;\r\n}\r\n.fairy-post-size-range::-moz-range-thumb {\r\n	width: 16px;\r\n	height: 16px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #777;\r\n	border-radius: 50%;\r\n	background: #c8c8c8;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range:focus {\r\n	outline: none;\r\n}\r\n.fairy-post-size-range:focus-visible {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 3px;\r\n}\r\n.fairy-post-size-number {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	gap: 4px;\r\n	width: 100%;\r\n}\r\n.fairy-post-size-input {\r\n	width: 3ch;\r\n	height: 28px;\r\n	padding: 0 3px;\r\n	box-sizing: content-box;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #eee;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	text-align: right;\r\n	-moz-appearance: textfield;\r\n	appearance: textfield;\r\n}\r\n.fairy-post-size-input::-webkit-outer-spin-button,\r\n.fairy-post-size-input::-webkit-inner-spin-button {\r\n	margin: 0;\r\n	-webkit-appearance: none;\r\n}\r\n.fairy-post-size-input:focus {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 0;\r\n}\r\n\r\n.fairy-post-palette {\r\n	display: grid;\r\n	grid-template-columns: 132px 28px;\r\n	column-gap: 8px;\r\n	row-gap: 8px;\r\n	width: 168px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-palette-hue-wrap {\r\n	position: relative;\r\n	width: 132px;\r\n	height: 132px;\r\n}\r\n.fairy-post-palette-hue {\r\n	display: block;\r\n	width: 132px;\r\n	height: 132px;\r\n	box-shadow: 0 0 0 1px #555;\r\n	cursor: crosshair;\r\n	touch-action: none;\r\n}\r\n.fairy-post-palette-hue-marker {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 50%;\r\n	width: 12px;\r\n	height: 12px;\r\n	transform: translate(-50%, -50%);\r\n	border: 2px solid #fff;\r\n	border-radius: 50%;\r\n	box-shadow: 0 0 0 1px #000, 0 0 3px rgba(0, 0, 0, 0.85);\r\n	box-sizing: border-box;\r\n	pointer-events: none;\r\n}\r\n.fairy-post-palette-brightness-wrap {\r\n	position: relative;\r\n	width: 28px;\r\n	height: 132px;\r\n}\r\n.fairy-post-palette-brightness-gradient {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 0;\r\n	width: 14px;\r\n	height: 132px;\r\n	transform: translateX(-50%);\r\n	border-radius: 7px;\r\n	box-shadow: 0 0 0 1px #555;\r\n	background: linear-gradient(to bottom, #fff, #000);\r\n	pointer-events: none;\r\n}\r\n.fairy-post-palette-brightness {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 50%;\r\n	width: 132px;\r\n	height: 28px;\r\n	margin: 0;\r\n	transform: translate(-50%, -50%) rotate(-90deg);\r\n	transform-origin: center;\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	background: transparent;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-palette-brightness::-webkit-slider-runnable-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	background: transparent;\r\n}\r\n.fairy-post-palette-brightness::-webkit-slider-thumb {\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	width: 16px;\r\n	height: 16px;\r\n	margin-top: -6px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #555;\r\n	border-radius: 50%;\r\n	background: #fff;\r\n	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);\r\n	cursor: pointer;\r\n}\r\n.fairy-post-palette-brightness::-moz-range-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	background: transparent;\r\n}\r\n.fairy-post-palette-brightness::-moz-range-thumb {\r\n	width: 16px;\r\n	height: 16px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #555;\r\n	border-radius: 50%;\r\n	background: #fff;\r\n	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);\r\n	cursor: pointer;\r\n}\r\n.fairy-post-palette-brightness:focus {\r\n	outline: none;\r\n}\r\n.fairy-post-palette-brightness:focus-visible {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 3px;\r\n}\r\n.fairy-post-palette-hex {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 4px;\r\n	width: 132px;\r\n	height: 28px;\r\n	color: #ddd;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-palette-hex > span {\r\n	flex: 0 0 auto;\r\n	font-size: 14px;\r\n	color: #ddd;\r\n}\r\n.fairy-post-palette-hex-input {\r\n	flex: 1 1 auto;\r\n	min-width: 0;\r\n	height: 28px;\r\n	padding: 0 6px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #eee;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	letter-spacing: 0.04em;\r\n	text-transform: uppercase;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-palette-hex-input:focus {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 0;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu.is-advanced-palette[data-menu-panel="color"],\r\n#fairy-post-bubble-toolbar .fairy-post-menu.is-advanced-palette[data-menu-panel="color"] {\r\n	display: block;\r\n	min-width: 0;\r\n	padding: 8px;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-palette-white,\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-palette-white {\r\n	display: block;\r\n	width: 28px;\r\n	height: 28px;\r\n	min-width: 0;\r\n	padding: 0;\r\n	margin: 0;\r\n	align-self: center;\r\n	justify-self: center;\r\n	border: 1px solid #777;\r\n	border-radius: 50%;\r\n	background: #fff;\r\n	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-palette-white:hover,\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-palette-white:hover {\r\n	background: #fff;\r\n	border-color: #fff;\r\n	transform: scale(1.06);\r\n}\r\n';
 
   // src/ui/styles/index.js
   var css = [
@@ -11667,6 +12946,15 @@
   };
   function createUiShell({ panels, features: features2, isActive, resetTick }) {
     let unsubscribeSettings = null;
+    let defaultUiModeApplied = false;
+    function applyDefaultUiMode() {
+      if (defaultUiModeApplied) return;
+      if (!window.ChatRoomData) return;
+      defaultUiModeApplied = true;
+      const defaultMode = getDefaultUiMode();
+      shellState.uiMode = defaultMode === "floating" ? "floating" : "embedded";
+      shellState.buttonsCollapsed = false;
+    }
     function isMoreMenuOpen() {
       return Boolean(shellState.v2MoreMenu && !shellState.v2MoreMenu.hidden);
     }
@@ -11849,6 +13137,7 @@
     }
     function ensureLauncher() {
       if (!isActive()) return;
+      applyDefaultUiMode();
       if (shellState.uiMode === "embedded") {
         ensureV2Toolbar();
         return;

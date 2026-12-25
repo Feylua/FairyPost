@@ -36,6 +36,7 @@ import {
 	exportBubbleBoard,
 	importBubbleFromCurrent,
 	saveBubblePreview,
+	toggleBubbleVisibility,
 } from "./actions.js";
 import {
 	cancelBubbleImagePlacement,
@@ -67,6 +68,7 @@ import {
 	renderBubbleToolbarState,
 	restoreBubblePreviewContent,
 	updateBubbleColorButton,
+	updateBubbleColorMenu,
 	updateBubbleHeadConfirmButton,
 	updateBubbleSizeMenu,
 	updateBubbleSizeMeter,
@@ -98,7 +100,8 @@ export function ensureBubblePanel() {
 		</div>
 	</div>
 	<div class="fairy-post-bubble-actions">
-		<div class="fairy-post-bubble-settings">
+		<div class="fairy-post-bubble-settings-box">
+			<div class="fairy-post-bubble-settings">
 			<div class="fairy-post-bubble-setting-title">位置</div>
 			<label class="fairy-post-bubble-setting-row" title="相对角色画布中心的像素偏移">
 				<span>X</span>
@@ -121,9 +124,13 @@ export function ensureBubblePanel() {
 				<input type="number" data-bubble-setting="scaleY" step="0.0001" min="${MIN_HEAD_SCALE}" max="${MAX_HEAD_SCALE}" inputmode="decimal" value="${bubble.headDraft.scaleY}" aria-label="气泡大小 Y 比例">
 				<span class="fairy-post-bubble-setting-unit">×</span>
 			</label>
+			</div>
+			<button type="button" data-bubble-action="confirm-settings" disabled title="确认并发送位置与大小设置">确认更改</button>
 		</div>
-		<button type="button" data-bubble-action="confirm-settings" disabled title="确认并发送位置与大小设置">确认更改</button>
-		<button type="button" class="fairy-post-bubble-delete" data-bubble-action="delete" title="删除当前气泡">删除气泡</button>
+		<div class="fairy-post-bubble-delete-row">
+			<button type="button" data-bubble-action="toggle-visibility" title="隐藏气泡（气泡仍保留在预览区）">隐藏</button>
+			<button type="button" class="fairy-post-bubble-delete" data-bubble-action="delete" title="删除当前气泡">删除</button>
+		</div>
 	</div>
 </div>
 <div class="fairy-post-bubble-placement" hidden>
@@ -144,7 +151,7 @@ export function ensureBubblePanel() {
 	</button>
 	<button type="button" data-bubble-menu="tool" aria-expanded="false" title="选择工具">画笔</button>
 	<button type="button" data-bubble-menu="size" aria-expanded="false" title="线条粗细">3px</button>
-	<button type="button" data-bubble-menu="color" aria-expanded="false" title="颜色"><span class="fairy-post-swatch"></span>颜色</button>
+	<button type="button" data-bubble-menu="color" aria-expanded="false" title="调色板"><span class="fairy-post-swatch"></span>颜色</button>
 	<div id="${SIZE_METER_ID}" class="fairy-post-bubble-size-meter" title="裁剪后内容 PNG Base64 大小" role="progressbar" aria-valuemin="0" aria-valuemax="${BUBBLE_SIZE_LIMIT}" aria-valuenow="0">
 		<div id="${SIZE_TRACK_ID}" class="fairy-post-bubble-size-track"><div id="${SIZE_FILL_ID}" class="fairy-post-bubble-size-fill"></div></div>
 		<div id="${SIZE_TEXT_ID}" class="fairy-post-bubble-size-text">0.0KB/${formatKb(BUBBLE_SIZE_LIMIT)}</div>
@@ -266,6 +273,8 @@ export function onBubblePanelClick(event) {
 	const action = target.closest("[data-bubble-action]")?.dataset.bubbleAction;
 	if (action === "delete") {
 		deleteBubblePreview();
+	} else if (action === "toggle-visibility") {
+		toggleBubbleVisibility();
 	} else if (action === "confirm-settings") {
 		confirmBubbleHeadSettings();
 	}
@@ -301,6 +310,8 @@ export function onBubbleToolbarClick(event) {
 		const menu = bubble.toolbar?.querySelector(`.fairy-post-menu[data-menu-panel="${name}"]`);
 		if (!menu) return;
 		const open = menu.hidden;
+		if (open && name === "size") updateBubbleSizeMenu();
+		if (open && name === "color") updateBubbleColorMenu();
 		closeBubbleMenus();
 		menu.hidden = !open;
 		menuButton.setAttribute("aria-expanded", open ? "true" : "false");
