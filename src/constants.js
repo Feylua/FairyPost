@@ -1,6 +1,6 @@
 export const MOD_NAME = "FairyPost";
 export const MOD_FULL_NAME = "Fairy Post";
-export const MOD_VERSION = "1.6.8";
+export const MOD_VERSION = "1.6.9";
 export const USE_V2_UI = true;
 export const V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
 

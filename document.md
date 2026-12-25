@@ -6,7 +6,7 @@
 
 ## 1. 项目概览
 
-FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.8`。项目分为两个用户脚本产物：
+FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.9`。项目分为两个用户脚本产物：
 
 1. `FairyPost-Loader.user.js`：安装入口，负责从多个 CDN 依次加载最新构建；
 2. `dist/FairyPost.user.js`：由 `src/` 打包得到的完整插件。
@@ -45,7 +45,7 @@ FairyPost-Loader.user.js
 ## 2. 目录结构
 
 ```text
-FairyPost/v1.6.8/
+FairyPost/v1.6.9/
 ├─ build.mjs
 ├─ package.json
 ├─ pnpm-lock.yaml
@@ -81,6 +81,7 @@ FairyPost/v1.6.8/
    │  ├─ account.js
    │  ├─ state.js
    │  ├─ settings.js
+   │  ├─ history.js
    │  ├─ function-icons.js
    │  ├─ transfer-store.js
    │  ├─ utils.js
@@ -132,6 +133,7 @@ FairyPost/v1.6.8/
    └─ ui/
       ├─ media.js
       ├─ voice.js
+      ├─ size-controls.js
       └─ styles/
          ├─ index.js
          ├─ base.css
@@ -169,7 +171,7 @@ FairyPost/v1.6.8/
 | `dist/FairyPost.user.js` | 可安装的最终脚本，包含元数据和全部打包代码 |
 | `src/main.js` | 入口，只调用 `startApp()` |
 | `src/app.js` | 组合根：创建服务、装配功能、管理生命周期/Hook 和文档级事件；通过 `features` 注册表协调 UI 外壳与功能 |
-| `src/app/ui-shell.js` | 嵌入式/浮动 UI 外壳、启动器、v2 工具栏、功能图标显隐、更多功能菜单、拖拽、定位、模式切换和外壳状态 |
+| `src/app/ui-shell.js` | 嵌入式/浮动 UI 外壳、启动时默认 UI 模式、启动器、v2 工具栏、功能图标显隐、更多功能菜单、拖拽、定位、模式切换和外壳状态 |
 | `src/app/packet-router.js` | 隐藏消息 `Content -> handler` 路由表 |
 | `src/app/panel-manager.js` | 面板注册、互斥关闭、定位、定时刷新和点击目标判断 |
 | `src/feature/doodle.js` | 涂鸦画板、文字、图片放置、绘制、导入导出和发送 |
@@ -182,13 +184,14 @@ FairyPost/v1.6.8/
 | `src/feature/reactions.js` | 消息反应状态、右键菜单和聊天消息反应 DOM |
 | `src/feature/share.js` | 分享菜单、复制链接和分享 Toast |
 | `src/feature/cache.js` | 清除缓存弹窗；清理动作由创建时注入的回调执行 |
-| `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、表情包显示高度、涂鸦显示大小和功能图标显隐选项 |
+| `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、界面与显示/画板设置标签、默认UI样式、标签页内容纵向滚动与可拖动滚动条、重置所有设置按钮与二次确认、表情包显示高度、涂鸦显示大小、功能图标显隐、笔尖与字号功能模式、撤销功能和清空功能选项 |
 | `src/generated/emoji-manifest.js` | 由 `build.mjs` 从 `emoji/` 目录生成；不要手动编辑 |
 | `src/constants.js` | 版本、协议标识、限制、UI ID、工具与颜色等常量 |
 | `src/protocol.js` | 二进制内容的拆分、发送、解析和校验 |
 | `src/core/account.js` | 当前玩家金额读取与变更服务 |
 | `src/core/state.js` | 仅应用生命周期状态（`active`、Mod 句柄、`sending`、`lastTick` 和事件处理器引用） |
-| `src/core/settings.js` | `Player.ExtensionSettings.FairyPost` 读写、默认值、校验、变更通知和账号同步 |
+| `src/core/settings.js` | `Player.ExtensionSettings.FairyPost` 读写、默认值、校验、变更通知、重置和账号同步 |
+| `src/core/history.js` | 撤销按钮文字格式化和历史步数裁剪 |
 | `src/core/function-icons.js` | 聊天快捷栏功能图标的键、显示名称和默认显隐状态 |
 | `src/core/transfer-store.js` | 传输表、传输统计和旧传输清理 |
 | `src/core/utils.js` | 通用工具函数 |
@@ -200,6 +203,7 @@ FairyPost/v1.6.8/
 | `src/gift/*` | 礼物状态、传输确认、payload、预览、选择器、接收/发送和 UI；`gift.js` 为 facade |
 | `src/ui/media.js` | 涂鸦、表情包和文件聊天卡片 |
 | `src/ui/voice.js` | 语音聊天卡片 |
+| `src/ui/size-controls.js` | 笔尖与字号的平方分布映射、高级模式纵向拖动条和输入框绑定 |
 | `src/ui/styles/*` | 按功能拆分的插件样式；`index.js` 按原顺序聚合为单一 CSS 字符串 |
 | `emoji/` | 预制表情包资源；文件名清单由构建生成，图片运行时从 GitHub / jsDelivr 获取 |
 | `icon/bubble.png` | 气泡背景资源，运行时从 GitHub/ jsDelivr 获取 |
@@ -212,7 +216,7 @@ FairyPost/v1.6.8/
 ### 4.1 `package.json`
 
 - `name`: `fairy-post`
-- `version`: `1.6.8`
+- `version`: `1.6.9`
 - `type`: `module`
 - `scripts.build`: `node build.mjs`
 - `scripts.watch`: `node build.mjs --watch`
@@ -312,7 +316,7 @@ startApp();
 |---|---|
 | `MOD_NAME` | `FairyPost` |
 | `MOD_FULL_NAME` | `Fairy Post` |
-| `MOD_VERSION` | `1.6.8` |
+| `MOD_VERSION` | `1.6.9` |
 | `PROTO` | `1` |
 | `CONTENT` | `FairyPost`，分块传输主内容 |
 | `REQUEST_CONTENT` | `FairyPostRequest`，补发分块请求 |
@@ -360,6 +364,13 @@ startApp();
 - 表情包在本地聊天框中的最大显示高度默认为大(256px)，可在游戏扩展设置中改为无限制、小(64px)、中(128px)、大(256px)或自定义像素值。
 - 涂鸦在本地聊天框中的显示大小默认为原始(100%)，可在游戏扩展设置中改为一半(50%)或自定义百分比。
 - 聊天快捷栏的 10 个功能图标默认全部显示，可在游戏扩展设置中逐项取消显示；至少隐藏一项时显示“更多功能”按钮。
+- 扩展设置页面使用“界面与显示”和“画板设置”两个标签；默认UI样式、表情包高度、涂鸦显示大小和功能图标显隐位于“界面与显示”。
+- “界面与显示”第一项为“默认UI样式”，可选“嵌入UI”或“悬浮UI”，默认嵌入；该设置只决定登录/刷新后的初始界面，修改后需要刷新页面并在登录后生效，运行期切换按钮不会改写该默认设置。
+- 扩展设置的每个标签页正文区域使用独立滚动视口，可视区域从标签行下方延伸到页面底部上方约 50px；内容超出时可用鼠标滚轮纵向滚动，并在设置面板右侧内部显示可拖动滚动条（支持拖动滑块和点击轨道），标签列、重置按钮和右上角返回按钮保持固定。
+- 扩展设置标签行最右侧提供红色“重置所有设置”按钮；点击后弹出“是否重置FairyPost的所有偏好设置？”二次确认，取消不改变设置，确定后通过 `resetFairyPostSettings()` 将 `Player.ExtensionSettings.FairyPost` 置为空对象并同步，所有 FairyPost 偏好恢复默认。
+- “画板设置”中的“笔尖与字号功能”默认简易，简易模式沿用现有预设；高级模式把粗细/字号菜单替换为纵向拖动条和 3 字符宽的数字输入框（不显示 px 后缀），笔尖范围 1–25（4 等分点：1,4,9,16,25），字号范围 1–100（9 等分点：1,4,9,16,25,36,49,64,81,100），采用平方分布，并同时作用于涂鸦和气泡的所有工具；切换模式后当前工具立即生效。
+- “画板设置”中的“撤销功能”默认 3 次，可选无限制、10 次、3 次，同时作用于涂鸦和气泡画板；无限模式按钮显示当前步数（超过 99 显示 99+），有限模式显示当前步数/上限。
+- “画板设置”中的“清空功能”默认为“清空历史”，对涂鸦和气泡画板同时生效；选择“清空历史”时清空会同时清除历史，选择“只清空画板”时清空操作会记录为一步历史并可撤销。
 
 ### 5.3 画板工具与颜色
 
@@ -423,7 +434,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 - 媒体卡片集合：`src/ui/media.js`；
 - UI 外壳：`src/app/ui-shell.js` 的 `shellState`；
 - 消息反应：`src/feature/reactions.js` 内部状态；
-- 账号扩展设置：`Player.ExtensionSettings.FairyPost`，由 `src/core/settings.js` 读写并通过 `ServerPlayerExtensionSettingsSync("FairyPost")` 同步；功能图标显隐保存在同一对象的 `functionIcons` 字段。
+- 账号扩展设置：`Player.ExtensionSettings.FairyPost`，由 `src/core/settings.js` 读写并通过 `ServerPlayerExtensionSettingsSync("FairyPost")` 同步；功能图标显隐保存在同一对象的 `functionIcons` 字段，清空历史选项保存在 `clearHistoryOnClear` 字段（默认 true），笔尖与字号模式保存在 `sizeControlMode` 字段（默认 `"simple"`），撤销历史步数模式保存在 `historyLimitMode` 字段（默认 `"3"`），默认 UI 样式保存在 `defaultUiMode` 字段（默认 `"embedded"`）。
 
 `src/feature/transfer.js` 仍读取 `state.active` 作为运行期活性检查，这属于当前有意保留的应用生命周期依赖。完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 5 节。
 
@@ -495,7 +506,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 ```text
 Tag   = "FairyPost"
 V     = 1
-MV    = "1.6.8"
+MV    = "1.6.9"
 ID    = 传输 ID
 I     = 当前块索引
 N     = 总块数
@@ -523,7 +534,7 @@ Kind  = doodle | file | voice | emoji
 ```text
 Tag     = "FairyPostRequest"
 V       = 1
-MV      = "1.6.8"
+MV      = "1.6.9"
 ID      = 传输 ID
 Total   = 总长度
 N       = 总块数
@@ -594,8 +605,8 @@ Type     = Hidden
 Content  = FairyPostPresence
 Tag      = FairyPostPresence
 K        = hello
-V        = 1.6.8
-MV       = 1.6.8
+V        = 1.6.9
+MV       = 1.6.9
 To       = 可选，定向时存在
 ```
 
@@ -622,13 +633,13 @@ To       = 可选，定向时存在
 - `BASE_CHARACTER_CANVAS_WIDTH = 500`、`BASE_CHARACTER_CENTER_X = 250`；
 - `DEFAULT_HEAD_SETTINGS = { posX: 0, posY: -100, scaleX: 1, scaleY: 1 }`；
 - `MIN_HEAD_SCALE = 0.01`、`MAX_HEAD_SCALE = 10`；
-- `HISTORY_LIMIT = 3`；
+- `HISTORY_LIMIT = 3`（初始/默认显示值；实际撤销步数上限由扩展设置 `historyLimitMode` 决定）；
 - `TOOLBAR_ID`, `CANVAS_ID`, `PREVIEW_ID`, `IMAGE_INPUT_ID`, `SIZE_*_ID`, `STATUS_ID`。
 
 状态对象 `bubble`：
 
 - 面板/画布：`panel`, `canvas`, `ctx`, `preview`, `previewCtx`, `toolbar`, `imageInput`, `stage`, `stageCtx`, `placementBar`；
-- 绘制：`tool`, `size`, `color`, `textSize`, `drawing`, `startX`, `startY`, `lastX`, `lastY`, `snapshot`, `history`, `dirty`；
+- 绘制：`tool`, `size`, `color`, `textSize`, `drawing`, `startX`, `startY`, `lastX`, `lastY`, `snapshot`, `history`, `dirty`, `visible`；
 - 文本：`textEditor`；
 - 图片：`imageLoading`, `placement`, `placementDrag`；
 - 背景：`backgroundUrl`, `backgroundImage`, `backgroundLoadPromise`；
@@ -650,12 +661,12 @@ To       = 可选，定向时存在
 - 远程缓存：`selfMemberNumber`, `findBubbleCharacter`, `rebuildBubbleCharacter`, `rebuildAllBubbleCharacters`, `isInRoom`, `sendBubbleState`, `announceBubble`, `sendBubbleHeadSettings`, `removeBubbleImageKey`, `removeBubbleRemote`, `cleanupUnreferencedBubbleImages`, `getVisibleBubbleMembers`, `syncBubbleRemoteVisibility`, `markAllBubbleRemoteAway`, `pruneBubbleRemoteCache`；
 - 角色绘制：`getCharacterCanvasUpperOverflow`, `getCharacterCanvasWidth`, `getBubbleLayerData`, `drawBubbleOnCharacterCanvas`, `onBubbleCharacterDraw`, `drawBubbleOverhead`, `installBubbleHooks`；
 - 面板和菜单：`closeOtherPanelsForBubble`, `bubbleIcon`, `createBubbleLauncher`, `getBubbleAnchor`, `positionBubblePanel`, `positionBubblePanelUi`, `closeBubbleMenus`, `setBubbleStatus`, `updateBubbleStatus`；
-- 状态和撤销：`updateBubbleUndoButton`, `updateBubbleSaveButton`, `setBubbleDirty`, `restoreBubblePreviewContent`, `pushBubbleHistory`, `updateBubbleSizeMeter`, `updateBubbleColorButton`, `updateBubbleToolButton`, `updateBubbleSizeButton`, `updateBubbleSizeMenu`, `renderBubbleToolbarState`, `updateBubbleStatus`；
+- 状态和撤销：`updateBubbleUndoButton`, `updateBubbleVisibilityButton`, `updateBubbleSaveButton`, `setBubbleDirty`, `restoreBubblePreviewContent`, `pushBubbleHistory`, `updateBubbleSizeMeter`, `updateBubbleColorButton`, `updateBubbleToolButton`, `updateBubbleSizeButton`, `updateBubbleSizeMenu`, `renderBubbleToolbarState`, `updateBubbleStatus`；
 - 位置和大小：`applyBubbleHeadSetting`, `isBubbleHeadSettingsChanged`, `updateBubbleHeadConfirmButton`, `syncBubbleHeadSettingInputs`, `resetBubbleHeadDraft`, `discardBubbleHeadDraft`, `confirmBubbleHeadSettings`, `onBubbleSettingsInput`, `onBubbleSettingsChange`；
 - 面板事件：`ensureBubblePanel`, `onBubblePanelClick`, `onBubbleToolbarClick`；
 - 文本：`showBubbleTextPlacementUi`, `hideBubbleTextPlacementUi`, `updateBubbleTextGeometry`, `measureBubbleTextEditor`, `cancelBubbleText`, `commitBubbleText`, `startBubbleText`；
 - 绘制交互：`getBubblePoint`, `drawBubbleDot`, `drawBubbleSegment`, `drawBubbleShape`, `hexToRgba`, `floodFillBubble`, `onBubblePointerDown`, `onBubblePointerMove`, `onBubblePointerUp`, `undoBubble`, `clearBubbleBoard`；
-- 保存/删除：`saveBubblePreview`, `deleteBubblePreview`；
+- 保存/删除：`saveBubblePreview`, `deleteBubblePreview`, `toggleBubbleVisibility`；
 - 图片放置：`fitBubbleImageRect`, `getBubbleStagePoint`, `getBubblePlacementRect`, `getBubbleImageDragRect`, `hitBubbleImageCorner`, `drawBubbleStageHandles`, `renderBubbleStage`, `updateBubblePlacementBar`, `showBubblePlacementUi`, `hideBubblePlacementUi`, `cancelBubbleImagePlacement`, `confirmBubbleCrop`, `backToBubbleCrop`, `commitBubbleImagePlacement`, `handleBubblePlacementAction`, `onBubbleStagePointerDown`, `onBubbleStagePointerMove`, `onBubbleStagePointerUp`；
 - 导入导出：`importBubbleFromCurrent`、`exportBubbleBoard`、`startBubbleImagePlacement`、`insertBubbleImageFromFile`、`insertBubbleImageFromClipboard`、`insertBubbleImageFromUrl`；
 - 生命周期：`openBubblePanel`, `closeBubblePanel`, `toggleBubblePanel`, `closeBubbleUi`, `isBubblePanelOpen`, `isBubbleUiTarget`, `cleanupBubbleUi`。
@@ -667,6 +678,8 @@ To       = 可选，定向时存在
 - 保存时只导出蒙版范围内的内容，转成 PNG Base64；
 - PNG Base64 长度必须不超过 `BUBBLE_SIZE_LIMIT = 120KB`；
 - 预览区显示已保存的裁剪内容；
+- 清空画板时是否保留历史由 `clearHistoryOnClear` 控制：开启时同时清空 `bubble.history`，关闭时先压入一步历史（`pushBubbleHistory`）再清空画布，因此清空可以撤销；
+- `bubble.visible` 为 false 时本地不绘制自身气泡，预览区内容和 `savedContentBase64` 保持不变；气泡数据包发送 `Has:false` 通知其他客户端隐藏，恢复显示时重新发送内容；
 - `posX` 是相对角色画布中心的偏移；`drawBubbleOnCharacterCanvas` 使用 `canvasWidth / 2 + posX`；
 - `posY` 是角色画布 Y 坐标；
 - 头顶图层通过 Hook 在角色身体/衣物上方绘制；
@@ -675,8 +688,8 @@ To       = 可选，定向时存在
 ```text
 Tag  = FairyPostBubble
 V    = 1
-MV   = 1.6.8
-Has  = 是否有内容
+MV   = 1.6.9
+Has  = 是否显示气泡（有保存内容且未隐藏）
 D    = 裁剪后的 PNG Base64
 PX   = posX
 PY   = posY
@@ -730,7 +743,7 @@ Type     = Hidden
 Content  = FairyPostGift
 Tag      = FairyPostGift
 V        = 1
-MV       = 1.6.8
+MV       = 1.6.9
 ID       = 礼物 ID
 Kind     = outfit | craft
 Name     = 名称
@@ -744,7 +757,7 @@ Target   = 接收者 MemberNumber
 Content  = FairyPostGiftAck
 Tag      = FairyPostGiftAck
 V        = 1
-MV       = 1.6.8
+MV       = 1.6.9
 ID       = 礼物 ID
 To       = 发送者
 K        = delivered
@@ -881,7 +894,7 @@ K        = delivered
 - 涂鸦画板、菜单和文字：
   - `createPanel`, `applyBoardSize`, `updateResizeHandleTitle`, `beginResize`, `onResizeMove`, `endResize`, `getGameFontFamily`, `getTextOverlayParts`, `getTextScale`, `startTextPlacement`, `measureTextPlacement`, `updateTextOverlayGeometry`, `onTextInput`, `onTextPaste`, `beginTextDrag`, `onTextDragMove`, `endTextDrag`, `beginTextRotate`, `onTextRotateMove`, `endTextRotate`, `confirmTextStage1`, `drawTextPlacement`, `confirmTextStage2`, `cancelTextPlacement`, `finishTextPlacement`, `showTextUI`, `hideTextUI`, `updateTextBar`, `getMenu`, `getMenuButton`, `closeMenus`, `openMenu`, `toggleMenu`, `updateToolButton`, `updateSizeButton`, `updateColorButton`, `updateMenuSelections`, `formatKb`, `updateSizeMeter`, `scheduleSizeMeterUpdate`, `showStatus`, `clearStatus`；
 - 涂鸦图像和绘制：
-  - `openImagePicker`, `guessImageMime`, `importClipboardImage`, `importImageFromUrl`, `startImagePlacement`, `fitContainRect`, `disposePlacementSource`, `showPlacementUI`, `hidePlacementUI`, `updatePlacementBar`, `handlePlacementAction`, `cancelImagePlacement`, `finishImagePlacement`, `confirmCrop`, `backToCrop`, `initialisePlacementStage`, `getPlacementRect`, `renderStage`, `drawPlacementHandles`, `getStagePoint`, `hitPlacementCorner`, `onStagePointerDown`, `onStagePointerMove`, `onStagePointerUp`, `commitImagePlacement`, `exportDoodleBoard`, `resetCanvas`, `updateUndoButton`, `pushHistory`, `undoCanvas`, `setDirty`, `getPoint`, `drawBrushDot`, `drawBrushSegment`, `drawShape`, `onPointerDown`, `onPointerMove`, `onPointerUp`, `hexToRgb`, `floodFill`, `trimDoodleForSend`, `loadDoodleImage`, `sendDoodle`, `continueDrawingFromCard`；
+- `openImagePicker`, `guessImageMime`, `importClipboardImage`, `importImageFromUrl`, `startImagePlacement`, `fitContainRect`, `disposePlacementSource`, `showPlacementUI`, `hidePlacementUI`, `updatePlacementBar`, `handlePlacementAction`, `cancelImagePlacement`, `finishImagePlacement`, `confirmCrop`, `backToCrop`, `initialisePlacementStage`, `getPlacementRect`, `renderStage`, `drawPlacementHandles`, `getStagePoint`, `hitPlacementCorner`, `onStagePointerDown`, `onStagePointerMove`, `onStagePointerUp`, `commitImagePlacement`, `exportDoodleBoard`, `clearCanvasWithHistory`, `resetCanvas`, `updateUndoButton`, `pushHistory`, `undoCanvas`, `setDirty`, `getPoint`, `drawBrushDot`, `drawBrushSegment`, `drawShape`, `onPointerDown`, `onPointerMove`, `onPointerUp`, `hexToRgb`, `floodFill`, `trimDoodleForSend`, `loadDoodleImage`, `sendDoodle`, `continueDrawingFromCard`；
 - 传输接收：
   - `rememberOutgoing`, `handleLegacySingle`, `transferNoun`, `scheduleIncomingRetry`, `handleIncomingChunk`, `completeIncomingTransfer`, `failIncomingTransfer`, `cleanupIncomingTransfer`, `renderTransferFailure`, `updateTransferFailure`, `requestMissingChunks`, `handleChunkRequest`；
 - 消息反应：
@@ -953,7 +966,7 @@ FairyPost 的跨玩家数据均使用：
 ```text
 Tag   = Content
 V     = 1
-MV    = "1.6.8"
+MV    = "1.6.9"
 ```
 
 ### 19.2 消息反应
@@ -1015,8 +1028,8 @@ ID      = 聊天消息 msgid
 ```text
 Content = FairyPostPresence
 K       = hello
-V       = 1.6.8
-MV      = 1.6.8
+V       = 1.6.9
+MV      = 1.6.9
 To      = 可选
 ```
 
@@ -1027,6 +1040,7 @@ To      = 可选
 - `PX` 为相对角色画布中心的 X 偏移；
 - `D` 是裁剪后的 PNG Base64；
 - 气泡画板 256×256，内容上限 120KB。
+- 隐藏气泡时仍保留本地保存内容和预览区，但气泡数据包使用 `Has:false`；删除气泡同样发送 `Has:false`，但会清空本地保存内容。
 
 ### 19.6 红包
 
@@ -1088,8 +1102,8 @@ placement.scale = Math.min(1, placement.maxScale);
 
 ## 21. UI 与样式
 
-- `USE_V2_UI = true` 时默认使用嵌入式 UI；
-- `uiMode` 可切换为 `embedded` 或 `floating`；
+- `USE_V2_UI = true` 时内置回退默认使用嵌入式 UI；
+- 登录并进入聊天室、`window.ChatRoomData` 可用后，`ensureLauncher()` 首次读取 `defaultUiMode`（`embedded` / `floating`）作为当前 `uiMode`；运行期仍可通过切换按钮切换，但不会改写默认设置；
 - 两种模式下，面板互斥规则由 `openPanel` / `closeOtherPanels...` 管理；
 - 悬浮模式支持拖动整个启动器组；
 - 面板元素以 `fairy-post-*` 为 ID/类名前缀；
@@ -1129,6 +1143,13 @@ pnpm run build
 - 新增或重命名 `emoji/` 文件后需要重新运行构建，以更新清单和 dist。
 - 功能图标显隐保存在 `Player.ExtensionSettings.FairyPost.functionIcons`，默认全部为 true；至少一项为 false 时工具栏显示“更多功能”。
 - “更多功能”上拉菜单以 `panelManager` 的 `more` 键注册，参与面板互斥；功能按钮隐藏时对应面板锚点回退到该按钮。
+- 涂鸦和气泡画板的“清空”是否记录历史由 `Player.ExtensionSettings.FairyPost.clearHistoryOnClear` 控制，默认 true（“清空功能”中的“清空历史”）；选择“只清空画板”时先记录当前画面到历史再清空，因此可以撤销。打开画板、继续绘制等内部重置仍会清空历史。
+- 笔尖与字号模式由 `Player.ExtensionSettings.FairyPost.sizeControlMode` 控制；高级模式使用 `src/ui/size-controls.js` 的平方分布映射，拖动条内部使用 0–4（笔尖）或 0–9（字号）的层级，输入框数值单位为 px，两者双向同步。设置变更后当前工具无需重新选择即可刷新菜单。
+- 撤销历史步数由 `Player.ExtensionSettings.FairyPost.historyLimitMode` 控制（`unlimited`、`10`、`3`，默认 `3`）；历史裁剪和撤销按钮显示由 `src/core/history.js` 和 `src/core/settings.js` 的 `getHistoryStepLimit()` 配合完成，无限制模式超过 99 步显示“99+”。
+- “重置所有设置”通过 `resetFairyPostSettings()` 清空 `Player.ExtensionSettings.FairyPost`（写为空对象 `{}` 后同步）；随后所有设置读取都会回退到默认值，当前设置标签会重新加载并显示默认选项。
+- 默认 UI 样式由 `Player.ExtensionSettings.FairyPost.defaultUiMode` 控制（`embedded` / `floating`，默认 `embedded`）；UI 外壳在登录进入聊天室后的首次 `ensureLauncher()` 读取一次，插件先于登录初始化时不会提前锁定默认样式。面板中的修改需要刷新页面后生效，运行期切换只作用于当前页面。
+- 设置页滚动条由 `preference-settings.js` 绘制并监听窗口的 `wheel`、`pointerdown`、`pointermove`、`pointerup` 和 `click` 事件；拖动滑块或点击轨道会按滚动范围换算偏移，拖动产生的点击会被抑制以避免误触设置项。
+- 气泡面板的“隐藏气泡”不删除本地保存内容和预览区；隐藏时发送 `Has:false` 让其他玩家隐藏，再次显示时重新发送气泡内容。
 - 不同子版本之间按 `major.minor` 判断兼容；
 - 1.6.x 之间共享点赞/质疑/划掉等数据包，但旧版本会忽略自己不认识的 Content；
 - 礼物在线好友的 Beep 通道不依赖对方是否加载插件，但送达确认需要对方支持对应 Beep 协议；

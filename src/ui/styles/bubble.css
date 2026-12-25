@@ -160,6 +160,17 @@
 .fairy-post-bubble-actions button.fairy-post-bubble-delete:hover {
 	background: #c0392b;
 }
+.fairy-post-bubble-delete-row {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+	width: 100%;
+}
+.fairy-post-bubble-delete-row button {
+	padding: 0 2px;
+	font-size: 11px;
+	white-space: nowrap;
+}
 .fairy-post-bubble-settings {
 	display: flex;
 	flex-direction: column;

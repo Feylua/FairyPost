@@ -2,3 +2,107 @@
 #fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-export-option {
 	color: #ffd166;
 }
+
+.fairy-post-size-advanced {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	width: 28px;
+	box-sizing: border-box;
+}
+.fairy-post-menu.is-advanced-size {
+	min-width: 0;
+}
+.fairy-post-size-slider-wrap {
+	position: relative;
+	width: 28px;
+	height: 132px;
+	flex: 0 0 auto;
+}
+.fairy-post-size-range {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 132px;
+	height: 28px;
+	margin: 0;
+	transform: translate(-50%, -50%) rotate(-90deg);
+	transform-origin: center;
+	-webkit-appearance: none;
+	appearance: none;
+	background: transparent;
+	cursor: pointer;
+}
+.fairy-post-size-range::-webkit-slider-runnable-track {
+	width: 100%;
+	height: 4px;
+	border: 0;
+	border-radius: 2px;
+	background: #555;
+}
+.fairy-post-size-range::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 16px;
+	height: 16px;
+	margin-top: -6px;
+	box-sizing: border-box;
+	border: 2px solid #777;
+	border-radius: 50%;
+	background: #c8c8c8;
+	cursor: pointer;
+}
+.fairy-post-size-range::-moz-range-track {
+	width: 100%;
+	height: 4px;
+	border: 0;
+	border-radius: 2px;
+	background: #555;
+}
+.fairy-post-size-range::-moz-range-thumb {
+	width: 16px;
+	height: 16px;
+	box-sizing: border-box;
+	border: 2px solid #777;
+	border-radius: 50%;
+	background: #c8c8c8;
+	cursor: pointer;
+}
+.fairy-post-size-range:focus {
+	outline: none;
+}
+.fairy-post-size-range:focus-visible {
+	outline: 1px solid #5b84ff;
+	outline-offset: 3px;
+}
+.fairy-post-size-number {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	width: 100%;
+}
+.fairy-post-size-input {
+	width: 3ch;
+	height: 28px;
+	padding: 0 3px;
+	box-sizing: content-box;
+	border: 1px solid #555;
+	border-radius: 4px;
+	background: #222229;
+	color: #eee;
+	font: 12px/1 Arial, Helvetica, sans-serif;
+	text-align: right;
+	-moz-appearance: textfield;
+	appearance: textfield;
+}
+.fairy-post-size-input::-webkit-outer-spin-button,
+.fairy-post-size-input::-webkit-inner-spin-button {
+	margin: 0;
+	-webkit-appearance: none;
+}
+.fairy-post-size-input:focus {
+	outline: 1px solid #5b84ff;
+	outline-offset: 0;
+}

@@ -36,6 +36,7 @@ import {
 	exportBubbleBoard,
 	importBubbleFromCurrent,
 	saveBubblePreview,
+	toggleBubbleVisibility,
 } from "./actions.js";
 import {
 	cancelBubbleImagePlacement,
@@ -123,7 +124,10 @@ export function ensureBubblePanel() {
 			</label>
 		</div>
 		<button type="button" data-bubble-action="confirm-settings" disabled title="确认并发送位置与大小设置">确认更改</button>
-		<button type="button" class="fairy-post-bubble-delete" data-bubble-action="delete" title="删除当前气泡">删除气泡</button>
+		<div class="fairy-post-bubble-delete-row">
+			<button type="button" data-bubble-action="toggle-visibility" title="隐藏气泡（气泡仍保留在预览区）">隐藏气泡</button>
+			<button type="button" class="fairy-post-bubble-delete" data-bubble-action="delete" title="删除当前气泡">删除气泡</button>
+		</div>
 	</div>
 </div>
 <div class="fairy-post-bubble-placement" hidden>
@@ -266,6 +270,8 @@ export function onBubblePanelClick(event) {
 	const action = target.closest("[data-bubble-action]")?.dataset.bubbleAction;
 	if (action === "delete") {
 		deleteBubblePreview();
+	} else if (action === "toggle-visibility") {
+		toggleBubbleVisibility();
 	} else if (action === "confirm-settings") {
 		confirmBubbleHeadSettings();
 	}
@@ -301,6 +307,7 @@ export function onBubbleToolbarClick(event) {
 		const menu = bubble.toolbar?.querySelector(`.fairy-post-menu[data-menu-panel="${name}"]`);
 		if (!menu) return;
 		const open = menu.hidden;
+		if (open && name === "size") updateBubbleSizeMenu();
 		closeBubbleMenus();
 		menu.hidden = !open;
 		menuButton.setAttribute("aria-expanded", open ? "true" : "false");

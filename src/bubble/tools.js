@@ -2,6 +2,9 @@ import {
 	clamp,
 } from "../core/utils.js";
 import {
+	getClearHistoryOnClear,
+} from "../core/settings.js";
+import {
 	BOARD_SIZE,
 	bubble,
 } from "./base.js";
@@ -261,6 +264,7 @@ export function onBubblePointerUp(event) {
 
 export function undoBubble() {
 	if (!bubble.ctx || bubble.textEditor) return;
+	updateBubbleUndoButton();
 	const entry = bubble.history.pop();
 	if (!entry) {
 		updateBubbleUndoButton();
@@ -279,8 +283,10 @@ export function undoBubble() {
 export function clearBubbleBoard() {
 	cancelBubbleText();
 	if (!bubble.ctx) return;
+	const clearHistory = getClearHistoryOnClear();
+	if (!clearHistory) pushBubbleHistory();
 	bubble.ctx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
-	bubble.history.length = 0;
+	if (clearHistory) bubble.history.length = 0;
 	updateBubbleUndoButton();
 	setBubbleDirty(false);
 	scheduleBubbleSizeUpdate();

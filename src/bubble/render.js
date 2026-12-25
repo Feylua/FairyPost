@@ -62,6 +62,7 @@ export function getBubbleLayerData(C) {
 	const member = Number(C?.MemberNumber) || 0;
 	if (!member || !bubble.backgroundImage) return null;
 	const isSelf = member === selfMemberNumber();
+	if (isSelf && !bubble.visible) return null;
 	const settings = isSelf ? bubble.headDraft : bubble.remoteBubbles.get(member);
 	const content = isSelf
 		? bubble.savedContentImage
@@ -166,6 +167,7 @@ export function drawBubbleOverhead(C, x, y, zoom) {
 	if (typeof window.DrawImageResize !== "function") return;
 
 	const isSelf = member === selfMemberNumber();
+	if (isSelf && !bubble.visible) return;
 	const settings = isSelf ? bubble.headDraft : bubble.remoteBubbles.get(member);
 	const content = isSelf
 		? bubble.savedContentImage

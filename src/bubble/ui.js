@@ -8,11 +8,23 @@ import {
 	clamp,
 } from "../core/utils.js";
 import {
+	getHistoryStepLimit,
+	getSizeControlMode,
+} from "../core/settings.js";
+import {
+	formatUndoButtonText,
+	trimHistory,
+} from "../core/history.js";
+import {
+	advancedSizeMenuMarkup,
+	bindAdvancedSizeMenu,
+	getSizeSpec,
+} from "../ui/size-controls.js";
+import {
 	BUBBLE_MASK_PATH,
 } from "./bubble-mask.js";
 import {
 	BOARD_SIZE,
-	HISTORY_LIMIT,
 	MAX_HEAD_SCALE,
 	MIN_HEAD_SCALE,
 	SIZE_FILL_ID,
@@ -73,11 +85,24 @@ export function updateBubbleStatus() {
 }
 
 export function updateBubbleUndoButton() {
+	const limit = getHistoryStepLimit();
+	trimHistory(bubble.history, limit);
 	if (!bubble.toolbar) return;
 	const button = bubble.toolbar.querySelector('[data-bubble-action="undo"]');
 	if (!button) return;
-	button.textContent = `撤销 ${bubble.history.length}/${HISTORY_LIMIT}`;
+	button.textContent = formatUndoButtonText(bubble.history.length, limit);
 	button.disabled = bubble.history.length === 0;
+}
+
+export function updateBubbleVisibilityButton() {
+	const button = bubble.panel?.querySelector('[data-bubble-action="toggle-visibility"]');
+	if (!button) return;
+	const hidden = bubble.visible === false;
+	button.textContent = hidden ? "显示气泡" : "隐藏气泡";
+	button.title = hidden
+		? "显示气泡"
+		: "隐藏气泡（气泡仍保留在预览区）";
+	button.disabled = !bubble.savedContentBase64;
 }
 
 export function updateBubbleSaveButton() {
@@ -197,7 +222,6 @@ export function pushBubbleHistory(snapshot = null, dirtyBefore = bubble.dirty) {
 		}
 	}
 	bubble.history.push({ imageData, dirty: Boolean(dirtyBefore) });
-	if (bubble.history.length > HISTORY_LIMIT) bubble.history.shift();
 	updateBubbleUndoButton();
 }
 
@@ -292,7 +316,26 @@ export function updateBubbleSizeMenu() {
 	if (!bubble.toolbar) return;
 	const menu = bubble.toolbar.querySelector('.fairy-post-menu[data-menu-panel="size"]');
 	if (!menu) return;
-	if (bubble.tool === "text") {
+	const isText = bubble.tool === "text";
+	const advanced = getSizeControlMode() === "advanced";
+	menu.classList.toggle("is-advanced-size", advanced);
+	if (advanced) {
+		const spec = getSizeSpec(isText ? "text" : "brush");
+		menu.innerHTML = advancedSizeMenuMarkup(
+			spec,
+			isText ? bubble.textSize : bubble.size,
+		);
+		bindAdvancedSizeMenu(menu, spec, {
+			getValue: () => (spec.kind === "text" ? bubble.textSize : bubble.size),
+			setValue: (value) => {
+				if (spec.kind === "text") bubble.textSize = value;
+				else bubble.size = value;
+				updateBubbleSizeButton();
+			},
+		});
+		return;
+	}
+	if (isText) {
 		menu.innerHTML = TEXT_SIZES
 			.map((size) => `<button type="button" data-bubble-text-size="${size}">${size}px</button>`)
 			.join("");
@@ -316,4 +359,5 @@ export function renderBubbleToolbarState() {
 	updateBubbleColorButton();
 	updateBubbleUndoButton();
 	updateBubbleSaveButton();
+	updateBubbleVisibilityButton();
 }
