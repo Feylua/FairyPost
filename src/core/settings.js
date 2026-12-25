@@ -35,6 +35,11 @@ export const HISTORY_LIMIT_MODES = Object.freeze({
 	three: "3",
 });
 export const DEFAULT_HISTORY_LIMIT_MODE = HISTORY_LIMIT_MODES.three;
+export const PALETTE_MODES = Object.freeze({
+	simple: "simple",
+	advanced: "advanced",
+});
+export const DEFAULT_PALETTE_MODE = PALETTE_MODES.simple;
 export const UI_MODES = Object.freeze({
 	embedded: "embedded",
 	floating: "floating",
@@ -138,6 +143,11 @@ function normalizeUiMode(value) {
 	return DEFAULT_UI_MODE;
 }
 
+function normalizePaletteMode(value) {
+	if (value === PALETTE_MODES.simple || value === PALETTE_MODES.advanced) return value;
+	return DEFAULT_PALETTE_MODE;
+}
+
 function getRawSettings() {
 	const raw = window.Player?.ExtensionSettings?.[EXTENSION_SETTINGS_KEY];
 	return raw && typeof raw === "object" ? raw : null;
@@ -187,6 +197,7 @@ export function getFairyPostSettings() {
 		clearHistoryOnClear: normalizeClearHistoryOnClear(raw?.clearHistoryOnClear),
 		sizeControlMode: normalizeSizeControlMode(raw?.sizeControlMode),
 		historyLimitMode: normalizeHistoryLimitMode(raw?.historyLimitMode),
+		paletteMode: normalizePaletteMode(raw?.paletteMode),
 		defaultUiMode: normalizeUiMode(raw?.defaultUiMode),
 	};
 }
@@ -222,6 +233,10 @@ export function getHistoryStepLimit() {
 
 export function getDefaultUiMode() {
 	return getFairyPostSettings().defaultUiMode;
+}
+
+export function getPaletteMode() {
+	return getFairyPostSettings().paletteMode;
 }
 
 export function updateFairyPostEmojiMaxHeight(mode, customValue) {
@@ -302,6 +317,14 @@ export function updateFairyPostDefaultUiMode(mode) {
 	return writeSettings({
 		...getRawSettings(),
 		defaultUiMode: mode,
+	});
+}
+
+export function updateFairyPostPaletteMode(mode) {
+	if (mode !== PALETTE_MODES.simple && mode !== PALETTE_MODES.advanced) return null;
+	return writeSettings({
+		...getRawSettings(),
+		paletteMode: mode,
 	});
 }
 

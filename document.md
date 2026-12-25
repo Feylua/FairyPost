@@ -6,7 +6,7 @@
 
 ## 1. 项目概览
 
-FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.9`。项目分为两个用户脚本产物：
+FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.10`。项目分为两个用户脚本产物：
 
 1. `FairyPost-Loader.user.js`：安装入口，负责从多个 CDN 依次加载最新构建；
 2. `dist/FairyPost.user.js`：由 `src/` 打包得到的完整插件。
@@ -45,7 +45,7 @@ FairyPost-Loader.user.js
 ## 2. 目录结构
 
 ```text
-FairyPost/v1.6.9/
+FairyPost/v1.6.10/
 ├─ build.mjs
 ├─ package.json
 ├─ pnpm-lock.yaml
@@ -134,6 +134,7 @@ FairyPost/v1.6.9/
       ├─ media.js
       ├─ voice.js
       ├─ size-controls.js
+      ├─ color-palette.js
       └─ styles/
          ├─ index.js
          ├─ base.css
@@ -184,7 +185,7 @@ FairyPost/v1.6.9/
 | `src/feature/reactions.js` | 消息反应状态、右键菜单和聊天消息反应 DOM |
 | `src/feature/share.js` | 分享菜单、复制链接和分享 Toast |
 | `src/feature/cache.js` | 清除缓存弹窗；清理动作由创建时注入的回调执行 |
-| `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、界面与显示/画板设置标签、默认UI样式、标签页内容纵向滚动与可拖动滚动条、重置所有设置按钮与二次确认、表情包显示高度、涂鸦显示大小、功能图标显隐、笔尖与字号功能模式、撤销功能和清空功能选项 |
+| `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、界面与显示/画板设置标签、默认UI样式、标签页内容纵向滚动与可拖动滚动条、重置所有设置按钮与二次确认、表情包显示高度、涂鸦显示大小、功能图标显隐、笔尖与字号功能模式、调色板功能、撤销功能和清空功能选项 |
 | `src/generated/emoji-manifest.js` | 由 `build.mjs` 从 `emoji/` 目录生成；不要手动编辑 |
 | `src/constants.js` | 版本、协议标识、限制、UI ID、工具与颜色等常量 |
 | `src/protocol.js` | 二进制内容的拆分、发送、解析和校验 |
@@ -204,6 +205,7 @@ FairyPost/v1.6.9/
 | `src/ui/media.js` | 涂鸦、表情包和文件聊天卡片 |
 | `src/ui/voice.js` | 语音聊天卡片 |
 | `src/ui/size-controls.js` | 笔尖与字号的平方分布映射、高级模式纵向拖动条和输入框绑定 |
+| `src/ui/color-palette.js` | 高级调色板的色相板/亮度条/十六进制输入/白色按钮渲染、颜色换算和双向同步 |
 | `src/ui/styles/*` | 按功能拆分的插件样式；`index.js` 按原顺序聚合为单一 CSS 字符串 |
 | `emoji/` | 预制表情包资源；文件名清单由构建生成，图片运行时从 GitHub / jsDelivr 获取 |
 | `icon/bubble.png` | 气泡背景资源，运行时从 GitHub/ jsDelivr 获取 |
@@ -216,7 +218,7 @@ FairyPost/v1.6.9/
 ### 4.1 `package.json`
 
 - `name`: `fairy-post`
-- `version`: `1.6.9`
+- `version`: `1.6.10`
 - `type`: `module`
 - `scripts.build`: `node build.mjs`
 - `scripts.watch`: `node build.mjs --watch`
@@ -316,7 +318,7 @@ startApp();
 |---|---|
 | `MOD_NAME` | `FairyPost` |
 | `MOD_FULL_NAME` | `Fairy Post` |
-| `MOD_VERSION` | `1.6.9` |
+| `MOD_VERSION` | `1.6.10` |
 | `PROTO` | `1` |
 | `CONTENT` | `FairyPost`，分块传输主内容 |
 | `REQUEST_CONTENT` | `FairyPostRequest`，补发分块请求 |
@@ -369,6 +371,8 @@ startApp();
 - 扩展设置的每个标签页正文区域使用独立滚动视口，可视区域从标签行下方延伸到页面底部上方约 50px；内容超出时可用鼠标滚轮纵向滚动，并在设置面板右侧内部显示可拖动滚动条（支持拖动滑块和点击轨道），标签列、重置按钮和右上角返回按钮保持固定。
 - 扩展设置标签行最右侧提供红色“重置所有设置”按钮；点击后弹出“是否重置FairyPost的所有偏好设置？”二次确认，取消不改变设置，确定后通过 `resetFairyPostSettings()` 将 `Player.ExtensionSettings.FairyPost` 置为空对象并同步，所有 FairyPost 偏好恢复默认。
 - “画板设置”中的“笔尖与字号功能”默认简易，简易模式沿用现有预设；高级模式把粗细/字号菜单替换为纵向拖动条和 3 字符宽的数字输入框（不显示 px 后缀），笔尖范围 1–25（4 等分点：1,4,9,16,25），字号范围 1–100（9 等分点：1,4,9,16,25,36,49,64,81,100），采用平方分布，并同时作用于涂鸦和气泡的所有工具；切换模式后当前工具立即生效。
+- “画板设置”中的“调色板功能”默认简易，可选简易/高级，同时作用于涂鸦和气泡画板；颜色按钮的悬停提示统一为“调色板”。
+- 调色板高级模式包含正方形色相板、与色相板同高的竖向亮度条、第二行左侧的 `#` 十六进制输入框以及右侧与亮度条同列的白色圆形按钮；色相板固定显示最大亮度采样，亮度条顶部显示该采样并由顶部到底部过渡到 0，输入框与两个控件位置实时同步。
 - “画板设置”中的“撤销功能”默认 3 次，可选无限制、10 次、3 次，同时作用于涂鸦和气泡画板；无限模式按钮显示当前步数（超过 99 显示 99+），有限模式显示当前步数/上限。
 - “画板设置”中的“清空功能”默认为“清空历史”，对涂鸦和气泡画板同时生效；选择“清空历史”时清空会同时清除历史，选择“只清空画板”时清空操作会记录为一步历史并可撤销。
 
@@ -390,6 +394,14 @@ startApp();
 棕 #795548
 灰 #757575
 ```
+
+高级调色板（`src/ui/color-palette.js`）：
+
+- 色相板坐标 x、y 取 0–1（左上角为 0,0，右下角为 1,1），令 D = x + y + 1 - max(x,y)，原始比例为 R = x/D、G = y/D、B = (1 - max(x,y))/D；
+- 亮度条顶部定义为 MAX(R,G,B) = 255，因此色相板按当前点的最大原始分量归一化到 255；中心 (0.5, 0.5) 为白色，四角分别对应蓝、红、绿、黄；
+- 当前亮度系数 t 在顶部为 1、底部为 0，实际通道值为色相板最大亮度颜色乘以 t，顶部到底部线性过渡到 0；
+- 输入 `#RRGGBB` 或 `RRGGBB` 时按通道最大值反推色相坐标与亮度；黑色没有唯一色相位置，保持当前色相并将亮度置 0；
+- 白色按钮将色相置于 (0.5, 0.5)、亮度置顶并得到 #FFFFFF；输入框与色相板、亮度条双向同步。
 
 `TOOL_DEFS`：
 
@@ -434,7 +446,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 - 媒体卡片集合：`src/ui/media.js`；
 - UI 外壳：`src/app/ui-shell.js` 的 `shellState`；
 - 消息反应：`src/feature/reactions.js` 内部状态；
-- 账号扩展设置：`Player.ExtensionSettings.FairyPost`，由 `src/core/settings.js` 读写并通过 `ServerPlayerExtensionSettingsSync("FairyPost")` 同步；功能图标显隐保存在同一对象的 `functionIcons` 字段，清空历史选项保存在 `clearHistoryOnClear` 字段（默认 true），笔尖与字号模式保存在 `sizeControlMode` 字段（默认 `"simple"`），撤销历史步数模式保存在 `historyLimitMode` 字段（默认 `"3"`），默认 UI 样式保存在 `defaultUiMode` 字段（默认 `"embedded"`）。
+- 账号扩展设置：`Player.ExtensionSettings.FairyPost`，由 `src/core/settings.js` 读写并通过 `ServerPlayerExtensionSettingsSync("FairyPost")` 同步；功能图标显隐保存在同一对象的 `functionIcons` 字段，清空历史选项保存在 `clearHistoryOnClear` 字段（默认 true），笔尖与字号模式保存在 `sizeControlMode` 字段（默认 `"simple"`），调色板模式保存在 `paletteMode` 字段（默认 `"simple"`），撤销历史步数模式保存在 `historyLimitMode` 字段（默认 `"3"`），默认 UI 样式保存在 `defaultUiMode` 字段（默认 `"embedded"`）。
 
 `src/feature/transfer.js` 仍读取 `state.active` 作为运行期活性检查，这属于当前有意保留的应用生命周期依赖。完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 5 节。
 
@@ -506,7 +518,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 ```text
 Tag   = "FairyPost"
 V     = 1
-MV    = "1.6.9"
+MV    = "1.6.10"
 ID    = 传输 ID
 I     = 当前块索引
 N     = 总块数
@@ -534,7 +546,7 @@ Kind  = doodle | file | voice | emoji
 ```text
 Tag     = "FairyPostRequest"
 V       = 1
-MV      = "1.6.9"
+MV      = "1.6.10"
 ID      = 传输 ID
 Total   = 总长度
 N       = 总块数
@@ -605,8 +617,8 @@ Type     = Hidden
 Content  = FairyPostPresence
 Tag      = FairyPostPresence
 K        = hello
-V        = 1.6.9
-MV       = 1.6.9
+V        = 1.6.10
+MV       = 1.6.10
 To       = 可选，定向时存在
 ```
 
@@ -688,7 +700,7 @@ To       = 可选，定向时存在
 ```text
 Tag  = FairyPostBubble
 V    = 1
-MV   = 1.6.9
+MV   = 1.6.10
 Has  = 是否显示气泡（有保存内容且未隐藏）
 D    = 裁剪后的 PNG Base64
 PX   = posX
@@ -743,7 +755,7 @@ Type     = Hidden
 Content  = FairyPostGift
 Tag      = FairyPostGift
 V        = 1
-MV       = 1.6.9
+MV       = 1.6.10
 ID       = 礼物 ID
 Kind     = outfit | craft
 Name     = 名称
@@ -757,7 +769,7 @@ Target   = 接收者 MemberNumber
 Content  = FairyPostGiftAck
 Tag      = FairyPostGiftAck
 V        = 1
-MV       = 1.6.9
+MV       = 1.6.10
 ID       = 礼物 ID
 To       = 发送者
 K        = delivered
@@ -966,7 +978,7 @@ FairyPost 的跨玩家数据均使用：
 ```text
 Tag   = Content
 V     = 1
-MV    = "1.6.9"
+MV    = "1.6.10"
 ```
 
 ### 19.2 消息反应
@@ -1028,8 +1040,8 @@ ID      = 聊天消息 msgid
 ```text
 Content = FairyPostPresence
 K       = hello
-V       = 1.6.9
-MV      = 1.6.9
+V       = 1.6.10
+MV      = 1.6.10
 To      = 可选
 ```
 
@@ -1145,6 +1157,7 @@ pnpm run build
 - “更多功能”上拉菜单以 `panelManager` 的 `more` 键注册，参与面板互斥；功能按钮隐藏时对应面板锚点回退到该按钮。
 - 涂鸦和气泡画板的“清空”是否记录历史由 `Player.ExtensionSettings.FairyPost.clearHistoryOnClear` 控制，默认 true（“清空功能”中的“清空历史”）；选择“只清空画板”时先记录当前画面到历史再清空，因此可以撤销。打开画板、继续绘制等内部重置仍会清空历史。
 - 笔尖与字号模式由 `Player.ExtensionSettings.FairyPost.sizeControlMode` 控制；高级模式使用 `src/ui/size-controls.js` 的平方分布映射，拖动条内部使用 0–4（笔尖）或 0–9（字号）的层级，输入框数值单位为 px，两者双向同步。设置变更后当前工具无需重新选择即可刷新菜单。
+- 调色板模式由 `Player.ExtensionSettings.FairyPost.paletteMode` 控制（`simple` / `advanced`，默认 `simple`）；简易模式使用 12 种预制颜色，高级模式在打开颜色菜单时由 `src/ui/color-palette.js` 构建色相板、亮度条、十六进制输入框与白色按钮，并同时用于涂鸦和气泡。颜色按钮的悬停提示始终为“调色板”。
 - 撤销历史步数由 `Player.ExtensionSettings.FairyPost.historyLimitMode` 控制（`unlimited`、`10`、`3`，默认 `3`）；历史裁剪和撤销按钮显示由 `src/core/history.js` 和 `src/core/settings.js` 的 `getHistoryStepLimit()` 配合完成，无限制模式超过 99 步显示“99+”。
 - “重置所有设置”通过 `resetFairyPostSettings()` 清空 `Player.ExtensionSettings.FairyPost`（写为空对象 `{}` 后同步）；随后所有设置读取都会回退到默认值，当前设置标签会重新加载并显示默认选项。
 - 默认 UI 样式由 `Player.ExtensionSettings.FairyPost.defaultUiMode` 控制（`embedded` / `floating`，默认 `embedded`）；UI 外壳在登录进入聊天室后的首次 `ensureLauncher()` 读取一次，插件先于登录初始化时不会提前锁定默认样式。面板中的修改需要刷新页面后生效，运行期切换只作用于当前页面。

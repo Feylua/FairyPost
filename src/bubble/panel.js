@@ -68,6 +68,7 @@ import {
 	renderBubbleToolbarState,
 	restoreBubblePreviewContent,
 	updateBubbleColorButton,
+	updateBubbleColorMenu,
 	updateBubbleHeadConfirmButton,
 	updateBubbleSizeMenu,
 	updateBubbleSizeMeter,
@@ -148,7 +149,7 @@ export function ensureBubblePanel() {
 	</button>
 	<button type="button" data-bubble-menu="tool" aria-expanded="false" title="选择工具">画笔</button>
 	<button type="button" data-bubble-menu="size" aria-expanded="false" title="线条粗细">3px</button>
-	<button type="button" data-bubble-menu="color" aria-expanded="false" title="颜色"><span class="fairy-post-swatch"></span>颜色</button>
+	<button type="button" data-bubble-menu="color" aria-expanded="false" title="调色板"><span class="fairy-post-swatch"></span>颜色</button>
 	<div id="${SIZE_METER_ID}" class="fairy-post-bubble-size-meter" title="裁剪后内容 PNG Base64 大小" role="progressbar" aria-valuemin="0" aria-valuemax="${BUBBLE_SIZE_LIMIT}" aria-valuenow="0">
 		<div id="${SIZE_TRACK_ID}" class="fairy-post-bubble-size-track"><div id="${SIZE_FILL_ID}" class="fairy-post-bubble-size-fill"></div></div>
 		<div id="${SIZE_TEXT_ID}" class="fairy-post-bubble-size-text">0.0KB/${formatKb(BUBBLE_SIZE_LIMIT)}</div>
@@ -308,6 +309,7 @@ export function onBubbleToolbarClick(event) {
 		if (!menu) return;
 		const open = menu.hidden;
 		if (open && name === "size") updateBubbleSizeMenu();
+		if (open && name === "color") updateBubbleColorMenu();
 		closeBubbleMenus();
 		menu.hidden = !open;
 		menuButton.setAttribute("aria-expanded", open ? "true" : "false");

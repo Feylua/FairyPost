@@ -3,9 +3,11 @@ import {
 	DEFAULT_DOODLE_SCALE_PERCENT,
 	DEFAULT_EMOJI_MAX_HEIGHT,
 	DEFAULT_HISTORY_LIMIT_MODE,
+	DEFAULT_PALETTE_MODE,
 	DEFAULT_SIZE_CONTROL_MODE,
 	DEFAULT_UI_MODE,
 	HISTORY_LIMIT_MODES,
+	PALETTE_MODES,
 	SIZE_CONTROL_MODES,
 	UI_MODES,
 	getFairyPostSettings,
@@ -16,6 +18,7 @@ import {
 	updateFairyPostEmojiMaxHeight,
 	updateFairyPostFunctionIcon,
 	updateFairyPostHistoryLimitMode,
+	updateFairyPostPaletteMode,
 	updateFairyPostSizeControlMode,
 } from "../core/settings.js";
 import { FUNCTION_ICONS } from "../core/function-icons.js";
@@ -193,10 +196,10 @@ const CLEAR_HISTORY_SECTION = {
 	key: "clearHistory",
 	title: "清空功能",
 	description: "清空画板时是否清空历史记录",
-	titleY: 670,
-	descriptionY: 702,
-	optionY: 726,
-	errorY: 820,
+	titleY: 870,
+	descriptionY: 902,
+	optionY: 926,
+	errorY: 1020,
 	options: [
 		{ label: "清空历史", value: true },
 		{ label: "只清空画板", value: false },
@@ -215,10 +218,10 @@ const UNDO_FUNCTION_SECTION = {
 	key: "historyLimitMode",
 	title: "撤销功能",
 	description: "记录的历史步数，可能导致内存占用增加",
-	titleY: 470,
-	descriptionY: 502,
-	optionY: 526,
-	errorY: 620,
+	titleY: 670,
+	descriptionY: 702,
+	optionY: 726,
+	errorY: 820,
 	options: [
 		{ label: "无限制", value: HISTORY_LIMIT_MODES.unlimited },
 		{ label: "10次", value: HISTORY_LIMIT_MODES.ten },
@@ -231,6 +234,28 @@ const UNDO_FUNCTION_SECTION = {
 	},
 	save(value) {
 		return updateFairyPostHistoryLimitMode(value);
+	},
+};
+
+const PALETTE_FUNCTION_SECTION = {
+	key: "paletteMode",
+	title: "调色板功能",
+	description: "简易版提供预制颜色，高级版可自由调节",
+	titleY: 470,
+	descriptionY: 502,
+	optionY: 526,
+	errorY: 620,
+	options: [
+		{ label: "简易", value: PALETTE_MODES.simple },
+		{ label: "高级", value: PALETTE_MODES.advanced },
+	],
+	hitWidths: [280, 280],
+	defaultValue: DEFAULT_PALETTE_MODE,
+	read(settings) {
+		return settings.paletteMode;
+	},
+	save(value) {
+		return updateFairyPostPaletteMode(value);
 	},
 };
 
@@ -749,6 +774,7 @@ export function createPreferenceSettingsFeature(app) {
 	];
 	const boardSections = [
 		createBoardOptionSection(SIZE_CONTROL_SECTION),
+		createBoardOptionSection(PALETTE_FUNCTION_SECTION),
 		createBoardOptionSection(UNDO_FUNCTION_SECTION),
 		createBoardOptionSection(CLEAR_HISTORY_SECTION),
 	];

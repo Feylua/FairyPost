@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.6.9
+// @version      1.6.10
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -23,7 +23,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.6.9";
+  var MOD_VERSION = "1.6.10";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -529,6 +529,11 @@
     three: "3"
   });
   var DEFAULT_HISTORY_LIMIT_MODE = HISTORY_LIMIT_MODES.three;
+  var PALETTE_MODES = Object.freeze({
+    simple: "simple",
+    advanced: "advanced"
+  });
+  var DEFAULT_PALETTE_MODE = PALETTE_MODES.simple;
   var UI_MODES = Object.freeze({
     embedded: "embedded",
     floating: "floating"
@@ -613,6 +618,10 @@
     if (value === UI_MODES.embedded || value === UI_MODES.floating) return value;
     return DEFAULT_UI_MODE;
   }
+  function normalizePaletteMode(value) {
+    if (value === PALETTE_MODES.simple || value === PALETTE_MODES.advanced) return value;
+    return DEFAULT_PALETTE_MODE;
+  }
   function getRawSettings() {
     const raw = window.Player?.ExtensionSettings?.[EXTENSION_SETTINGS_KEY];
     return raw && typeof raw === "object" ? raw : null;
@@ -657,6 +666,7 @@
       clearHistoryOnClear: normalizeClearHistoryOnClear(raw?.clearHistoryOnClear),
       sizeControlMode: normalizeSizeControlMode(raw?.sizeControlMode),
       historyLimitMode: normalizeHistoryLimitMode(raw?.historyLimitMode),
+      paletteMode: normalizePaletteMode(raw?.paletteMode),
       defaultUiMode: normalizeUiMode(raw?.defaultUiMode)
     };
   }
@@ -681,6 +691,9 @@
   }
   function getDefaultUiMode() {
     return getFairyPostSettings().defaultUiMode;
+  }
+  function getPaletteMode() {
+    return getFairyPostSettings().paletteMode;
   }
   function updateFairyPostEmojiMaxHeight(mode, customValue) {
     const normalized = normalizeEmojiSetting({
@@ -748,6 +761,13 @@
     return writeSettings({
       ...getRawSettings(),
       defaultUiMode: mode
+    });
+  }
+  function updateFairyPostPaletteMode(mode) {
+    if (mode !== PALETTE_MODES.simple && mode !== PALETTE_MODES.advanced) return null;
+    return writeSettings({
+      ...getRawSettings(),
+      paletteMode: mode
     });
   }
   function resetFairyPostSettings() {
@@ -3529,6 +3549,261 @@
     range.setAttribute("aria-valuetext", `${initial}px`);
   }
 
+  // src/ui/color-palette.js
+  var HUE_BOARD_SIZE = 132;
+  var DEFAULT_PALETTE_STATE = Object.freeze({ x: 0.5, y: 0.5, brightness: 0 });
+  var WHITE_PALETTE_STATE = Object.freeze({ x: 0.5, y: 0.5, brightness: 1 });
+  function clampUnit(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return 0;
+    return clamp(numeric, 0, 1);
+  }
+  function normalizeHexColor(value) {
+    const text = String(value ?? "").trim();
+    const match = /^#?([0-9a-f]{6})$/i.exec(text);
+    return match ? `#${match[1].toLowerCase()}` : null;
+  }
+  function hexToRgb(hex) {
+    const normalized = normalizeHexColor(hex);
+    if (!normalized) return null;
+    const value = Number.parseInt(normalized.slice(1), 16);
+    return {
+      r: value >> 16 & 255,
+      g: value >> 8 & 255,
+      b: value & 255
+    };
+  }
+  function rgbToHex(rgb) {
+    const toByte = (value) => Math.round(clamp(Number(value) || 0, 0, 255)).toString(16).padStart(2, "0");
+    return `#${toByte(rgb?.r)}${toByte(rgb?.g)}${toByte(rgb?.b)}`;
+  }
+  function huePointToFullColor(x, y) {
+    const px = clampUnit(x);
+    const py = clampUnit(y);
+    const max = Math.max(px, py);
+    const denominator = px + py + 1 - max;
+    const rawR = px / denominator;
+    const rawG = py / denominator;
+    const rawB = (1 - max) / denominator;
+    const rawMax = Math.max(rawR, rawG, rawB);
+    const scale = rawMax > 0 ? 255 / rawMax : 0;
+    return {
+      r: rawR * scale,
+      g: rawG * scale,
+      b: rawB * scale
+    };
+  }
+  function huePointToColor(x, y, brightness) {
+    const full = huePointToFullColor(x, y);
+    const factor = clampUnit(brightness);
+    return {
+      r: full.r * factor,
+      g: full.g * factor,
+      b: full.b * factor
+    };
+  }
+  function palettePositionFromColor(hex) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return null;
+    const maxChannel = Math.max(rgb.r, rgb.g, rgb.b);
+    if (maxChannel <= 0) return null;
+    const r = rgb.r / maxChannel;
+    const g = rgb.g / maxChannel;
+    const b = rgb.b / maxChannel;
+    const sum = r + g + b;
+    const redShare = r / sum;
+    const greenShare = g / sum;
+    const minRedGreen = Math.min(redShare, greenShare);
+    const denominator = 1 - minRedGreen;
+    if (denominator <= 0) return null;
+    return {
+      x: clampUnit(redShare / denominator),
+      y: clampUnit(greenShare / denominator),
+      brightness: clampUnit(maxChannel / 255)
+    };
+  }
+  function paletteStateFromColor(hex) {
+    const normalized = normalizeHexColor(hex) || "#000000";
+    const position = palettePositionFromColor(normalized);
+    return {
+      color: normalized,
+      x: position?.x ?? DEFAULT_PALETTE_STATE.x,
+      y: position?.y ?? DEFAULT_PALETTE_STATE.y,
+      brightness: position?.brightness ?? DEFAULT_PALETTE_STATE.brightness
+    };
+  }
+  function rgbCss(rgb) {
+    return `rgb(${Math.round(rgb.r)}, ${Math.round(rgb.g)}, ${Math.round(rgb.b)})`;
+  }
+  function brightnessGradient(x, y) {
+    const full = huePointToFullColor(x, y);
+    return `linear-gradient(to bottom, ${rgbCss(full)}, rgb(0, 0, 0))`;
+  }
+  function advancedPaletteMenuMarkup(color) {
+    const state2 = paletteStateFromColor(color);
+    const hex = state2.color.slice(1).toUpperCase();
+    return `<div class="fairy-post-palette" data-palette-root>
+		<div class="fairy-post-palette-hue-wrap">
+			<canvas class="fairy-post-palette-hue" data-palette-hue width="${HUE_BOARD_SIZE}" height="${HUE_BOARD_SIZE}" role="img" aria-label="\u8272\u76F8\u677F"></canvas>
+			<span class="fairy-post-palette-hue-marker" data-palette-hue-marker style="left:${(state2.x * 100).toFixed(2)}%;top:${(state2.y * 100).toFixed(2)}%"></span>
+		</div>
+		<div class="fairy-post-palette-brightness-wrap">
+			<div class="fairy-post-palette-brightness-gradient" data-palette-brightness-gradient style="background:${brightnessGradient(state2.x, state2.y)}"></div>
+			<input type="range" class="fairy-post-palette-brightness" data-palette-brightness min="0" max="1" step="0.001" value="${state2.brightness.toFixed(3)}" aria-label="\u4EAE\u5EA6" aria-orientation="vertical" aria-valuetext="${Math.round(state2.brightness * 100)}%">
+		</div>
+		<label class="fairy-post-palette-hex">
+			<span>#</span>
+			<input type="text" class="fairy-post-palette-hex-input" data-palette-hex maxlength="7" value="${hex}" spellcheck="false" autocomplete="off" autocapitalize="characters" aria-label="\u5341\u516D\u8FDB\u5236 RGB \u989C\u8272\u4EE3\u7801">
+		</label>
+		<button type="button" class="fairy-post-palette-white" data-palette-white title="\u767D\u8272" aria-label="\u767D\u8272"></button>
+	</div>`;
+  }
+  function drawHueBoard(canvas) {
+    const context = canvas?.getContext?.("2d");
+    if (!context) return;
+    const width = canvas.width;
+    const height = canvas.height;
+    const image = context.createImageData(width, height);
+    const data = image.data;
+    let offset = 0;
+    for (let y = 0; y < height; y += 1) {
+      const py = height > 1 ? y / (height - 1) : 0;
+      for (let x = 0; x < width; x += 1) {
+        const px = width > 1 ? x / (width - 1) : 0;
+        const color = huePointToFullColor(px, py);
+        data[offset] = Math.round(color.r);
+        data[offset + 1] = Math.round(color.g);
+        data[offset + 2] = Math.round(color.b);
+        data[offset + 3] = 255;
+        offset += 4;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  }
+  function bindAdvancedPaletteMenu(menu, callbacks = {}) {
+    const hueCanvas = menu.querySelector("[data-palette-hue]");
+    const hueMarker = menu.querySelector("[data-palette-hue-marker]");
+    const brightnessInput = menu.querySelector("[data-palette-brightness]");
+    const brightnessLayer = menu.querySelector("[data-palette-brightness-gradient]");
+    const hexInput = menu.querySelector("[data-palette-hex]");
+    const whiteButton = menu.querySelector("[data-palette-white]");
+    if (!hueCanvas || !hueMarker || !brightnessInput || !brightnessLayer || !hexInput || !whiteButton) {
+      return;
+    }
+    const getColor = typeof callbacks.getColor === "function" ? callbacks.getColor : () => "#000000";
+    const setColor = typeof callbacks.setColor === "function" ? callbacks.setColor : () => {
+    };
+    let state2 = paletteStateFromColor(getColor());
+    let currentHex = state2.color;
+    let huePointerId = null;
+    function syncVisuals({ updateHex = true } = {}) {
+      hueMarker.style.left = `${(state2.x * 100).toFixed(2)}%`;
+      hueMarker.style.top = `${(state2.y * 100).toFixed(2)}%`;
+      brightnessLayer.style.background = brightnessGradient(state2.x, state2.y);
+      brightnessInput.value = state2.brightness.toFixed(3);
+      brightnessInput.setAttribute("aria-valuetext", `${Math.round(state2.brightness * 100)}%`);
+      if (updateHex) {
+        hexInput.value = currentHex.slice(1).toUpperCase();
+      }
+    }
+    function applyState(nextState, options = {}) {
+      state2 = {
+        x: clampUnit(nextState.x),
+        y: clampUnit(nextState.y),
+        brightness: clampUnit(nextState.brightness)
+      };
+      currentHex = normalizeHexColor(options.color) || rgbToHex(huePointToColor(state2.x, state2.y, state2.brightness));
+      syncVisuals({ updateHex: options.updateHex !== false });
+      setColor(currentHex);
+    }
+    function updateHueFromPointer(event) {
+      const rect = hueCanvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      applyState({
+        x: (event.clientX - rect.left) / rect.width,
+        y: (event.clientY - rect.top) / rect.height,
+        brightness: state2.brightness
+      });
+    }
+    hueCanvas.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      huePointerId = event.pointerId;
+      try {
+        hueCanvas.setPointerCapture(event.pointerId);
+      } catch {
+      }
+      event.preventDefault();
+      updateHueFromPointer(event);
+    });
+    hueCanvas.addEventListener("pointermove", (event) => {
+      if (huePointerId !== event.pointerId) return;
+      event.preventDefault();
+      updateHueFromPointer(event);
+    });
+    const endHuePointer = (event) => {
+      if (huePointerId !== event.pointerId) return;
+      huePointerId = null;
+      try {
+        hueCanvas.releasePointerCapture(event.pointerId);
+      } catch {
+      }
+    };
+    hueCanvas.addEventListener("pointerup", endHuePointer);
+    hueCanvas.addEventListener("pointercancel", endHuePointer);
+    const onBrightnessInput = () => {
+      applyState({
+        x: state2.x,
+        y: state2.y,
+        brightness: brightnessInput.value
+      });
+    };
+    brightnessInput.addEventListener("input", onBrightnessInput);
+    brightnessInput.addEventListener("change", onBrightnessInput);
+    function applyHexInput(canonicalize) {
+      const parsed = normalizeHexColor(hexInput.value);
+      if (!parsed) {
+        if (canonicalize) hexInput.value = currentHex.slice(1).toUpperCase();
+        return;
+      }
+      if (parsed === "#000000") {
+        applyState({
+          x: state2.x,
+          y: state2.y,
+          brightness: 0
+        }, {
+          color: parsed,
+          updateHex: false
+        });
+      } else {
+        const position = palettePositionFromColor(parsed);
+        if (!position) {
+          if (canonicalize) hexInput.value = currentHex.slice(1).toUpperCase();
+          return;
+        }
+        applyState(position, {
+          color: parsed,
+          updateHex: false
+        });
+      }
+      if (canonicalize) hexInput.value = currentHex.slice(1).toUpperCase();
+    }
+    hexInput.addEventListener("input", () => applyHexInput(false));
+    hexInput.addEventListener("change", () => applyHexInput(true));
+    hexInput.addEventListener("blur", () => applyHexInput(true));
+    hexInput.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      hexInput.blur();
+    });
+    whiteButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      applyState({ ...WHITE_PALETTE_STATE }, { color: "#ffffff" });
+    });
+    drawHueBoard(hueCanvas);
+    syncVisuals();
+  }
+
   // src/bubble/ui.js
   function getBubbleFontFamily() {
     try {
@@ -3740,11 +4015,36 @@
   }
   function updateBubbleColorButton() {
     if (!bubble.toolbar) return;
-    const swatch = bubble.toolbar.querySelector(".fairy-post-swatch");
+    const button = bubble.toolbar.querySelector('[data-bubble-menu="color"]');
+    const swatch = button?.querySelector(".fairy-post-swatch");
     if (swatch) swatch.style.background = bubble.color;
+    if (button) {
+      button.title = "\u8C03\u8272\u677F";
+      button.setAttribute("aria-label", "\u8C03\u8272\u677F");
+    }
     for (const option of bubble.toolbar.querySelectorAll("[data-bubble-color]")) {
       option.classList.toggle("is-active", option.dataset.bubbleColor === bubble.color);
     }
+  }
+  function updateBubbleColorMenu() {
+    if (!bubble.toolbar) return;
+    const menu = bubble.toolbar.querySelector('.fairy-post-menu[data-menu-panel="color"]');
+    if (!menu) return;
+    const advanced = getPaletteMode() === "advanced";
+    menu.classList.toggle("is-advanced-palette", advanced);
+    if (advanced) {
+      menu.innerHTML = advancedPaletteMenuMarkup(bubble.color);
+      bindAdvancedPaletteMenu(menu, {
+        getColor: () => bubble.color,
+        setColor: (color) => {
+          bubble.color = color;
+          updateBubbleColorButton();
+        }
+      });
+    } else {
+      menu.innerHTML = BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-bubble-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("");
+    }
+    updateBubbleColorButton();
   }
   function updateBubbleToolButton() {
     if (!bubble.toolbar) return;
@@ -4872,7 +5172,7 @@
 	</button>
 	<button type="button" data-bubble-menu="tool" aria-expanded="false" title="\u9009\u62E9\u5DE5\u5177">\u753B\u7B14</button>
 	<button type="button" data-bubble-menu="size" aria-expanded="false" title="\u7EBF\u6761\u7C97\u7EC6">3px</button>
-	<button type="button" data-bubble-menu="color" aria-expanded="false" title="\u989C\u8272"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
+	<button type="button" data-bubble-menu="color" aria-expanded="false" title="\u8C03\u8272\u677F"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
 	<div id="${SIZE_METER_ID2}" class="fairy-post-bubble-size-meter" title="\u88C1\u526A\u540E\u5185\u5BB9 PNG Base64 \u5927\u5C0F" role="progressbar" aria-valuemin="0" aria-valuemax="${BUBBLE_SIZE_LIMIT}" aria-valuenow="0">
 		<div id="${SIZE_TRACK_ID2}" class="fairy-post-bubble-size-track"><div id="${SIZE_FILL_ID2}" class="fairy-post-bubble-size-fill"></div></div>
 		<div id="${SIZE_TEXT_ID2}" class="fairy-post-bubble-size-text">0.0KB/${formatKb2(BUBBLE_SIZE_LIMIT)}</div>
@@ -5020,6 +5320,7 @@
       if (!menu) return;
       const open = menu.hidden;
       if (open && name === "size") updateBubbleSizeMenu();
+      if (open && name === "color") updateBubbleColorMenu();
       closeBubbleMenus();
       menu.hidden = !open;
       menuButton.setAttribute("aria-expanded", open ? "true" : "false");
@@ -9010,7 +9311,7 @@
 	</button>
 	<button type="button" data-menu="tool" aria-expanded="false" title="\u9009\u62E9\u5DE5\u5177">\u753B\u7B14</button>
 	<button type="button" data-menu="size" aria-expanded="false" title="\u7EBF\u6761\u7C97\u7EC6">3px</button>
-	<button type="button" data-menu="color" aria-expanded="false" title="\u989C\u8272"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
+	<button type="button" data-menu="color" aria-expanded="false" title="\u8C03\u8272\u677F"><span class="fairy-post-swatch"></span>\u989C\u8272</button>
 	<div id="${SIZE_METER_ID}" title="\u5F53\u524D\u753B\u5E03 PNG Base64 \u5927\u5C0F" role="progressbar" aria-valuemin="0" aria-valuemax="${MAX_B64_CHARS}" aria-valuenow="0">
 		<div id="${SIZE_TRACK_ID}"><div id="${SIZE_FILL_ID}"></div></div>
 		<div id="${SIZE_TEXT_ID}">0.0KB/${(MAX_B64_CHARS / 1024).toFixed(1)}KB</div>
@@ -9733,6 +10034,7 @@
         closeMenus();
       } else {
         if (name === "size") updateSizeButton();
+        if (name === "color") updateColorMenu();
         openMenu(name);
       }
     }
@@ -9794,9 +10096,28 @@
       const swatch = button?.querySelector(".fairy-post-swatch");
       if (swatch) swatch.style.background = state2.color;
       if (button) {
-        const color = BRUSH_COLORS.find((item) => item.value === state2.color);
-        button.title = color ? `\u989C\u8272\uFF1A${color.name}` : "\u989C\u8272";
+        button.title = "\u8C03\u8272\u677F";
+        button.setAttribute("aria-label", "\u8C03\u8272\u677F");
       }
+    }
+    function updateColorMenu() {
+      if (!state2.panel) return;
+      const menu = getMenu("color");
+      if (!menu) return;
+      const advanced = getPaletteMode() === "advanced";
+      menu.classList.toggle("is-advanced-palette", advanced);
+      if (advanced) {
+        menu.innerHTML = advancedPaletteMenuMarkup(state2.color);
+        bindAdvancedPaletteMenu(menu, {
+          getColor: () => state2.color,
+          setColor: (color) => {
+            state2.color = color;
+            updateColorButton();
+          }
+        });
+        return;
+      }
+      menu.innerHTML = BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("");
     }
     function updateMenuSelections() {
       if (!state2.panel) return;
@@ -10725,7 +11046,7 @@
       }
       scheduleSizeMeterUpdate();
     }
-    function hexToRgb(hex) {
+    function hexToRgb2(hex) {
       const match = /^#([0-9a-f]{6})$/i.exec(String(hex));
       if (!match) return { r: 0, g: 0, b: 0 };
       const value = Number.parseInt(match[1], 16);
@@ -10748,7 +11069,7 @@
         return false;
       }
       const data = imageData.data;
-      const fill = hexToRgb(hex);
+      const fill = hexToRgb2(hex);
       const startIndex = (y0 * state2.boardW + x0) * 4;
       const target = [
         data[startIndex],
@@ -11485,10 +11806,10 @@
     key: "clearHistory",
     title: "\u6E05\u7A7A\u529F\u80FD",
     description: "\u6E05\u7A7A\u753B\u677F\u65F6\u662F\u5426\u6E05\u7A7A\u5386\u53F2\u8BB0\u5F55",
-    titleY: 670,
-    descriptionY: 702,
-    optionY: 726,
-    errorY: 820,
+    titleY: 870,
+    descriptionY: 902,
+    optionY: 926,
+    errorY: 1020,
     options: [
       { label: "\u6E05\u7A7A\u5386\u53F2", value: true },
       { label: "\u53EA\u6E05\u7A7A\u753B\u677F", value: false }
@@ -11506,10 +11827,10 @@
     key: "historyLimitMode",
     title: "\u64A4\u9500\u529F\u80FD",
     description: "\u8BB0\u5F55\u7684\u5386\u53F2\u6B65\u6570\uFF0C\u53EF\u80FD\u5BFC\u81F4\u5185\u5B58\u5360\u7528\u589E\u52A0",
-    titleY: 470,
-    descriptionY: 502,
-    optionY: 526,
-    errorY: 620,
+    titleY: 670,
+    descriptionY: 702,
+    optionY: 726,
+    errorY: 820,
     options: [
       { label: "\u65E0\u9650\u5236", value: HISTORY_LIMIT_MODES.unlimited },
       { label: "10\u6B21", value: HISTORY_LIMIT_MODES.ten },
@@ -11522,6 +11843,27 @@
     },
     save(value) {
       return updateFairyPostHistoryLimitMode(value);
+    }
+  };
+  var PALETTE_FUNCTION_SECTION = {
+    key: "paletteMode",
+    title: "\u8C03\u8272\u677F\u529F\u80FD",
+    description: "\u7B80\u6613\u7248\u63D0\u4F9B\u9884\u5236\u989C\u8272\uFF0C\u9AD8\u7EA7\u7248\u53EF\u81EA\u7531\u8C03\u8282",
+    titleY: 470,
+    descriptionY: 502,
+    optionY: 526,
+    errorY: 620,
+    options: [
+      { label: "\u7B80\u6613", value: PALETTE_MODES.simple },
+      { label: "\u9AD8\u7EA7", value: PALETTE_MODES.advanced }
+    ],
+    hitWidths: [280, 280],
+    defaultValue: DEFAULT_PALETTE_MODE,
+    read(settings) {
+      return settings.paletteMode;
+    },
+    save(value) {
+      return updateFairyPostPaletteMode(value);
     }
   };
   function parsePositiveInteger(value) {
@@ -11977,6 +12319,7 @@
     ];
     const boardSections = [
       createBoardOptionSection(SIZE_CONTROL_SECTION),
+      createBoardOptionSection(PALETTE_FUNCTION_SECTION),
       createBoardOptionSection(UNDO_FUNCTION_SECTION),
       createBoardOptionSection(CLEAR_HISTORY_SECTION)
     ];
@@ -12541,7 +12884,7 @@
   var reactions_default = ".fairy-post-message-reactions {\r\n	display: flex;\r\n	flex-wrap: wrap;\r\n	align-items: flex-start;\r\n	margin: 2px 20px 4px;\r\n}\r\n.fairy-post-message-likes,\r\n.fairy-post-message-strike,\r\n.fairy-post-message-question {\r\n	display: block;\r\n	width: fit-content;\r\n	max-width: calc(100% - 4px);\r\n	margin: 2px;\r\n	padding: 3px 8px;\r\n	border: 1px solid #000;\r\n	border-radius: 6px;\r\n	color: #e6e6e6;\r\n	font: 10px/1.35 Arial, Helvetica, sans-serif;\r\n	white-space: normal;\r\n	word-break: break-word;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-message-likes {\r\n	background: #c2185b;\r\n	border-color: #c2185b;\r\n}\r\n.fairy-post-message-strike {\r\n	background: #b00000;\r\n	border-color: #b00000;\r\n}\r\n.fairy-post-message-question {\r\n	background: #6a1b9a;\r\n	border-color: #6a1b9a;\r\n}\r\n.fairy-post-message-struck-text {\r\n	text-decoration: line-through;\r\n}";
 
   // src/ui/styles/shared.css
-  var shared_default = "#fairy-post-toolbar .fairy-post-menu button.fairy-post-export-option,\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-export-option {\r\n	color: #ffd166;\r\n}\r\n\r\n.fairy-post-size-advanced {\r\n	display: flex;\r\n	flex-direction: column;\r\n	align-items: center;\r\n	gap: 8px;\r\n	width: 28px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-menu.is-advanced-size {\r\n	min-width: 0;\r\n}\r\n.fairy-post-size-slider-wrap {\r\n	position: relative;\r\n	width: 28px;\r\n	height: 132px;\r\n	flex: 0 0 auto;\r\n}\r\n.fairy-post-size-range {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 50%;\r\n	width: 132px;\r\n	height: 28px;\r\n	margin: 0;\r\n	transform: translate(-50%, -50%) rotate(-90deg);\r\n	transform-origin: center;\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	background: transparent;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range::-webkit-slider-runnable-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	border-radius: 2px;\r\n	background: #555;\r\n}\r\n.fairy-post-size-range::-webkit-slider-thumb {\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	width: 16px;\r\n	height: 16px;\r\n	margin-top: -6px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #777;\r\n	border-radius: 50%;\r\n	background: #c8c8c8;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range::-moz-range-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	border-radius: 2px;\r\n	background: #555;\r\n}\r\n.fairy-post-size-range::-moz-range-thumb {\r\n	width: 16px;\r\n	height: 16px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #777;\r\n	border-radius: 50%;\r\n	background: #c8c8c8;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range:focus {\r\n	outline: none;\r\n}\r\n.fairy-post-size-range:focus-visible {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 3px;\r\n}\r\n.fairy-post-size-number {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	gap: 4px;\r\n	width: 100%;\r\n}\r\n.fairy-post-size-input {\r\n	width: 3ch;\r\n	height: 28px;\r\n	padding: 0 3px;\r\n	box-sizing: content-box;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #eee;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	text-align: right;\r\n	-moz-appearance: textfield;\r\n	appearance: textfield;\r\n}\r\n.fairy-post-size-input::-webkit-outer-spin-button,\r\n.fairy-post-size-input::-webkit-inner-spin-button {\r\n	margin: 0;\r\n	-webkit-appearance: none;\r\n}\r\n.fairy-post-size-input:focus {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 0;\r\n}\r\n";
+  var shared_default = '#fairy-post-toolbar .fairy-post-menu button.fairy-post-export-option,\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-export-option {\r\n	color: #ffd166;\r\n}\r\n\r\n.fairy-post-size-advanced {\r\n	display: flex;\r\n	flex-direction: column;\r\n	align-items: center;\r\n	gap: 8px;\r\n	width: 28px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-menu.is-advanced-size {\r\n	min-width: 0;\r\n}\r\n.fairy-post-size-slider-wrap {\r\n	position: relative;\r\n	width: 28px;\r\n	height: 132px;\r\n	flex: 0 0 auto;\r\n}\r\n.fairy-post-size-range {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 50%;\r\n	width: 132px;\r\n	height: 28px;\r\n	margin: 0;\r\n	transform: translate(-50%, -50%) rotate(-90deg);\r\n	transform-origin: center;\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	background: transparent;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range::-webkit-slider-runnable-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	border-radius: 2px;\r\n	background: #555;\r\n}\r\n.fairy-post-size-range::-webkit-slider-thumb {\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	width: 16px;\r\n	height: 16px;\r\n	margin-top: -6px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #777;\r\n	border-radius: 50%;\r\n	background: #c8c8c8;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range::-moz-range-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	border-radius: 2px;\r\n	background: #555;\r\n}\r\n.fairy-post-size-range::-moz-range-thumb {\r\n	width: 16px;\r\n	height: 16px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #777;\r\n	border-radius: 50%;\r\n	background: #c8c8c8;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-size-range:focus {\r\n	outline: none;\r\n}\r\n.fairy-post-size-range:focus-visible {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 3px;\r\n}\r\n.fairy-post-size-number {\r\n	display: flex;\r\n	align-items: center;\r\n	justify-content: center;\r\n	gap: 4px;\r\n	width: 100%;\r\n}\r\n.fairy-post-size-input {\r\n	width: 3ch;\r\n	height: 28px;\r\n	padding: 0 3px;\r\n	box-sizing: content-box;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #eee;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	text-align: right;\r\n	-moz-appearance: textfield;\r\n	appearance: textfield;\r\n}\r\n.fairy-post-size-input::-webkit-outer-spin-button,\r\n.fairy-post-size-input::-webkit-inner-spin-button {\r\n	margin: 0;\r\n	-webkit-appearance: none;\r\n}\r\n.fairy-post-size-input:focus {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 0;\r\n}\r\n\r\n.fairy-post-palette {\r\n	display: grid;\r\n	grid-template-columns: 132px 28px;\r\n	column-gap: 8px;\r\n	row-gap: 8px;\r\n	width: 168px;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-palette-hue-wrap {\r\n	position: relative;\r\n	width: 132px;\r\n	height: 132px;\r\n}\r\n.fairy-post-palette-hue {\r\n	display: block;\r\n	width: 132px;\r\n	height: 132px;\r\n	box-shadow: 0 0 0 1px #555;\r\n	cursor: crosshair;\r\n	touch-action: none;\r\n}\r\n.fairy-post-palette-hue-marker {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 50%;\r\n	width: 12px;\r\n	height: 12px;\r\n	transform: translate(-50%, -50%);\r\n	border: 2px solid #fff;\r\n	border-radius: 50%;\r\n	box-shadow: 0 0 0 1px #000, 0 0 3px rgba(0, 0, 0, 0.85);\r\n	box-sizing: border-box;\r\n	pointer-events: none;\r\n}\r\n.fairy-post-palette-brightness-wrap {\r\n	position: relative;\r\n	width: 28px;\r\n	height: 132px;\r\n}\r\n.fairy-post-palette-brightness-gradient {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 0;\r\n	width: 14px;\r\n	height: 132px;\r\n	transform: translateX(-50%);\r\n	border-radius: 7px;\r\n	box-shadow: 0 0 0 1px #555;\r\n	background: linear-gradient(to bottom, #fff, #000);\r\n	pointer-events: none;\r\n}\r\n.fairy-post-palette-brightness {\r\n	position: absolute;\r\n	left: 50%;\r\n	top: 50%;\r\n	width: 132px;\r\n	height: 28px;\r\n	margin: 0;\r\n	transform: translate(-50%, -50%) rotate(-90deg);\r\n	transform-origin: center;\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	background: transparent;\r\n	cursor: pointer;\r\n}\r\n.fairy-post-palette-brightness::-webkit-slider-runnable-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	background: transparent;\r\n}\r\n.fairy-post-palette-brightness::-webkit-slider-thumb {\r\n	-webkit-appearance: none;\r\n	appearance: none;\r\n	width: 16px;\r\n	height: 16px;\r\n	margin-top: -6px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #555;\r\n	border-radius: 50%;\r\n	background: #fff;\r\n	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);\r\n	cursor: pointer;\r\n}\r\n.fairy-post-palette-brightness::-moz-range-track {\r\n	width: 100%;\r\n	height: 4px;\r\n	border: 0;\r\n	background: transparent;\r\n}\r\n.fairy-post-palette-brightness::-moz-range-thumb {\r\n	width: 16px;\r\n	height: 16px;\r\n	box-sizing: border-box;\r\n	border: 2px solid #555;\r\n	border-radius: 50%;\r\n	background: #fff;\r\n	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);\r\n	cursor: pointer;\r\n}\r\n.fairy-post-palette-brightness:focus {\r\n	outline: none;\r\n}\r\n.fairy-post-palette-brightness:focus-visible {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 3px;\r\n}\r\n.fairy-post-palette-hex {\r\n	display: flex;\r\n	align-items: center;\r\n	gap: 4px;\r\n	width: 132px;\r\n	height: 28px;\r\n	color: #ddd;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-palette-hex > span {\r\n	flex: 0 0 auto;\r\n	font-size: 14px;\r\n	color: #ddd;\r\n}\r\n.fairy-post-palette-hex-input {\r\n	flex: 1 1 auto;\r\n	min-width: 0;\r\n	height: 28px;\r\n	padding: 0 6px;\r\n	border: 1px solid #555;\r\n	border-radius: 4px;\r\n	background: #222229;\r\n	color: #eee;\r\n	font: 12px/1 Arial, Helvetica, sans-serif;\r\n	letter-spacing: 0.04em;\r\n	text-transform: uppercase;\r\n	box-sizing: border-box;\r\n}\r\n.fairy-post-palette-hex-input:focus {\r\n	outline: 1px solid #5b84ff;\r\n	outline-offset: 0;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu.is-advanced-palette[data-menu-panel="color"],\r\n#fairy-post-bubble-toolbar .fairy-post-menu.is-advanced-palette[data-menu-panel="color"] {\r\n	display: block;\r\n	min-width: 0;\r\n	padding: 8px;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-palette-white,\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-palette-white {\r\n	display: block;\r\n	width: 28px;\r\n	height: 28px;\r\n	min-width: 0;\r\n	padding: 0;\r\n	margin: 0;\r\n	align-self: center;\r\n	justify-self: center;\r\n	border: 1px solid #777;\r\n	border-radius: 50%;\r\n	background: #fff;\r\n	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);\r\n	box-sizing: border-box;\r\n}\r\n#fairy-post-toolbar .fairy-post-menu button.fairy-post-palette-white:hover,\r\n#fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-palette-white:hover {\r\n	background: #fff;\r\n	border-color: #fff;\r\n	transform: scale(1.06);\r\n}\r\n';
 
   // src/ui/styles/index.js
   var css = [

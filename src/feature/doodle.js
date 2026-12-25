@@ -49,6 +49,7 @@ import { decodeImageSource, guessImageMime, saveCanvasImage } from "../core/imag
 import {
 	getClearHistoryOnClear,
 	getHistoryStepLimit,
+	getPaletteMode,
 	getSizeControlMode,
 } from "../core/settings.js";
 import { formatUndoButtonText, trimHistory } from "../core/history.js";
@@ -58,6 +59,10 @@ import {
 	getSizeSpec,
 	normalizeSizeValue,
 } from "../ui/size-controls.js";
+import {
+	advancedPaletteMenuMarkup,
+	bindAdvancedPaletteMenu,
+} from "../ui/color-palette.js";
 import { makeTransferId, splitBase64, sendChunkedTransfer } from "../protocol.js";
 import { rememberOutgoing } from "./transfer.js";
 
@@ -203,7 +208,7 @@ export function createDoodleFeature(app) {
 	</button>
 	<button type="button" data-menu="tool" aria-expanded="false" title="选择工具">画笔</button>
 	<button type="button" data-menu="size" aria-expanded="false" title="线条粗细">3px</button>
-	<button type="button" data-menu="color" aria-expanded="false" title="颜色"><span class="fairy-post-swatch"></span>颜色</button>
+	<button type="button" data-menu="color" aria-expanded="false" title="调色板"><span class="fairy-post-swatch"></span>颜色</button>
 	<div id="${SIZE_METER_ID}" title="当前画布 PNG Base64 大小" role="progressbar" aria-valuemin="0" aria-valuemax="${MAX_B64_CHARS}" aria-valuenow="0">
 		<div id="${SIZE_TRACK_ID}"><div id="${SIZE_FILL_ID}"></div></div>
 		<div id="${SIZE_TEXT_ID}">0.0KB/${(MAX_B64_CHARS / 1024).toFixed(1)}KB</div>
@@ -1064,6 +1069,7 @@ export function createDoodleFeature(app) {
 			closeMenus();
 		} else {
 			if (name === "size") updateSizeButton();
+			if (name === "color") updateColorMenu();
 			openMenu(name);
 		}
 	}
@@ -1133,9 +1139,31 @@ export function createDoodleFeature(app) {
 		const swatch = button?.querySelector(".fairy-post-swatch");
 		if (swatch) swatch.style.background = state.color;
 		if (button) {
-			const color = BRUSH_COLORS.find((item) => item.value === state.color);
-			button.title = color ? `颜色：${color.name}` : "颜色";
+			button.title = "调色板";
+			button.setAttribute("aria-label", "调色板");
 		}
+	}
+
+	function updateColorMenu() {
+		if (!state.panel) return;
+		const menu = getMenu("color");
+		if (!menu) return;
+		const advanced = getPaletteMode() === "advanced";
+		menu.classList.toggle("is-advanced-palette", advanced);
+		if (advanced) {
+			menu.innerHTML = advancedPaletteMenuMarkup(state.color);
+			bindAdvancedPaletteMenu(menu, {
+				getColor: () => state.color,
+				setColor: (color) => {
+					state.color = color;
+					updateColorButton();
+				},
+			});
+			return;
+		}
+		menu.innerHTML = BRUSH_COLORS.map((color) => (
+			`<button type="button" class="fairy-post-color-option" data-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`
+		)).join("");
 	}
 
 	function updateMenuSelections() {

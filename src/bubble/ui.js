@@ -1,5 +1,6 @@
 import {
 	BUBBLE_SIZE_LIMIT,
+	BRUSH_COLORS,
 	BRUSH_SIZES,
 	TOOL_DEFS,
 	TEXT_SIZES,
@@ -9,6 +10,7 @@ import {
 } from "../core/utils.js";
 import {
 	getHistoryStepLimit,
+	getPaletteMode,
 	getSizeControlMode,
 } from "../core/settings.js";
 import {
@@ -20,6 +22,10 @@ import {
 	bindAdvancedSizeMenu,
 	getSizeSpec,
 } from "../ui/size-controls.js";
+import {
+	advancedPaletteMenuMarkup,
+	bindAdvancedPaletteMenu,
+} from "../ui/color-palette.js";
 import {
 	BUBBLE_MASK_PATH,
 } from "./bubble-mask.js";
@@ -288,11 +294,39 @@ export function updateBubbleSizeMeter() {
 
 export function updateBubbleColorButton() {
 	if (!bubble.toolbar) return;
-	const swatch = bubble.toolbar.querySelector(".fairy-post-swatch");
+	const button = bubble.toolbar.querySelector('[data-bubble-menu="color"]');
+	const swatch = button?.querySelector(".fairy-post-swatch");
 	if (swatch) swatch.style.background = bubble.color;
+	if (button) {
+		button.title = "调色板";
+		button.setAttribute("aria-label", "调色板");
+	}
 	for (const option of bubble.toolbar.querySelectorAll("[data-bubble-color]")) {
 		option.classList.toggle("is-active", option.dataset.bubbleColor === bubble.color);
 	}
+}
+
+export function updateBubbleColorMenu() {
+	if (!bubble.toolbar) return;
+	const menu = bubble.toolbar.querySelector('.fairy-post-menu[data-menu-panel="color"]');
+	if (!menu) return;
+	const advanced = getPaletteMode() === "advanced";
+	menu.classList.toggle("is-advanced-palette", advanced);
+	if (advanced) {
+		menu.innerHTML = advancedPaletteMenuMarkup(bubble.color);
+		bindAdvancedPaletteMenu(menu, {
+			getColor: () => bubble.color,
+			setColor: (color) => {
+				bubble.color = color;
+				updateBubbleColorButton();
+			},
+		});
+	} else {
+		menu.innerHTML = BRUSH_COLORS.map((color) => (
+			`<button type="button" class="fairy-post-color-option" data-bubble-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`
+		)).join("");
+	}
+	updateBubbleColorButton();
 }
 
 export function updateBubbleToolButton() {
