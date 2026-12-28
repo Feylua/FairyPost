@@ -2,6 +2,9 @@ import {
 	clamp,
 } from "../core/utils.js";
 import {
+	copyCanvasToClipboard,
+} from "../core/image.js";
+import {
 	getClearHistoryOnClear,
 } from "../core/settings.js";
 import {
@@ -18,6 +21,7 @@ import {
 	pushBubbleHistory,
 	scheduleBubbleSizeUpdate,
 	setBubbleDirty,
+	setBubbleStatus,
 	updateBubbleUndoButton,
 } from "./ui.js";
 
@@ -263,7 +267,7 @@ export function onBubblePointerUp(event) {
 }
 
 export function undoBubble() {
-	if (!bubble.ctx || bubble.textEditor) return;
+	if (!bubble.ctx || bubble.textEditor || bubble.placement) return;
 	updateBubbleUndoButton();
 	const entry = bubble.history.pop();
 	if (!entry) {
@@ -278,6 +282,20 @@ export function undoBubble() {
 	setBubbleDirty(entry.dirty);
 	updateBubbleUndoButton();
 	scheduleBubbleSizeUpdate();
+}
+
+export async function copyBubbleBoardToClipboard() {
+	if (!bubble.canvas) return;
+	try {
+		await copyCanvasToClipboard(bubble.canvas);
+	} catch (error) {
+		console.warn("[FairyPost] bubble clipboard copy failed", error);
+		if (error?.name === "NotAllowedError") {
+			setBubbleStatus("无法写入剪贴板，请允许权限");
+		} else {
+			setBubbleStatus(error?.message || "复制失败");
+		}
+	}
 }
 
 export function clearBubbleBoard() {

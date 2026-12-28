@@ -6,7 +6,7 @@
 
 ## 1. 项目概览
 
-FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.10`。项目分为两个用户脚本产物：
+FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.11`。项目分为两个用户脚本产物：
 
 1. `FairyPost-Loader.user.js`：安装入口，负责从多个 CDN 依次加载最新构建；
 2. `dist/FairyPost.user.js`：由 `src/` 打包得到的完整插件。
@@ -45,7 +45,7 @@ FairyPost-Loader.user.js
 ## 2. 目录结构
 
 ```text
-FairyPost/v1.6.10/
+FairyPost/v1.6.11/
 ├─ build.mjs
 ├─ package.json
 ├─ pnpm-lock.yaml
@@ -88,6 +88,7 @@ FairyPost/v1.6.10/
    │  └─ image.js
    ├─ feature/
    │  ├─ doodle.js
+   │  ├─ board-context-menu.js
    │  ├─ transfer.js
    │  ├─ reactions.js
    │  ├─ red-packet.js
@@ -183,6 +184,7 @@ FairyPost/v1.6.10/
 | `src/feature/voice.js` | 录音、语音预览、发送和面板 |
 | `src/feature/transfer.js` | 分片接收、重试、重发请求和失败卡片 |
 | `src/feature/reactions.js` | 消息反应状态、右键菜单和聊天消息反应 DOM |
+| `src/feature/board-context-menu.js` | 涂鸦/气泡画板右键菜单插件注册、“复制”和“粘贴”菜单项 |
 | `src/feature/share.js` | 分享菜单、复制链接和分享 Toast |
 | `src/feature/cache.js` | 清除缓存弹窗；清理动作由创建时注入的回调执行 |
 | `src/feature/preference-settings.js` | 游戏扩展设置页面注册、Canvas 设置界面、界面与显示/画板设置标签、默认UI样式、标签页内容纵向滚动与可拖动滚动条、重置所有设置按钮与二次确认、表情包显示高度、涂鸦显示大小、功能图标显隐、笔尖与字号功能模式、调色板功能、撤销功能和清空功能选项 |
@@ -196,7 +198,7 @@ FairyPost/v1.6.10/
 | `src/core/function-icons.js` | 聊天快捷栏功能图标的键、显示名称和默认显隐状态 |
 | `src/core/transfer-store.js` | 传输表、传输统计和旧传输清理 |
 | `src/core/utils.js` | 通用工具函数 |
-| `src/core/image.js` | 图片解码和 Canvas 图片导出 |
+| `src/core/image.js` | 图片解码、Canvas 图片导出和画板复制到剪贴板 |
 | `src/peer/presence.js` | 房间内 FairyPost 版本识别、头顶图标和 Tooltip |
 | `src/peer/icon.js` | 生成文件夹图标及不兼容图标 |
 | `src/bubble/*` | 气泡协议、后台图片、远端缓存、角色绘制、画板、文本、工具、图片放置和面板；`bubble.js` 为 facade |
@@ -218,7 +220,7 @@ FairyPost/v1.6.10/
 ### 4.1 `package.json`
 
 - `name`: `fairy-post`
-- `version`: `1.6.10`
+- `version`: `1.6.11`
 - `type`: `module`
 - `scripts.build`: `node build.mjs`
 - `scripts.watch`: `node build.mjs --watch`
@@ -318,7 +320,7 @@ startApp();
 |---|---|
 | `MOD_NAME` | `FairyPost` |
 | `MOD_FULL_NAME` | `Fairy Post` |
-| `MOD_VERSION` | `1.6.10` |
+| `MOD_VERSION` | `1.6.11` |
 | `PROTO` | `1` |
 | `CONTENT` | `FairyPost`，分块传输主内容 |
 | `REQUEST_CONTENT` | `FairyPostRequest`，补发分块请求 |
@@ -402,6 +404,14 @@ startApp();
 - 当前亮度系数 t 在顶部为 1、底部为 0，实际通道值为色相板最大亮度颜色乘以 t，顶部到底部线性过渡到 0；
 - 输入 `#RRGGBB` 或 `RRGGBB` 时按通道最大值反推色相坐标与亮度；黑色没有唯一色相位置，保持当前色相并将亮度置 0；
 - 白色按钮将色相置于 (0.5, 0.5)、亮度置顶并得到 #FFFFFF；输入框与色相板、亮度条双向同步。
+
+画板右键菜单与快捷键：
+
+- 涂鸦和气泡画板右键菜单分别通过 `src/feature/board-context-menu.js` 注册自定义上下文，菜单项为“复制”“粘贴”，图标使用 `FOLDER_MENU_ICON`（不可用时回退 `FOLDER_ICON`）；
+- “复制”使用 `src/core/image.js` 的 `copyCanvasToClipboard()` 将当前画板导出为 PNG 图片并写入剪贴板；
+- “粘贴”分别复用涂鸦的 `importClipboardImage()` 和气泡的 `insertBubbleImageFromClipboard()`，流程与“导入剪贴板”一致；
+- 画板快捷键在 `src/app.js` 的 `onDocumentKeyDown` 中处理：`Ctrl+C` 复制、`Ctrl+V` 粘贴、`Ctrl+Z` 撤销，macOS 同时支持 `Command` 键；
+- 当键盘事件目标位于 `input`、`textarea`、`select` 或可编辑内容中时不拦截快捷键，继续用于文字编辑。
 
 `TOOL_DEFS`：
 
@@ -518,7 +528,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 ```text
 Tag   = "FairyPost"
 V     = 1
-MV    = "1.6.10"
+MV    = "1.6.11"
 ID    = 传输 ID
 I     = 当前块索引
 N     = 总块数
@@ -546,7 +556,7 @@ Kind  = doodle | file | voice | emoji
 ```text
 Tag     = "FairyPostRequest"
 V       = 1
-MV      = "1.6.10"
+MV      = "1.6.11"
 ID      = 传输 ID
 Total   = 总长度
 N       = 总块数
@@ -617,8 +627,8 @@ Type     = Hidden
 Content  = FairyPostPresence
 Tag      = FairyPostPresence
 K        = hello
-V        = 1.6.10
-MV       = 1.6.10
+V        = 1.6.11
+MV       = 1.6.11
 To       = 可选，定向时存在
 ```
 
@@ -700,7 +710,7 @@ To       = 可选，定向时存在
 ```text
 Tag  = FairyPostBubble
 V    = 1
-MV   = 1.6.10
+MV   = 1.6.11
 Has  = 是否显示气泡（有保存内容且未隐藏）
 D    = 裁剪后的 PNG Base64
 PX   = posX
@@ -755,7 +765,7 @@ Type     = Hidden
 Content  = FairyPostGift
 Tag      = FairyPostGift
 V        = 1
-MV       = 1.6.10
+MV       = 1.6.11
 ID       = 礼物 ID
 Kind     = outfit | craft
 Name     = 名称
@@ -769,7 +779,7 @@ Target   = 接收者 MemberNumber
 Content  = FairyPostGiftAck
 Tag      = FairyPostGiftAck
 V        = 1
-MV       = 1.6.10
+MV       = 1.6.11
 ID       = 礼物 ID
 To       = 发送者
 K        = delivered
@@ -921,6 +931,7 @@ K        = delivered
 - 版本兼容判断只看 `major.minor`；
 - 所有插件 Hidden 消息由 `Priority: -5` 的处理器注册，早于 BC 原生 Hidden 处理器；
 - 右键菜单通过 `ContextualMenu.registerPlugin("fairy-post", "FairyPost")` 注册 `chatMessage` 菜单项；
+- 涂鸦和气泡画板的右键菜单使用独立的 `ContextualMenu` 插件注册自定义上下文，菜单项、剪贴板和快捷键实现见 5.3；
 - 消息反应状态以目标 ID 为键，点赞/质疑是 `Map<member, nickname>`，划掉是 `Set<id>`；
 - 目标 ID：
   - 聊天消息：`msgid`；
@@ -978,7 +989,7 @@ FairyPost 的跨玩家数据均使用：
 ```text
 Tag   = Content
 V     = 1
-MV    = "1.6.10"
+MV    = "1.6.11"
 ```
 
 ### 19.2 消息反应
@@ -1040,8 +1051,8 @@ ID      = 聊天消息 msgid
 ```text
 Content = FairyPostPresence
 K       = hello
-V       = 1.6.10
-MV      = 1.6.10
+V       = 1.6.11
+MV      = 1.6.11
 To      = 可选
 ```
 
@@ -1158,6 +1169,7 @@ pnpm run build
 - 涂鸦和气泡画板的“清空”是否记录历史由 `Player.ExtensionSettings.FairyPost.clearHistoryOnClear` 控制，默认 true（“清空功能”中的“清空历史”）；选择“只清空画板”时先记录当前画面到历史再清空，因此可以撤销。打开画板、继续绘制等内部重置仍会清空历史。
 - 笔尖与字号模式由 `Player.ExtensionSettings.FairyPost.sizeControlMode` 控制；高级模式使用 `src/ui/size-controls.js` 的平方分布映射，拖动条内部使用 0–4（笔尖）或 0–9（字号）的层级，输入框数值单位为 px，两者双向同步。设置变更后当前工具无需重新选择即可刷新菜单。
 - 调色板模式由 `Player.ExtensionSettings.FairyPost.paletteMode` 控制（`simple` / `advanced`，默认 `simple`）；简易模式使用 12 种预制颜色，高级模式在打开颜色菜单时由 `src/ui/color-palette.js` 构建色相板、亮度条、十六进制输入框与白色按钮，并同时用于涂鸦和气泡。颜色按钮的悬停提示始终为“调色板”。
+- 涂鸦与气泡画板的右键菜单分别注册为独立的 `ContextualMenu` 插件，并在各自清理流程中卸载；`Ctrl+C` / `Ctrl+V` / `Ctrl+Z` 仅在对应画板打开且焦点不处于输入框或可编辑文字中时生效。
 - 撤销历史步数由 `Player.ExtensionSettings.FairyPost.historyLimitMode` 控制（`unlimited`、`10`、`3`，默认 `3`）；历史裁剪和撤销按钮显示由 `src/core/history.js` 和 `src/core/settings.js` 的 `getHistoryStepLimit()` 配合完成，无限制模式超过 99 步显示“99+”。
 - “重置所有设置”通过 `resetFairyPostSettings()` 清空 `Player.ExtensionSettings.FairyPost`（写为空对象 `{}` 后同步）；随后所有设置读取都会回退到默认值，当前设置标签会重新加载并显示默认选项。
 - 默认 UI 样式由 `Player.ExtensionSettings.FairyPost.defaultUiMode` 控制（`embedded` / `floating`，默认 `embedded`）；UI 外壳在登录进入聊天室后的首次 `ensureLauncher()` 读取一次，插件先于登录初始化时不会提前锁定默认样式。面板中的修改需要刷新页面后生效，运行期切换只作用于当前页面。

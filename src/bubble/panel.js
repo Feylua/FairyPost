@@ -54,6 +54,7 @@ import {
 } from "./text.js";
 import {
 	clearBubbleBoard,
+	copyBubbleBoardToClipboard,
 	onBubblePointerDown,
 	onBubblePointerMove,
 	onBubblePointerUp,
@@ -73,6 +74,24 @@ import {
 	updateBubbleSizeMenu,
 	updateBubbleSizeMeter,
 } from "./ui.js";
+import { createBoardContextMenu } from "../feature/board-context-menu.js";
+
+const boardContextMenu = createBoardContextMenu({
+	pluginId: "fairy-post-bubble-board",
+	contextType: "fairyPostBubbleBoard",
+	copy: copyBubbleBoardToClipboard,
+	paste: insertBubbleImageFromClipboard,
+});
+
+function onBubbleBoardContextMenu(event) {
+	event.preventDefault();
+	event.stopPropagation();
+	boardContextMenu.show(event);
+}
+
+export function cleanupBubbleBoardContextMenu() {
+	boardContextMenu.cleanup();
+}
 
 export function ensureBubblePanel() {
 	if (bubble.panel) return bubble.panel;
@@ -223,13 +242,13 @@ export function ensureBubblePanel() {
 	bubble.canvas.addEventListener("pointermove", onBubblePointerMove);
 	bubble.canvas.addEventListener("pointerup", onBubblePointerUp);
 	bubble.canvas.addEventListener("pointercancel", onBubblePointerUp);
-	bubble.canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+	bubble.canvas.addEventListener("contextmenu", onBubbleBoardContextMenu);
 	if (bubble.stage) {
 		bubble.stage.addEventListener("pointerdown", onBubbleStagePointerDown);
 		bubble.stage.addEventListener("pointermove", onBubbleStagePointerMove);
 		bubble.stage.addEventListener("pointerup", onBubbleStagePointerUp);
 		bubble.stage.addEventListener("pointercancel", onBubbleStagePointerUp);
-		bubble.stage.addEventListener("contextmenu", (event) => event.preventDefault());
+		bubble.stage.addEventListener("contextmenu", onBubbleBoardContextMenu);
 	}
 
 	const urlInput = panel.querySelector(".fairy-post-image-url input");

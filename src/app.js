@@ -64,6 +64,9 @@ import {
 	handleBubbleSettingsPacket,
 	cleanupBubbleImageCache,
 	installBubbleHooks,
+	copyBubbleBoardToClipboard,
+	insertBubbleImageFromClipboard,
+	undoBubble,
 } from "./bubble/bubble.js";
 import {
 	PRESENCE_CONTENT,
@@ -322,6 +325,7 @@ import { createUiShell } from "./app/ui-shell.js";
 		if (cacheFeature.isOpen()) return;
 		const target = event.target;
 		if (!(target instanceof Node)) return;
+		if (target instanceof Element && target.closest(".contextual-menu, .contextual-menu-backdrop")) return;
 
 		shareFeature.closeIfOutside(target);
 
@@ -338,8 +342,48 @@ import { createUiShell } from "./app/ui-shell.js";
 		panelManager.closeAll();
 	}
 
+	function isEditableTarget(target) {
+		if (!(target instanceof Element)) return false;
+		if (target.closest("input, textarea, select")) return true;
+		return Boolean(target.isContentEditable || target.closest("[contenteditable]"));
+	}
+
+	function handleBoardShortcut(event) {
+		if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
+		const key = String(event.key || "").toLowerCase();
+		const action = {
+			KeyC: "copy",
+			KeyV: "paste",
+			KeyZ: "undo",
+		}[event.code] || {
+			c: "copy",
+			v: "paste",
+			z: "undo",
+		}[key];
+		if (!action) return false;
+		if (isEditableTarget(event.target)) return false;
+
+		if (isBubblePanelOpen()) {
+			if (action === "copy") void copyBubbleBoardToClipboard();
+			else if (action === "paste") void insertBubbleImageFromClipboard();
+			else undoBubble();
+		} else if (doodleFeature.isOpen()) {
+			if (action === "copy") void doodleFeature.copyBoard();
+			else if (action === "paste") void doodleFeature.pasteBoard();
+			else doodleFeature.undo();
+		} else {
+			return false;
+		}
+
+		event.preventDefault();
+		event.stopPropagation();
+		return true;
+	}
+
 	function onDocumentKeyDown(event) {
+		if (handleBoardShortcut(event)) return;
 		if (event.key !== "Escape") return;
+		if (window.ContextualMenu?.isOpen?.()) return;
 
 		if (shareFeature.isOpen()) {
 			shareFeature.close();

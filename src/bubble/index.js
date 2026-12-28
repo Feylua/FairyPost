@@ -13,6 +13,7 @@ import {
 } from "./background.js";
 import {
 	closeBubblePanel,
+	cleanupBubbleBoardContextMenu,
 	ensureBubblePanel,
 	positionBubblePanel,
 } from "./panel.js";
@@ -97,6 +98,7 @@ export function isBubbleUiTarget(target) {
 
 export function cleanupBubbleUi() {
 	closeBubblePanel();
+	cleanupBubbleBoardContextMenu();
 	if (bubble.documentPointerHandler) {
 		document.removeEventListener("pointerdown", bubble.documentPointerHandler, true);
 		bubble.documentPointerHandler = null;
@@ -136,3 +138,5 @@ export function cleanupBubbleUi() {
 export { handleBubblePacket, handleBubbleSettingsPacket, cleanupBubbleImageCache } from "./remote.js";
 export { installBubbleHooks } from "./hooks.js";
 export { closeBubblePanel, positionBubblePanelUi } from "./panel.js";
+export { insertBubbleImageFromClipboard } from "./placement.js";
+export { copyBubbleBoardToClipboard, undoBubble } from "./tools.js";

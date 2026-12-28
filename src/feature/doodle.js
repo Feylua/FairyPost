@@ -45,7 +45,12 @@ import {
 	UNDO_ID,
 } from "../constants.js";
 import { clamp, formatKb, getNickname } from "../core/utils.js";
-import { decodeImageSource, guessImageMime, saveCanvasImage } from "../core/image.js";
+import {
+	copyCanvasToClipboard,
+	decodeImageSource,
+	guessImageMime,
+	saveCanvasImage,
+} from "../core/image.js";
 import {
 	getClearHistoryOnClear,
 	getHistoryStepLimit,
@@ -64,6 +69,7 @@ import {
 	bindAdvancedPaletteMenu,
 } from "../ui/color-palette.js";
 import { makeTransferId, splitBase64, sendChunkedTransfer } from "../protocol.js";
+import { createBoardContextMenu } from "./board-context-menu.js";
 import { rememberOutgoing } from "./transfer.js";
 
 export function createDoodleFeature(app) {
@@ -99,6 +105,18 @@ export function createDoodleFeature(app) {
 		activeMenu: null,
 		sizeMeterTimer: null,
 	};
+	const boardContextMenu = createBoardContextMenu({
+		pluginId: "fairy-post-doodle-board",
+		contextType: "fairyPostDoodleBoard",
+		copy: copyBoardToClipboard,
+		paste: importClipboardImage,
+	});
+
+	function onBoardContextMenu(event) {
+		event.preventDefault();
+		event.stopPropagation();
+		boardContextMenu.show(event);
+	}
 
 	function togglePanel() {
 		if (state.panel && !state.panel.hidden) {
@@ -400,13 +418,13 @@ export function createDoodleFeature(app) {
 		canvas.addEventListener("pointermove", onPointerMove);
 		canvas.addEventListener("pointerup", onPointerUp);
 		canvas.addEventListener("pointercancel", onPointerUp);
-		canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+		canvas.addEventListener("contextmenu", onBoardContextMenu);
 
 		stage.addEventListener("pointerdown", onStagePointerDown);
 		stage.addEventListener("pointermove", onStagePointerMove);
 		stage.addEventListener("pointerup", onStagePointerUp);
 		stage.addEventListener("pointercancel", onStagePointerUp);
-		stage.addEventListener("contextmenu", (event) => event.preventDefault());
+		stage.addEventListener("contextmenu", onBoardContextMenu);
 
 		const textOverlay = panel.querySelector(`#${TEXT_OVERLAY_ID}`);
 		const textContent = panel.querySelector(`#${TEXT_CONTENT_ID}`);
@@ -1271,6 +1289,20 @@ export function createDoodleFeature(app) {
 		clearStatus();
 		state.imageInput.value = "";
 		state.imageInput.click();
+	}
+
+	async function copyBoardToClipboard() {
+		if (!state.canvas) return;
+		try {
+			await copyCanvasToClipboard(state.canvas);
+		} catch (error) {
+			console.warn("[FairyPost] clipboard copy failed", error);
+			if (error?.name === "NotAllowedError") {
+				app.ui.toast("无法写入剪贴板，请允许权限");
+			} else {
+				app.ui.toast(error?.message || "复制失败");
+			}
+		}
 	}
 
 	async function importClipboardImage() {
@@ -2569,6 +2601,7 @@ export function createDoodleFeature(app) {
 
 	function cleanup() {
 		closePanel();
+		boardContextMenu.cleanup();
 		if (state.sizeMeterTimer) {
 			clearTimeout(state.sizeMeterTimer);
 			state.sizeMeterTimer = null;
@@ -2621,6 +2654,9 @@ export function createDoodleFeature(app) {
 		resetCanvas,
 		sendDoodle,
 		continueDrawingFromCard,
+		copyBoard: copyBoardToClipboard,
+		pasteBoard: importClipboardImage,
+		undo: undoCanvas,
 		cleanup,
 		getState,
 	};

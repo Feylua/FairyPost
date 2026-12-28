@@ -107,6 +107,16 @@ function canvasToBlob(canvas, mime) {
 	});
 }
 
+export async function copyCanvasToClipboard(canvas) {
+	if (!canvas) throw new Error("画板不可用");
+	if (!navigator.clipboard || typeof navigator.clipboard.write !== "function"
+		|| typeof ClipboardItem !== "function") {
+		throw new Error("当前浏览器不支持复制画板图片");
+	}
+	const blob = await canvasToBlob(canvas, "image/png");
+	await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+}
+
 async function downloadCanvasFallback(canvas, baseName) {
 	const blob = await canvasToBlob(canvas, "image/png");
 	const objectUrl = typeof URL.createObjectURL === "function"

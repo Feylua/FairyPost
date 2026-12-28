@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FairyPost
 // @namespace    fairy-post
-// @version      1.6.10
+// @version      1.6.11
 // @description  基于Bondage Club的消息系统，不依赖外部链接实现1MB以内涂鸦、语音与小文件传输的便捷工具。
 // @author       Feylua
 // @match        https://bondageprojects.com/*
@@ -23,7 +23,7 @@
   // src/constants.js
   var MOD_NAME = "FairyPost";
   var MOD_FULL_NAME = "Fairy Post";
-  var MOD_VERSION = "1.6.10";
+  var MOD_VERSION = "1.6.11";
   var USE_V2_UI = true;
   var V2_TOOLBAR_ID = "fairy-post-v2-toolbar";
   var PROTO = 1;
@@ -3387,6 +3387,14 @@
       }, mime, quality);
     });
   }
+  async function copyCanvasToClipboard(canvas) {
+    if (!canvas) throw new Error("\u753B\u677F\u4E0D\u53EF\u7528");
+    if (!navigator.clipboard || typeof navigator.clipboard.write !== "function" || typeof ClipboardItem !== "function") {
+      throw new Error("\u5F53\u524D\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u590D\u5236\u753B\u677F\u56FE\u7247");
+    }
+    const blob = await canvasToBlob(canvas, "image/png");
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  }
   async function downloadCanvasFallback(canvas, baseName) {
     const blob = await canvasToBlob(canvas, "image/png");
     const objectUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(blob) : "";
@@ -5070,7 +5078,7 @@
     scheduleBubbleSizeUpdate();
   }
   function undoBubble() {
-    if (!bubble.ctx || bubble.textEditor) return;
+    if (!bubble.ctx || bubble.textEditor || bubble.placement) return;
     updateBubbleUndoButton();
     const entry = bubble.history.pop();
     if (!entry) {
@@ -5085,6 +5093,19 @@
     updateBubbleUndoButton();
     scheduleBubbleSizeUpdate();
   }
+  async function copyBubbleBoardToClipboard() {
+    if (!bubble.canvas) return;
+    try {
+      await copyCanvasToClipboard(bubble.canvas);
+    } catch (error) {
+      console.warn("[FairyPost] bubble clipboard copy failed", error);
+      if (error?.name === "NotAllowedError") {
+        setBubbleStatus("\u65E0\u6CD5\u5199\u5165\u526A\u8D34\u677F\uFF0C\u8BF7\u5141\u8BB8\u6743\u9650");
+      } else {
+        setBubbleStatus(error?.message || "\u590D\u5236\u5931\u8D25");
+      }
+    }
+  }
   function clearBubbleBoard() {
     cancelBubbleText();
     if (!bubble.ctx) return;
@@ -5097,7 +5118,85 @@
     scheduleBubbleSizeUpdate();
   }
 
+  // src/feature/board-context-menu.js
+  function createBoardContextMenu({ pluginId, contextType, copy, paste }) {
+    let menuApi = null;
+    function invoke(action) {
+      try {
+        void Promise.resolve(action()).catch((error) => {
+          console.warn("[FairyPost] board context menu action failed", error);
+        });
+      } catch (error) {
+        console.warn("[FairyPost] board context menu action failed", error);
+      }
+    }
+    function install() {
+      if (menuApi) return true;
+      if (!window.ContextualMenu || typeof window.ContextualMenu.registerPlugin !== "function") {
+        return false;
+      }
+      try {
+        const api = window.ContextualMenu.registerPlugin(pluginId, "FairyPost");
+        if (!api) return false;
+        api.registerItems(contextType, () => [
+          {
+            type: "button",
+            label: "\u590D\u5236",
+            icon: FOLDER_MENU_ICON || FOLDER_ICON,
+            callback: () => invoke(copy)
+          },
+          {
+            type: "button",
+            label: "\u7C98\u8D34",
+            icon: FOLDER_MENU_ICON || FOLDER_ICON,
+            callback: () => invoke(paste)
+          }
+        ]);
+        menuApi = api;
+        return true;
+      } catch (error) {
+        console.warn("[FairyPost] board contextual menu registration failed", error);
+        return false;
+      }
+    }
+    function show(event) {
+      if (!install()) return false;
+      if (!window.ContextualMenu || typeof window.ContextualMenu.show !== "function") {
+        return false;
+      }
+      try {
+        return Boolean(window.ContextualMenu.show(contextType, {}, { event }));
+      } catch (error) {
+        console.warn("[FairyPost] board contextual menu show failed", error);
+        return false;
+      }
+    }
+    function cleanup2() {
+      try {
+        menuApi?.unload?.();
+      } catch (error) {
+        console.warn("[FairyPost] board contextual menu unload failed", error);
+      }
+      menuApi = null;
+    }
+    return { install, show, cleanup: cleanup2 };
+  }
+
   // src/bubble/panel.js
+  var boardContextMenu = createBoardContextMenu({
+    pluginId: "fairy-post-bubble-board",
+    contextType: "fairyPostBubbleBoard",
+    copy: copyBubbleBoardToClipboard,
+    paste: insertBubbleImageFromClipboard
+  });
+  function onBubbleBoardContextMenu(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    boardContextMenu.show(event);
+  }
+  function cleanupBubbleBoardContextMenu() {
+    boardContextMenu.cleanup();
+  }
   function ensureBubblePanel() {
     if (bubble.panel) return bubble.panel;
     const panel = document.createElement("div");
@@ -5241,13 +5340,13 @@
     bubble.canvas.addEventListener("pointermove", onBubblePointerMove);
     bubble.canvas.addEventListener("pointerup", onBubblePointerUp);
     bubble.canvas.addEventListener("pointercancel", onBubblePointerUp);
-    bubble.canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+    bubble.canvas.addEventListener("contextmenu", onBubbleBoardContextMenu);
     if (bubble.stage) {
       bubble.stage.addEventListener("pointerdown", onBubbleStagePointerDown);
       bubble.stage.addEventListener("pointermove", onBubbleStagePointerMove);
       bubble.stage.addEventListener("pointerup", onBubbleStagePointerUp);
       bubble.stage.addEventListener("pointercancel", onBubbleStagePointerUp);
-      bubble.stage.addEventListener("contextmenu", (event) => event.preventDefault());
+      bubble.stage.addEventListener("contextmenu", onBubbleBoardContextMenu);
     }
     const urlInput = panel.querySelector(".fairy-post-image-url input");
     urlInput?.addEventListener("keydown", (event) => {
@@ -5726,6 +5825,7 @@
   }
   function cleanupBubbleUi() {
     closeBubblePanel();
+    cleanupBubbleBoardContextMenu();
     if (bubble.documentPointerHandler) {
       document.removeEventListener("pointerdown", bubble.documentPointerHandler, true);
       bubble.documentPointerHandler = null;
@@ -9216,6 +9316,17 @@
       activeMenu: null,
       sizeMeterTimer: null
     };
+    const boardContextMenu2 = createBoardContextMenu({
+      pluginId: "fairy-post-doodle-board",
+      contextType: "fairyPostDoodleBoard",
+      copy: copyBoardToClipboard,
+      paste: importClipboardImage
+    });
+    function onBoardContextMenu(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      boardContextMenu2.show(event);
+    }
     function togglePanel() {
       if (state2.panel && !state2.panel.hidden) {
         closePanel();
@@ -9487,12 +9598,12 @@
       canvas.addEventListener("pointermove", onPointerMove);
       canvas.addEventListener("pointerup", onPointerUp);
       canvas.addEventListener("pointercancel", onPointerUp);
-      canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+      canvas.addEventListener("contextmenu", onBoardContextMenu);
       stage.addEventListener("pointerdown", onStagePointerDown);
       stage.addEventListener("pointermove", onStagePointerMove);
       stage.addEventListener("pointerup", onStagePointerUp);
       stage.addEventListener("pointercancel", onStagePointerUp);
-      stage.addEventListener("contextmenu", (event) => event.preventDefault());
+      stage.addEventListener("contextmenu", onBoardContextMenu);
       const textOverlay = panel.querySelector(`#${TEXT_OVERLAY_ID}`);
       const textContent = panel.querySelector(`#${TEXT_CONTENT_ID}`);
       const textDrag = panel.querySelector(`#${TEXT_DRAG_ID}`);
@@ -10214,6 +10325,19 @@
       clearStatus();
       state2.imageInput.value = "";
       state2.imageInput.click();
+    }
+    async function copyBoardToClipboard() {
+      if (!state2.canvas) return;
+      try {
+        await copyCanvasToClipboard(state2.canvas);
+      } catch (error) {
+        console.warn("[FairyPost] clipboard copy failed", error);
+        if (error?.name === "NotAllowedError") {
+          app.ui.toast("\u65E0\u6CD5\u5199\u5165\u526A\u8D34\u677F\uFF0C\u8BF7\u5141\u8BB8\u6743\u9650");
+        } else {
+          app.ui.toast(error?.message || "\u590D\u5236\u5931\u8D25");
+        }
+      }
     }
     async function importClipboardImage() {
       if (state2.placement || state2.textPlacement || state2.imageLoading || app.busy.isSending()) return;
@@ -11319,6 +11443,7 @@
     }
     function cleanup2() {
       closePanel();
+      boardContextMenu2.cleanup();
       if (state2.sizeMeterTimer) {
         clearTimeout(state2.sizeMeterTimer);
         state2.sizeMeterTimer = null;
@@ -11369,6 +11494,9 @@
       resetCanvas,
       sendDoodle,
       continueDrawingFromCard,
+      copyBoard: copyBoardToClipboard,
+      pasteBoard: importClipboardImage,
+      undo: undoCanvas,
       cleanup: cleanup2,
       getState
     };
@@ -14286,6 +14414,7 @@
     if (cacheFeature.isOpen()) return;
     const target = event.target;
     if (!(target instanceof Node)) return;
+    if (target instanceof Element && target.closest(".contextual-menu, .contextual-menu-backdrop")) return;
     shareFeature.closeIfOutside(target);
     if (!panelManager.isAnyOpen()) return;
     doodleFeature.closeActiveMenuOutside(target);
@@ -14296,8 +14425,44 @@
     if (panelManager.isInsideAny(target)) return;
     panelManager.closeAll();
   }
+  function isEditableTarget(target) {
+    if (!(target instanceof Element)) return false;
+    if (target.closest("input, textarea, select")) return true;
+    return Boolean(target.isContentEditable || target.closest("[contenteditable]"));
+  }
+  function handleBoardShortcut(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
+    const key = String(event.key || "").toLowerCase();
+    const action = {
+      KeyC: "copy",
+      KeyV: "paste",
+      KeyZ: "undo"
+    }[event.code] || {
+      c: "copy",
+      v: "paste",
+      z: "undo"
+    }[key];
+    if (!action) return false;
+    if (isEditableTarget(event.target)) return false;
+    if (isBubblePanelOpen()) {
+      if (action === "copy") void copyBubbleBoardToClipboard();
+      else if (action === "paste") void insertBubbleImageFromClipboard();
+      else undoBubble();
+    } else if (doodleFeature.isOpen()) {
+      if (action === "copy") void doodleFeature.copyBoard();
+      else if (action === "paste") void doodleFeature.pasteBoard();
+      else doodleFeature.undo();
+    } else {
+      return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
   function onDocumentKeyDown(event) {
+    if (handleBoardShortcut(event)) return;
     if (event.key !== "Escape") return;
+    if (window.ContextualMenu?.isOpen?.()) return;
     if (shareFeature.isOpen()) {
       shareFeature.close();
       return;
