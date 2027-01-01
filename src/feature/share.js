@@ -6,6 +6,7 @@ import {
 	MORE_LAUNCHER_ID,
 	V2_TOOLBAR_ID,
 } from "../constants.js";
+import { uiPx } from "../core/utils.js";
 
 export function createShareFeature(app) {
 	let menuRoot = null;
@@ -73,20 +74,21 @@ export function createShareFeature(app) {
 		const menu = menuRoot;
 		if (!menu || menu.hidden || !anchor) return;
 		const rect = anchor.getBoundingClientRect();
-		const width = menu.offsetWidth || 220;
-		const height = menu.offsetHeight || 96;
-		const gap = 8;
+		const width = menu.offsetWidth || uiPx(220);
+		const height = menu.offsetHeight || uiPx(96);
+		const edge = uiPx(8);
+		const gap = uiPx(8);
 		const left = Math.max(
-			8,
+			edge,
 			Math.min(
-				window.innerWidth - width - 8,
+				window.innerWidth - width - edge,
 				rect.left + rect.width / 2 - width / 2
 			)
 		);
 		let top = rect.top - height - gap;
-		if (top < 8) top = Math.min(window.innerHeight - height - 8, rect.bottom + gap);
+		if (top < edge) top = Math.min(window.innerHeight - height - edge, rect.bottom + gap);
 		menu.style.left = `${Math.round(left)}px`;
-		menu.style.top = `${Math.max(8, Math.round(top))}px`;
+		menu.style.top = `${Math.max(edge, Math.round(top))}px`;
 	}
 
 	function ensureShareMenu() {
@@ -155,14 +157,15 @@ export function createShareFeature(app) {
 		const anchor = getShareAnchor();
 		if (anchor) {
 			const rect = anchor.getBoundingClientRect();
+			const edge = uiPx(8);
 			const left = Math.max(
-				8,
+				edge,
 				Math.min(
-					window.innerWidth - toast.offsetWidth - 8,
+					window.innerWidth - toast.offsetWidth - edge,
 					rect.left + rect.width / 2 - toast.offsetWidth / 2
 				)
 			);
-			const top = Math.max(8, rect.top - toast.offsetHeight - 8);
+			const top = Math.max(edge, rect.top - toast.offsetHeight - edge);
 			toast.style.left = `${left}px`;
 			toast.style.top = `${top}px`;
 		}

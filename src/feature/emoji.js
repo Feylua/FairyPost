@@ -13,7 +13,7 @@ import {
 	MAX_IMAGE_PIXELS,
 } from "../constants.js";
 import { decodeImageSource, guessImageMime } from "../core/image.js";
-import { arrayBufferToBase64, base64ToBytes, getNickname } from "../core/utils.js";
+import { arrayBufferToBase64, base64ToBytes, getNickname, uiPx } from "../core/utils.js";
 import { makeTransferId, sendSingleTransfer } from "../protocol.js";
 import { rememberOutgoing } from "./transfer.js";
 import { EMOJI_MANIFEST } from "../generated/emoji-manifest.js";
@@ -220,11 +220,12 @@ export function createEmojiFeature(app) {
 		const anchor = getEmojiAnchor();
 		if (!anchor) return;
 		const rect = anchor.getBoundingClientRect();
-		const panelWidth = panel.offsetWidth || 544;
-		panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - panelWidth - 8))}px`;
+		const panelWidth = panel.offsetWidth || uiPx(544);
+		const edge = uiPx(8);
+		panel.style.left = `${Math.max(edge, Math.min(rect.left, window.innerWidth - panelWidth - edge))}px`;
 		panel.style.top = "auto";
-		panel.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 8)}px`;
-		panel.style.maxHeight = `${Math.max(180, rect.top - 16)}px`;
+		panel.style.bottom = `${Math.max(edge, window.innerHeight - rect.top + edge)}px`;
+		panel.style.maxHeight = `${Math.max(uiPx(180), rect.top - uiPx(16))}px`;
 	}
 
 	function openEmojiPanel() {

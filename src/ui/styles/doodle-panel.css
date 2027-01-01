@@ -2,8 +2,8 @@
 	position: fixed;
 	left: 0;
 	top: 0;
-	width: 600px;
-	max-width: calc(100vw - 16px);
+	width: 18.75rem;
+	max-width: calc(100vw - 0.5rem);
 	background: transparent;
 	border: none;
 	box-shadow: none;

@@ -15,12 +15,12 @@
 	position: fixed;
 	left: 0;
 	top: 0;
-	width: 34px;
-	height: 34px;
+	width: 1.0625rem;
+	height: 1.0625rem;
 	padding: 0;
 	margin: 0;
-	border: 1px solid #666;
-	border-radius: 6px;
+	border: 0.03125rem solid #666;
+	border-radius: 0.1875rem;
 	background: rgba(30, 30, 38, 0.92);
 	color: #fff;
 	cursor: pointer;
@@ -29,7 +29,7 @@
 	justify-content: center;
 	z-index: 40;
 	pointer-events: auto;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+	box-shadow: 0 0.0625rem 0.25rem rgba(0, 0, 0, 0.4);
 	opacity: 0.92;
 	visibility: hidden;
 }
@@ -76,8 +76,8 @@
 #fairy-post-cache-launcher svg,
 #fairy-post-more-launcher svg {
 	display: block;
-	width: 22px;
-	height: 22px;
+	width: 0.6875rem;
+	height: 0.6875rem;
 	pointer-events: none;
 }
 #fairy-post-toggle-launcher svg {

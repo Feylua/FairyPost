@@ -10,6 +10,7 @@ import {
 	TEXT_SIZES,
 	IMAGE_FILE_ACCEPT,
 } from "../constants.js";
+import { uiPx, uiRem } from "../core/utils.js";
 import {
 	BUBBLE_MASK_PATH,
 } from "./bubble-mask.js";
@@ -183,7 +184,7 @@ export function ensureBubblePanel() {
 		${TOOL_DEFS.map((tool) => `<button type="button" data-bubble-tool="${tool.id}">${tool.name}</button>`).join("")}
 	</div>
 	<div class="fairy-post-menu" data-menu-panel="size" hidden>
-		${BRUSH_SIZES.map((size) => `<button type="button" data-bubble-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("")}
+		${BRUSH_SIZES.map((size) => `<button type="button" data-bubble-size="${size}"><span class="fairy-post-size-line" style="height:${uiRem(size)}"></span>${size}px</button>`).join("")}
 	</div>
 	<div class="fairy-post-menu" data-menu-panel="color" hidden>
 		${BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-bubble-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("")}
@@ -336,8 +337,8 @@ export function onBubbleToolbarClick(event) {
 		menuButton.setAttribute("aria-expanded", open ? "true" : "false");
 		if (!menu.hidden && bubble.toolbar) {
 			menu.style.right = "auto";
-			const maxLeft = Math.max(6, bubble.toolbar.clientWidth - menu.offsetWidth - 6);
-			menu.style.left = `${Math.max(6, Math.min(menuButton.offsetLeft, maxLeft))}px`;
+		const maxLeft = Math.max(uiPx(6), bubble.toolbar.clientWidth - menu.offsetWidth - uiPx(6));
+		menu.style.left = `${Math.max(uiPx(6), Math.min(menuButton.offsetLeft, maxLeft))}px`;
 		}
 		return;
 	}
@@ -426,12 +427,13 @@ export function positionBubblePanel() {
 	if (!panel || panel.hidden) return;
 	const anchor = getBubbleAnchor();
 	if (!anchor) return;
-	const rect = anchor.getBoundingClientRect();
-	const panelWidth = panel.offsetWidth || 668;
-	panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - panelWidth - 8))}px`;
-	panel.style.top = "auto";
-	panel.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 8)}px`;
-	panel.style.maxHeight = `${Math.max(180, rect.top - 16)}px`;
+		const rect = anchor.getBoundingClientRect();
+		const panelWidth = panel.offsetWidth || uiPx(668);
+		const edge = uiPx(8);
+		panel.style.left = `${Math.max(edge, Math.min(rect.left, window.innerWidth - panelWidth - edge))}px`;
+		panel.style.top = "auto";
+		panel.style.bottom = `${Math.max(edge, window.innerHeight - rect.top + edge)}px`;
+		panel.style.maxHeight = `${Math.max(uiPx(180), rect.top - uiPx(16))}px`;
 }
 
 export function positionBubblePanelUi() {

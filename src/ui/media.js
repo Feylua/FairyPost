@@ -6,6 +6,9 @@ import {
 	getChatTime,
 	getNickname,
 	appendChatCard,
+	isChatLogScrolledToEnd,
+	scrollChatLogToEnd,
+	uiRem,
 } from "../core/utils.js";
 import { isValidBoardSize } from "../protocol.js";
 import { DEFAULT_BOARD_H, DEFAULT_BOARD_W } from "../constants.js";
@@ -18,10 +21,18 @@ import {
 
 const mediaCards = new Set();
 
-function applyEmojiMaxHeightStyle(image, maxHeight) {
+function applyEmojiImageStyle(image, imageWidth, imageHeight, maxHeight) {
 	if (!image) return;
-	if (maxHeight > 0) image.style.maxHeight = `${maxHeight}px`;
-	else image.style.removeProperty("max-height");
+	const width = Number(imageWidth) > 0 ? Number(imageWidth) : DEFAULT_BOARD_W;
+	const height = Number(imageHeight) > 0 ? Number(imageHeight) : DEFAULT_BOARD_H;
+	let displayMaxWidth = width;
+	if (maxHeight > 0) {
+		displayMaxWidth = Math.min(displayMaxWidth, maxHeight * width / height);
+	}
+	image.style.width = `min(100%, ${uiRem(displayMaxWidth)})`;
+	image.style.maxWidth = "100%";
+	image.style.height = "auto";
+	image.style.removeProperty("max-height");
 }
 
 function applyDoodleScaleStyle(image, imageWidth, percent) {
@@ -29,7 +40,7 @@ function applyDoodleScaleStyle(image, imageWidth, percent) {
 	const width = Number(imageWidth) > 0 ? Number(imageWidth) : DEFAULT_BOARD_W;
 	const scale = Number(percent) > 0 ? Number(percent) / 100 : 1;
 	image.style.width = `${scale * 100}%`;
-	image.style.maxWidth = `min(100%, ${width * scale}px)`;
+	image.style.maxWidth = `min(100%, ${uiRem(width * scale)})`;
 	image.style.height = "auto";
 }
 
@@ -37,7 +48,7 @@ function updateImageStyles(settings) {
 	for (const entry of mediaCards) {
 		if (!entry.image) continue;
 		if (entry.isEmoji) {
-			applyEmojiMaxHeightStyle(entry.image, settings.emojiMaxHeight);
+			applyEmojiImageStyle(entry.image, entry.imageWidth, entry.imageHeight, settings.emojiMaxHeight);
 		} else if (entry.isDoodle) {
 			applyDoodleScaleStyle(entry.image, entry.imageWidth, settings.doodleScalePercent);
 		}
@@ -121,7 +132,7 @@ export function clearMediaCardRegistry() {
 		card.dataset.fairyPost = isEmoji ? "emoji" : "image";
 		if (!isEmoji) card.dataset.fairyPostTransferId = transferId || legacyDoodleTransferId(base64);
 		card.style.maxWidth = "100%";
-		card.style.padding = "4px 0";
+		card.style.padding = `${uiRem(4)} 0`;
 		card.style.setProperty("--label-color", sender.LabelColor || "#888888");
 
 		const image = new Image();
@@ -131,24 +142,24 @@ export function clearMediaCardRegistry() {
 		image.decoding = "async";
 		image.loading = "eager";
 		image.style.cssText = isEmoji
-			? `display:block;width:auto;max-width:min(100%, ${imageWidth}px);height:auto;` +
-				"object-fit:contain;background:#fff;border-radius:2px;"
-			: "display:block;height:auto;background:#fff;border-radius:2px;";
+			? "display:block;width:auto;max-width:100%;height:auto;" +
+				"object-fit:contain;background:#fff;border-radius:0.0625rem;"
+			: "display:block;height:auto;background:#fff;border-radius:0.0625rem;";
 		if (isEmoji) {
-			applyEmojiMaxHeightStyle(image, emojiMaxHeight);
+			applyEmojiImageStyle(image, imageWidth, imageHeight, emojiMaxHeight);
 		} else {
 			applyDoodleScaleStyle(image, imageWidth, doodleScalePercent);
 		}
 		image.src = `data:${mime};base64,${base64}`;
 
+		let keepScrolledToEnd = false;
+		let scrollTopAfterAppend = 0;
 		const onImageError = () => card.remove();
 		const onImageLoad = () => {
 			try {
-				if (typeof ElementIsScrolledToEnd === "function"
-					&& ElementIsScrolledToEnd("TextAreaChatLog")
-					&& typeof ElementScrollToEnd === "function") {
-					ElementScrollToEnd("TextAreaChatLog");
-				}
+				if (!keepScrolledToEnd) return;
+				if (Math.abs(log.scrollTop - scrollTopAfterAppend) > 1) return;
+				scrollChatLogToEnd(log);
 			} catch {
 
 			}
@@ -168,12 +179,9 @@ export function clearMediaCardRegistry() {
 		actions.append(clearButton);
 		card.append(image, actions);
 
-		try {
-			appendChatCard(card);
-		} catch (error) {
-			console.warn("[FairyPost] append chat card failed", error);
-			log.appendChild(card);
-		}
+		appendChatCard(card);
+		keepScrolledToEnd = isChatLogScrolledToEnd(log);
+		scrollTopAfterAppend = log.scrollTop;
 
 		const entry = registerMediaEntry({
 			type: "image",
@@ -183,6 +191,7 @@ export function clearMediaCardRegistry() {
 			isEmoji,
 			isDoodle: !isEmoji,
 			imageWidth,
+			imageHeight,
 			clear: () => {
 				image.removeEventListener("error", onImageError);
 				image.removeEventListener("load", onImageLoad);
@@ -228,7 +237,7 @@ export function renderFileCard(base64, transfer) {
 		card.dataset.sender = String(transfer.senderMemberNumber);
 		card.dataset.fairyPost = "file";
 		card.style.maxWidth = "100%";
-		card.style.padding = "4px 0";
+		card.style.padding = `${uiRem(4)} 0`;
 		card.style.setProperty("--label-color", transfer.sender?.LabelColor || "#888888");
 
 		const row = document.createElement("div");
@@ -280,12 +289,7 @@ export function renderFileCard(base64, transfer) {
 		row.append(icon, info, download, clearButton);
 		card.append(row);
 
-		try {
-			appendChatCard(card);
-		} catch (error) {
-			console.warn("[FairyPost] append file card failed", error);
-			log.appendChild(card);
-		}
+		appendChatCard(card);
 
 		const entry = registerMediaEntry({
 			type: "file",

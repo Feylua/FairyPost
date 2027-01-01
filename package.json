@@ -1,6 +1,6 @@
 {
   "name": "fairy-post",
-  "version": "1.6.11",
+  "version": "1.6.13",
   "private": true,
   "type": "module",
   "description": "FairyPost modular source",

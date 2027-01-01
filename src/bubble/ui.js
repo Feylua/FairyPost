@@ -7,6 +7,7 @@ import {
 } from "../constants.js";
 import {
 	clamp,
+	uiRem,
 } from "../core/utils.js";
 import {
 	getHistoryStepLimit,
@@ -375,7 +376,7 @@ export function updateBubbleSizeMenu() {
 			.join("");
 	} else {
 		menu.innerHTML = BRUSH_SIZES
-			.map((size) => `<button type="button" data-bubble-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`)
+		.map((size) => `<button type="button" data-bubble-size="${size}"><span class="fairy-post-size-line" style="height:${uiRem(size)}"></span>${size}px</button>`)
 			.join("");
 	}
 	for (const option of menu.querySelectorAll("[data-bubble-size]")) {

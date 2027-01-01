@@ -8,6 +8,9 @@ import {
 import {
 	rebuildAllBubbleCharacters,
 } from "./render.js";
+import {
+	uiRem,
+} from "../core/utils.js";
 
 export async function fetchBubbleIconRevision() {
 	const controller = new AbortController();
@@ -52,7 +55,7 @@ export function loadBubbleBackgroundImage(url) {
 export function applyBubbleBackground() {
 	if (!bubble.preview || !bubble.backgroundUrl) return;
 	bubble.preview.style.backgroundImage = `url("${bubble.backgroundUrl}")`;
-	bubble.preview.style.backgroundSize = `${BOARD_SIZE}px ${BOARD_SIZE}px`;
+	bubble.preview.style.backgroundSize = `${uiRem(BOARD_SIZE)} ${uiRem(BOARD_SIZE)}`;
 	bubble.preview.style.backgroundPosition = "center";
 	bubble.preview.style.backgroundRepeat = "no-repeat";
 	bubble.preview.style.backgroundColor = "transparent";

@@ -1,17 +1,17 @@
 #fairy-post-bubble-panel {
 	position: fixed;
-	left: 8px;
+	left: 0.25rem;
 	top: auto;
-	bottom: 150px;
-	width: 668px;
-	max-width: calc(100vw - 16px);
-	max-height: calc(100vh - 32px);
-	padding: 8px;
+	bottom: 4.6875rem;
+	width: 20.875rem;
+	max-width: calc(100vw - 0.5rem);
+	max-height: calc(100vh - 1rem);
+	padding: 0.25rem;
 	box-sizing: border-box;
 	background: #2b2b34;
-	border: 1px solid #555;
-	border-radius: 8px;
-	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+	border: 0.03125rem solid #555;
+	border-radius: 0.25rem;
+	box-shadow: 0 0.3125rem 0.9375rem rgba(0, 0, 0, 0.6);
 	color: #ddd;
 	font-family: Arial, Helvetica, sans-serif;
 	z-index: 100010;
@@ -25,26 +25,26 @@
 	flex-wrap: nowrap;
 	align-items: flex-start;
 	justify-content: flex-start;
-	gap: 10px;
+	gap: 0.3125rem;
 }
 .fairy-post-bubble-column {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 0.1875rem;
 	flex: 0 0 auto;
 }
 .fairy-post-bubble-title {
-	height: 16px;
-	line-height: 16px;
-	font-size: 12px;
+	height: 0.5rem;
+	line-height: 0.5rem;
+	font-size: 0.375rem;
 	font-weight: bold;
 	color: #cfd6e6;
 	text-align: left;
 }
 .fairy-post-bubble-board {
 	position: relative;
-	width: 256px;
-	height: 256px;
+	width: 8rem;
+	height: 8rem;
 	flex: 0 0 auto;
 	isolation: isolate;
 }
@@ -57,26 +57,26 @@
 	left: auto;
 	margin: 0;
 	transform: none;
-	width: 256px;
-	height: 256px;
+	width: 8rem;
+	height: 8rem;
 	background-color: #e8e8e8;
 	background-image:
 		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%),
 		linear-gradient(45deg, #c8c8c8 25%, transparent 25%, transparent 75%, #c8c8c8 75%);
-	background-size: 16px 16px;
-	background-position: 0 0, 8px 8px;
+	background-size: 0.5rem 0.5rem;
+	background-position: 0 0, 0.25rem 0.25rem;
 	cursor: crosshair;
 	touch-action: none;
-	border-radius: 6px;
-	box-shadow: 0 0 0 1px #666;
+	border-radius: 0.1875rem;
+	box-shadow: 0 0 0 0.03125rem #666;
 }
 .fairy-post-bubble-guide {
 	position: absolute;
 	left: 0;
 	top: 0;
 	display: block;
-	width: 256px;
-	height: 256px;
+	width: 8rem;
+	height: 8rem;
 	box-sizing: border-box;
 	pointer-events: none;
 	z-index: 10;
@@ -102,11 +102,11 @@
 	left: auto;
 	margin: 0;
 	transform: none;
-	width: 256px;
-	height: 256px;
+	width: 8rem;
+	height: 8rem;
 	flex: 0 0 auto;
 	background-color: transparent;
-	border-radius: 6px;
+	border-radius: 0.1875rem;
 	box-sizing: border-box;
 }
 #fairy-post-bubble-preview[hidden] {
@@ -114,49 +114,49 @@
 }
 .fairy-post-bubble-preview-slot {
 	position: relative;
-	width: 256px;
-	height: 256px;
+	width: 8rem;
+	height: 8rem;
 	flex: 0 0 auto;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	overflow: hidden;
 	background: #1b1b21;
-	border-radius: 6px;
-	box-shadow: 0 0 0 1px #666;
+	border-radius: 0.1875rem;
+	box-shadow: 0 0 0 0.03125rem #666;
 	color: #888;
-	font-size: 14px;
+	font-size: 0.4375rem;
 }
 .fairy-post-bubble-actions {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	width: 116px;
+	gap: 0.1875rem;
+	width: 3.625rem;
 	flex: 0 0 auto;
-	margin-top: 22px;
+	margin-top: 0.6875rem;
 }
 .fairy-post-bubble-settings-box {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 0.1875rem;
 	width: 100%;
-	padding: 6px;
-	border: 1px solid #555;
-	border-radius: 5px;
+	padding: 0.1875rem;
+	border: 0.03125rem solid #555;
+	border-radius: 0.15625rem;
 	box-sizing: border-box;
 }
 .fairy-post-bubble-settings-box .fairy-post-bubble-settings {
 	margin-top: 0;
 }
 .fairy-post-bubble-actions button {
-	height: 32px;
-	padding: 0 6px;
-	border: 1px solid #555;
-	border-radius: 4px;
+	height: 1rem;
+	padding: 0 0.1875rem;
+	border: 0.03125rem solid #555;
+	border-radius: 0.125rem;
 	background: #3a3a45;
 	color: #eee;
 	cursor: pointer;
-	font: 12px/1 Arial, Helvetica, sans-serif;
+	font: 0.375rem/1 Arial, Helvetica, sans-serif;
 }
 .fairy-post-bubble-actions button:hover {
 	background: #4a4a58;
@@ -176,59 +176,59 @@
 .fairy-post-bubble-delete-row {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
-	gap: 6px;
+	gap: 0.1875rem;
 	width: 100%;
 }
 .fairy-post-bubble-delete-row button {
-	padding: 0 2px;
-	font-size: 11px;
+	padding: 0 0.0625rem;
+	font-size: 0.34375rem;
 	font-weight: bold;
 	white-space: nowrap;
 }
 .fairy-post-bubble-actions button[data-bubble-action="confirm-settings"] {
 	align-self: flex-start;
-	width: 92px;
-	height: 28px;
+	width: 2.875rem;
+	height: 0.875rem;
 	box-sizing: border-box;
 }
 .fairy-post-bubble-settings {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	margin-top: 2px;
+	gap: 0.125rem;
+	margin-top: 0.0625rem;
 }
 .fairy-post-bubble-setting-title {
-	margin-top: 4px;
+	margin-top: 0.125rem;
 	color: #cfd6e6;
-	font-size: 11px;
+	font-size: 0.34375rem;
 	font-weight: bold;
-	line-height: 14px;
+	line-height: 0.4375rem;
 }
 .fairy-post-bubble-setting-row {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: 0.125rem;
 	color: #cfd6e6;
-	font-size: 11px;
-	line-height: 24px;
+	font-size: 0.34375rem;
+	line-height: 0.75rem;
 }
 .fairy-post-bubble-setting-row > span:first-child {
-	width: 10px;
-	flex: 0 0 10px;
+	width: 0.3125rem;
+	flex: 0 0 0.3125rem;
 }
 .fairy-post-bubble-setting-row input {
-	width: 60px;
-	height: 24px;
-	padding: 0 4px;
+	width: 1.875rem;
+	height: 0.75rem;
+	padding: 0 0.125rem;
 	box-sizing: border-box;
 	background: #1e1e25;
-	border: 1px solid #555;
-	border-radius: 3px;
+	border: 0.03125rem solid #555;
+	border-radius: 0.09375rem;
 	color: #eee;
-	font: 11px/1 Arial, Helvetica, sans-serif;
+	font: 0.34375rem/1 Arial, Helvetica, sans-serif;
 }
 .fairy-post-bubble-setting-row input:focus {
-	outline: 1px solid #5b84ff;
+	outline: 0.03125rem solid #5b84ff;
 	outline-offset: 0;
 }
 .fairy-post-bubble-setting-row input::-webkit-outer-spin-button,
@@ -237,50 +237,50 @@
 	-webkit-appearance: none;
 }
 .fairy-post-bubble-setting-unit {
-	width: 14px;
-	flex: 0 0 14px;
+	width: 0.4375rem;
+	flex: 0 0 0.4375rem;
 	color: #9da5b5;
 }
 #fairy-post-bubble-toolbar {
 	display: flex;
 	position: relative;
 	align-items: center;
-	gap: 8px;
+	gap: 0.25rem;
 	width: 100%;
-	height: 44px;
-	padding: 0 10px;
-	margin-top: 8px;
+	height: 1.375rem;
+	padding: 0 0.3125rem;
+	margin-top: 0.25rem;
 	background: #2b2b34;
 	color: #ddd;
 	box-sizing: border-box;
-	border: 1px solid #555;
-	border-radius: 6px;
-	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+	border: 0.03125rem solid #555;
+	border-radius: 0.1875rem;
+	box-shadow: 0 0.1875rem 0.625rem rgba(0, 0, 0, 0.45);
 }
 #fairy-post-bubble-toolbar button {
-	height: 28px;
-	padding: 0 10px;
-	border: 1px solid #555;
-	border-radius: 4px;
+	height: 0.875rem;
+	padding: 0 0.3125rem;
+	border: 0.03125rem solid #555;
+	border-radius: 0.125rem;
 	background: #3a3a45;
 	color: #eee;
 	cursor: pointer;
-	font: 12px/1 Arial, Helvetica, sans-serif;
+	font: 0.375rem/1 Arial, Helvetica, sans-serif;
 }
 #fairy-post-bubble-toolbar button:hover {
 	background: #4a4a58;
 }
 #fairy-post-bubble-toolbar button:active {
-	transform: translateY(1px);
+	transform: translateY(0.03125rem);
 }
 #fairy-post-bubble-toolbar button[data-bubble-action="close"] {
-	width: 28px;
+	width: 0.875rem;
 	padding: 0;
-	font-size: 18px;
+	font-size: 0.5625rem;
 	line-height: 1;
 }
 #fairy-post-bubble-toolbar button[data-bubble-menu="image"] {
-	width: 34px;
+	width: 1.0625rem;
 	padding: 0;
 	display: flex;
 	align-items: center;
@@ -288,8 +288,8 @@
 }
 #fairy-post-bubble-toolbar button[data-bubble-menu="image"] svg {
 	display: block;
-	width: 20px;
-	height: 20px;
+	width: 0.625rem;
+	height: 0.625rem;
 	pointer-events: none;
 }
 #fairy-post-bubble-toolbar button[data-bubble-action="save"] {
@@ -308,7 +308,7 @@
 #fairy-post-bubble-toolbar button[data-bubble-menu] {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 0.1875rem;
 	white-space: nowrap;
 }
 #fairy-post-bubble-toolbar button[data-bubble-menu][aria-expanded="true"] {
@@ -320,17 +320,17 @@
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
-	gap: 3px;
-	width: 112px;
-	min-width: 96px;
+	gap: 0.09375rem;
+	width: 3.5rem;
+	min-width: 3rem;
 	box-sizing: border-box;
 }
 .fairy-post-bubble-size-track {
 	width: 100%;
-	height: 6px;
+	height: 0.1875rem;
 	background: #17171d;
-	border: 1px solid #555;
-	border-radius: 3px;
+	border: 0.03125rem solid #555;
+	border-radius: 0.09375rem;
 	overflow: hidden;
 	box-sizing: border-box;
 }
@@ -342,7 +342,7 @@
 }
 .fairy-post-bubble-size-text {
 	color: #bbb;
-	font: 10px/1.1 Arial, Helvetica, sans-serif;
+	font: 0.3125rem/1.1 Arial, Helvetica, sans-serif;
 	text-align: right;
 	white-space: nowrap;
 }
@@ -353,12 +353,12 @@
 	display: flex;
 	align-items: center;
 	justify-content: flex-start;
-	gap: 8px;
+	gap: 0.25rem;
 	width: 100%;
-	height: 30px;
-	padding: 0 8px;
-	border: 1px solid transparent;
-	border-radius: 4px;
+	height: 0.9375rem;
+	padding: 0 0.25rem;
+	border: 0.03125rem solid transparent;
+	border-radius: 0.125rem;
 	background: transparent;
 	color: #eee;
 	text-align: left;
@@ -374,12 +374,12 @@
 #fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="image"] {
 	left: auto;
 	right: 0;
-	min-width: 300px;
+	min-width: 9.375rem;
 }
 #fairy-post-bubble-toolbar .fairy-post-image-url {
 	display: flex;
 	align-items: center;
-	gap: 5px;
+	gap: 0.15625rem;
 }
 #fairy-post-bubble-toolbar .fairy-post-image-url[hidden] {
 	display: none !important;
@@ -387,13 +387,13 @@
 #fairy-post-bubble-toolbar .fairy-post-image-url input {
 	flex: 1 1 auto;
 	min-width: 0;
-	height: 28px;
-	padding: 0 7px;
-	border: 1px solid #555;
-	border-radius: 4px;
+	height: 0.875rem;
+	padding: 0 0.21875rem;
+	border: 0.03125rem solid #555;
+	border-radius: 0.125rem;
 	background: #222229;
 	color: #eee;
-	font: 11px/1 Arial, Helvetica, sans-serif;
+	font: 0.34375rem/1 Arial, Helvetica, sans-serif;
 	box-sizing: border-box;
 }
 #fairy-post-bubble-toolbar .fairy-post-image-url input::placeholder {
@@ -402,22 +402,22 @@
 #fairy-post-bubble-toolbar .fairy-post-image-url button {
 	flex: 0 0 auto;
 	width: auto;
-	padding: 0 10px;
+	padding: 0 0.3125rem;
 }
 #fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"] {
 	display: grid;
-	grid-template-columns: repeat(4, 30px);
-	gap: 6px;
+	grid-template-columns: repeat(4, 0.9375rem);
+	gap: 0.1875rem;
 	min-width: 0;
 }
 #fairy-post-bubble-toolbar .fairy-post-menu[data-menu-panel="color"][hidden] {
 	display: none !important;
 }
 #fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option {
-	width: 30px;
-	height: 30px;
+	width: 0.9375rem;
+	height: 0.9375rem;
 	padding: 0;
-	border: 2px solid #ddd;
+	border: 0.0625rem solid #ddd;
 	border-radius: 50%;
 	background: var(--swatch, #000);
 	box-sizing: border-box;
@@ -428,12 +428,12 @@
 }
 #fairy-post-bubble-toolbar .fairy-post-menu button.fairy-post-color-option.is-active {
 	border-color: #fff;
-	box-shadow: 0 0 0 2px #3d6df0;
+	box-shadow: 0 0 0 0.0625rem #3d6df0;
 }
 #fairy-post-bubble-status {
 	display: flex;
 	justify-content: flex-end;
-	margin-top: 4px;
+	margin-top: 0.125rem;
 	pointer-events: none;
 	box-sizing: border-box;
 }
@@ -442,19 +442,19 @@
 }
 #fairy-post-bubble-status > span {
 	max-width: 100%;
-	padding: 3px 7px;
+	padding: 0.09375rem 0.21875rem;
 	background: rgba(30, 30, 38, 0.94);
-	border: 1px solid #7a3b3b;
-	border-radius: 4px;
+	border: 0.03125rem solid #7a3b3b;
+	border-radius: 0.125rem;
 	color: #ffb3b3;
-	font-size: 12px;
+	font-size: 0.375rem;
 }
 #fairy-post-bubble-image-input {
 	position: fixed;
-	left: -10000px;
+	left: -312.5rem;
 	top: 0;
-	width: 1px;
-	height: 1px;
+	width: 0.03125rem;
+	height: 0.03125rem;
 	opacity: 0;
 	pointer-events: none;
 }
@@ -463,11 +463,11 @@
 	left: 0;
 	top: 0;
 	display: block;
-	width: 256px;
-	height: 256px;
+	width: 8rem;
+	height: 8rem;
 	z-index: 20;
 	touch-action: none;
-	border-radius: 6px;
+	border-radius: 0.1875rem;
 	background: transparent;
 	box-sizing: border-box;
 }
@@ -481,12 +481,12 @@
 .fairy-post-bubble-placement {
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	margin-top: 6px;
-	padding: 4px 6px;
+	gap: 0.1875rem;
+	margin-top: 0.1875rem;
+	padding: 0.125rem 0.1875rem;
 	background: #222229;
-	border: 1px solid #555;
-	border-radius: 5px;
+	border: 0.03125rem solid #555;
+	border-radius: 0.15625rem;
 	box-sizing: border-box;
 }
 .fairy-post-bubble-placement[hidden] {
@@ -496,18 +496,18 @@
 	flex: 1 1 auto;
 	text-align: center;
 	color: #bbb;
-	font-size: 12px;
+	font-size: 0.375rem;
 	white-space: nowrap;
 }
 .fairy-post-bubble-placement button {
-	height: 28px;
-	padding: 0 9px;
-	border: 1px solid #555;
-	border-radius: 4px;
+	height: 0.875rem;
+	padding: 0 0.28125rem;
+	border: 0.03125rem solid #555;
+	border-radius: 0.125rem;
 	background: #3a3a45;
 	color: #eee;
 	cursor: pointer;
-	font: 12px/1 Arial, Helvetica, sans-serif;
+	font: 0.375rem/1 Arial, Helvetica, sans-serif;
 }
 .fairy-post-bubble-placement button[data-bubble-place="confirm"] {
 	background: #3d6df0;
@@ -517,8 +517,8 @@
 .fairy-post-bubble-text-overlay {
 	position: absolute;
 	z-index: 30;
-	border: 1px dashed #7a9cff;
-	border-radius: 3px;
+	border: 0.03125rem dashed #7a9cff;
+	border-radius: 0.09375rem;
 	background: rgba(61, 109, 240, 0.08);
 	transform-origin: center center;
 	touch-action: none;
@@ -529,9 +529,9 @@
 	display: block;
 	width: 100%;
 	height: 100%;
-	padding: 6px;
+	padding: 0.1875rem;
 	border: none;
-	border-radius: 3px;
+	border-radius: 0.09375rem;
 	background: transparent;
 	color: inherit;
 	outline: none;
@@ -549,31 +549,31 @@
 .fairy-post-bubble-text-drag {
 	position: absolute;
 	left: 0;
-	top: -23px;
-	height: 18px;
-	line-height: 18px;
-	padding: 0 7px;
-	border: 1px solid #5b86ff;
-	border-radius: 4px;
+	top: -0.71875rem;
+	height: 0.5625rem;
+	line-height: 0.5625rem;
+	padding: 0 0.21875rem;
+	border: 0.03125rem solid #5b86ff;
+	border-radius: 0.125rem;
 	background: #2b2b34;
 	color: #dbe6ff;
 	cursor: move;
-	font: 11px/18px Arial, Helvetica, sans-serif;
+	font: 0.34375rem/0.5625rem Arial, Helvetica, sans-serif;
 	user-select: none;
 	white-space: nowrap;
 }
 .fairy-post-bubble-text-rotate {
 	position: absolute;
-	right: -12px;
-	top: -12px;
-	width: 24px;
-	height: 24px;
+	right: -0.375rem;
+	top: -0.375rem;
+	width: 0.75rem;
+	height: 0.75rem;
 	padding: 0;
-	border: 1px solid #ffd166;
+	border: 0.03125rem solid #ffd166;
 	border-radius: 50%;
 	background: #2b2b34;
 	color: #ffd166;
 	cursor: grab;
-	font: 16px/22px Arial, Helvetica, sans-serif;
+	font: 0.5rem/0.6875rem Arial, Helvetica, sans-serif;
 	user-select: none;
 }

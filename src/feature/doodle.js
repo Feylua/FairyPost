@@ -44,7 +44,7 @@ import {
 	TOOL_DEFS,
 	UNDO_ID,
 } from "../constants.js";
-import { clamp, formatKb, getNickname } from "../core/utils.js";
+import { clamp, formatKb, getNickname, uiPx, uiRem } from "../core/utils.js";
 import {
 	copyCanvasToClipboard,
 	decodeImageSource,
@@ -173,16 +173,17 @@ export function createDoodleFeature(app) {
 		if (!state.panel || state.panel.hidden || !anchor) return;
 
 		const rect = anchor.getBoundingClientRect();
-		const width = state.panel.offsetWidth || 600;
-		const height = state.panel.offsetHeight || 412;
+		const width = state.panel.offsetWidth || uiPx(600);
+		const height = state.panel.offsetHeight || uiPx(412);
+		const edge = uiPx(8);
 
 		let left = rect.left;
-		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+		left = Math.max(edge, Math.min(left, window.innerWidth - width - edge));
 
-		let bottom = window.innerHeight - rect.top + 8;
-		const maxBottom = window.innerHeight - height - 8;
+		let bottom = window.innerHeight - rect.top + edge;
+		const maxBottom = window.innerHeight - height - edge;
 		if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
-		bottom = Math.max(8, bottom);
+		bottom = Math.max(edge, bottom);
 
 		state.panel.dataset.placement = "above";
 		state.panel.style.left = `${Math.round(left)}px`;
@@ -239,7 +240,7 @@ export function createDoodleFeature(app) {
 		${TOOL_DEFS.map((tool) => `<button type="button" data-tool="${tool.id}">${tool.name}</button>`).join("")}
 	</div>
 	<div class="fairy-post-menu" data-menu-panel="size" hidden>
-		${BRUSH_SIZES.map((size) => `<button type="button" data-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("")}
+		${BRUSH_SIZES.map((size) => `<button type="button" data-size="${size}"><span class="fairy-post-size-line" style="height:${uiRem(size)}"></span>${size}px</button>`).join("")}
 	</div>
 	<div class="fairy-post-menu" data-menu-panel="color" hidden>
 		${BRUSH_COLORS.map((color) => `<button type="button" class="fairy-post-color-option" data-color="${color.value}" style="--swatch:${color.value}" title="${color.name}" aria-label="${color.name}"></button>`).join("")}
@@ -290,7 +291,7 @@ export function createDoodleFeature(app) {
 
 		const board = panel.querySelector(`#${BOARD_ID}`);
 		if (board) {
-			board.style.width = `${state.boardW}px`;
+			board.style.width = uiRem(state.boardW);
 			board.style.aspectRatio = `${state.boardW} / ${state.boardH}`;
 		}
 
@@ -495,7 +496,7 @@ export function createDoodleFeature(app) {
 
 		const board = state.panel?.querySelector(`#${BOARD_ID}`);
 		if (board) {
-			board.style.width = `${w}px`;
+			board.style.width = uiRem(w);
 			board.style.aspectRatio = `${w} / ${h}`;
 		}
 
@@ -1075,8 +1076,8 @@ export function createDoodleFeature(app) {
 		const toolbar = state.panel.querySelector(`#${TOOLBAR_ID}`);
 		if (toolbar) {
 			menu.style.right = "auto";
-			const maxLeft = Math.max(6, toolbar.clientWidth - menu.offsetWidth - 6);
-			menu.style.left = `${Math.max(6, Math.min(button.offsetLeft, maxLeft))}px`;
+		const maxLeft = Math.max(uiPx(6), toolbar.clientWidth - menu.offsetWidth - uiPx(6));
+		menu.style.left = `${Math.max(uiPx(6), Math.min(button.offsetLeft, maxLeft))}px`;
 		}
 	}
 
@@ -1146,7 +1147,7 @@ export function createDoodleFeature(app) {
 		} else {
 			menu.innerHTML = isText
 				? TEXT_SIZES.map((size) => `<button type="button" data-text-size="${size}">${size}px</button>`).join("")
-				: BRUSH_SIZES.map((size) => `<button type="button" data-size="${size}"><span class="fairy-post-size-line" style="height:${size}px"></span>${size}px</button>`).join("");
+		: BRUSH_SIZES.map((size) => `<button type="button" data-size="${size}"><span class="fairy-post-size-line" style="height:${uiRem(size)}"></span>${size}px</button>`).join("");
 		}
 		menu.hidden = true;
 		updateMenuSelections();

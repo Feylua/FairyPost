@@ -1,5 +1,25 @@
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+export function getUiScale() {
+	try {
+		const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+		if (Number.isFinite(rootFontSize) && rootFontSize > 0) return rootFontSize / 32;
+	} catch {
+
+	}
+	return 1.25;
+}
+
+export function uiRem(value) {
+	const px = Number(value);
+	return `${(Number.isFinite(px) ? px : 0) / 32}rem`;
+}
+
+export function uiPx(value) {
+	const px = Number(value);
+	return (Number.isFinite(px) ? px : 0) * getUiScale();
+}
+
 export function clamp(value, min, max) {
 	return Math.max(min, Math.min(max, value));
 }
@@ -22,14 +42,63 @@ export function getChatTime() {
 	return new Date().toTimeString().slice(0, 5);
 }
 
+export function isChatLogScrolledToEnd(log = document.getElementById("TextAreaChatLog")) {
+	if (!log) return false;
+	if (typeof ElementIsScrolledToEnd === "function") {
+		try {
+			return ElementIsScrolledToEnd("TextAreaChatLog");
+		} catch {
+
+		}
+	}
+	return log.scrollHeight - log.scrollTop - log.clientHeight <= 1;
+}
+
+export function scrollChatLogToEnd(log = document.getElementById("TextAreaChatLog")) {
+	if (!log) return;
+	if (typeof ElementScrollToEnd === "function") {
+		try {
+			ElementScrollToEnd("TextAreaChatLog");
+		} catch {
+
+		}
+	}
+	log.scrollTop = log.scrollHeight;
+}
+
+export function runWithChatScrollAtEnd(callback) {
+	const log = document.getElementById("TextAreaChatLog");
+	if (!log) return callback();
+	const isScrolledToEnd = isChatLogScrolledToEnd(log);
+	try {
+		return callback();
+	} finally {
+		if (isScrolledToEnd) scrollChatLogToEnd(log);
+	}
+}
+
 export function appendChatCard(card) {
 	const log = document.getElementById("TextAreaChatLog");
-	if (!log) return;
-	if (typeof ChatRoomAppendChat === "function") {
-		ChatRoomAppendChat(card);
-	} else {
-		log.appendChild(card);
+	if (!log) return false;
+	const isScrolledToEnd = isChatLogScrolledToEnd(log);
+	try {
+		if (typeof ChatRoomAppendChat === "function") {
+			ChatRoomAppendChat(card);
+		} else {
+			log.appendChild(card);
+		}
+	} catch (error) {
+		console.warn("[FairyPost] chat card append failed", error);
 	}
+	if (!card?.isConnected) {
+		try {
+			log.appendChild(card);
+		} catch (error) {
+			console.warn("[FairyPost] chat card fallback append failed", error);
+		}
+	}
+	if (isScrolledToEnd) scrollChatLogToEnd(log);
+	return Boolean(card?.isConnected);
 }
 
 export function formatFileSize(bytes) {

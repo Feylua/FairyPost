@@ -1,5 +1,6 @@
 import { MOD_VERSION } from "../constants.js";
 import { FOLDER_ICON, FOLDER_ICON_INCOMPATIBLE } from "./icon.js";
+import { uiPx } from "../core/utils.js";
 
 export const PRESENCE_CONTENT = "FairyPostPresence";
 
@@ -178,10 +179,11 @@ export function updatePeerTooltip() {
 	const pageX = bounds.left + mouseX * scaleX;
 	const pageY = bounds.top + mouseY * scaleY;
 
-	const left = Math.min(pageX + 12, window.innerWidth - element.offsetWidth - 8);
-	const top = Math.min(pageY + 16, window.innerHeight - element.offsetHeight - 8);
-	element.style.left = `${Math.max(4, left)}px`;
-	element.style.top = `${Math.max(4, top)}px`;
+	const edge = uiPx(8);
+	const left = Math.min(pageX + uiPx(12), window.innerWidth - element.offsetWidth - edge);
+	const top = Math.min(pageY + uiPx(16), window.innerHeight - element.offsetHeight - edge);
+	element.style.left = `${Math.max(uiPx(4), left)}px`;
+	element.style.top = `${Math.max(uiPx(4), top)}px`;
 }
 
 function drawPeerFolder(C, charX, charY, zoom) {

@@ -15,7 +15,7 @@ import {
 	MAX_SCRATCH_CARD_TEXT_LENGTH,
 	MAX_SCRATCH_CARD_COUNT,
 } from "../constants.js";
-import { getNickname, getChatTime, appendChatCard } from "../core/utils.js";
+import { getNickname, getChatTime, appendChatCard, uiPx, uiRem } from "../core/utils.js";
 import { makeTransferId, isTransferId } from "../protocol.js";
 
 export function createScratchCardFeature(ctx) {
@@ -139,15 +139,16 @@ export function createScratchCardFeature(ctx) {
 		if (!panel || panel.hidden || !anchor) return;
 
 		const rect = anchor.getBoundingClientRect();
-		const width = panel.offsetWidth || 460;
-		const height = panel.offsetHeight || 300;
+		const width = panel.offsetWidth || uiPx(460);
+		const height = panel.offsetHeight || uiPx(300);
+		const edge = uiPx(8);
 		let left = rect.left;
-		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+		left = Math.max(edge, Math.min(left, window.innerWidth - width - edge));
 
-		let bottom = window.innerHeight - rect.top + 8;
-		const maxBottom = window.innerHeight - height - 8;
+		let bottom = window.innerHeight - rect.top + edge;
+		const maxBottom = window.innerHeight - height - edge;
 		if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
-		bottom = Math.max(8, bottom);
+		bottom = Math.max(edge, bottom);
 
 		panel.style.left = `${Math.round(left)}px`;
 		panel.style.top = "auto";
@@ -305,7 +306,7 @@ export function createScratchCardFeature(ctx) {
 		card.dataset.sender = String(entry.senderMemberNumber);
 		card.dataset.fairyPost = "scratchcard";
 		card.style.maxWidth = "100%";
-		card.style.padding = "4px 0";
+		card.style.padding = `${uiRem(4)} 0`;
 		card.style.setProperty("--label-color", entry.sender?.LabelColor || "#888888");
 
 		const row = document.createElement("div");
@@ -339,12 +340,7 @@ export function createScratchCardFeature(ctx) {
 		row.append(icon, info, button);
 		card.append(row, note);
 
-		try {
-			appendChatCard(card);
-		} catch (error) {
-			console.warn("[FairyPost] append scratch card failed", error);
-			document.getElementById("TextAreaChatLog")?.appendChild(card);
-		}
+		appendChatCard(card);
 
 		entry.card = card;
 		entry.button = button;

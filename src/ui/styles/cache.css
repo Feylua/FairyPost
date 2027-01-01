@@ -11,43 +11,43 @@
 	display: none !important;
 }
 #fairy-post-cache-modal .fairy-post-cache-box {
-	width: 380px;
-	max-width: calc(100vw - 30px);
-	padding: 16px;
+	width: 11.875rem;
+	max-width: calc(100vw - 0.9375rem);
+	padding: 0.5rem;
 	background: #2b2b34;
-	border: 1px solid #666;
-	border-radius: 8px;
-	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+	border: 0.03125rem solid #666;
+	border-radius: 0.25rem;
+	box-shadow: 0 0.375rem 1.125rem rgba(0, 0, 0, 0.7);
 	box-sizing: border-box;
 	color: #ddd;
 	font-family: Arial, Helvetica, sans-serif;
 }
 #fairy-post-cache-modal .fairy-post-cache-title {
-	font-size: 14px;
+	font-size: 0.4375rem;
 	font-weight: bold;
 	color: #fff;
-	margin-bottom: 8px;
+	margin-bottom: 0.25rem;
 }
 #fairy-post-cache-modal .fairy-post-cache-message {
-	font-size: 13px;
+	font-size: 0.40625rem;
 	line-height: 1.5;
 	color: #ccc;
 }
 #fairy-post-cache-modal .fairy-post-cache-actions {
 	display: flex;
 	justify-content: flex-end;
-	gap: 8px;
-	margin-top: 16px;
+	gap: 0.25rem;
+	margin-top: 0.5rem;
 }
 #fairy-post-cache-modal .fairy-post-cache-actions button {
-	height: 30px;
-	padding: 0 14px;
-	border: 1px solid #555;
-	border-radius: 4px;
+	height: 0.9375rem;
+	padding: 0 0.4375rem;
+	border: 0.03125rem solid #555;
+	border-radius: 0.125rem;
 	background: #3a3a45;
 	color: #eee;
 	cursor: pointer;
-	font: 12px/1 Arial, Helvetica, sans-serif;
+	font: 0.375rem/1 Arial, Helvetica, sans-serif;
 }
 #fairy-post-cache-modal .fairy-post-cache-actions button:hover {
 	background: #4a4a58;

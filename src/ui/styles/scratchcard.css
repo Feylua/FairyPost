@@ -2,14 +2,14 @@
 	position: fixed;
 	left: 0;
 	top: 0;
-	width: 460px;
-	max-width: calc(100vw - 16px);
-	max-height: calc(100vh - 16px);
-	padding: 10px;
+	width: 14.375rem;
+	max-width: calc(100vw - 0.5rem);
+	max-height: calc(100vh - 0.5rem);
+	padding: 0.3125rem;
 	background: #2b2b34;
-	border: 1px solid #7a632f;
-	border-radius: 8px;
-	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+	border: 0.03125rem solid #7a632f;
+	border-radius: 0.25rem;
+	box-shadow: 0 0.3125rem 0.9375rem rgba(0, 0, 0, 0.6);
 	box-sizing: border-box;
 	color: #ddd;
 	font-family: Arial, Helvetica, sans-serif;
@@ -23,54 +23,54 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	margin-bottom: 8px;
-	font-size: 13px;
+	margin-bottom: 0.25rem;
+	font-size: 0.40625rem;
 	font-weight: bold;
 	color: #ffe8ad;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-close {
-	width: 26px;
-	height: 24px;
+	width: 0.8125rem;
+	height: 0.75rem;
 	padding: 0;
-	border: 1px solid #6b5628;
-	border-radius: 4px;
+	border: 0.03125rem solid #6b5628;
+	border-radius: 0.125rem;
 	background: #3a3221;
 	color: #eee;
 	cursor: pointer;
-	font-size: 16px;
+	font-size: 0.5rem;
 	line-height: 1;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-rows {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	max-height: 300px;
-	padding-right: 2px;
+	gap: 0.1875rem;
+	max-height: 9.375rem;
+	padding-right: 0.0625rem;
 	overflow-y: auto;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-row {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 0.1875rem;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-label,
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-mode-label {
 	flex: 0 0 auto;
 	color: #cfc6ac;
-	font-size: 12px;
+	font-size: 0.375rem;
 	line-height: 1.2;
 	white-space: nowrap;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-text,
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-count,
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-mode {
-	height: 30px;
-	padding: 0 8px;
-	border: 1px solid #5a4d32;
-	border-radius: 4px;
+	height: 0.9375rem;
+	padding: 0 0.25rem;
+	border: 0.03125rem solid #5a4d32;
+	border-radius: 0.125rem;
 	background: #222229;
 	color: #fff;
-	font: 12px/1 Arial, Helvetica, sans-serif;
+	font: 0.375rem/1 Arial, Helvetica, sans-serif;
 	box-sizing: border-box;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-text {
@@ -78,35 +78,35 @@
 	min-width: 0;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-count {
-	flex: 0 0 82px;
-	width: 82px;
+	flex: 0 0 2.5625rem;
+	width: 2.5625rem;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-remove {
 	flex: 0 0 auto;
-	width: 30px;
-	height: 30px;
+	width: 0.9375rem;
+	height: 0.9375rem;
 	padding: 0;
-	border: 1px solid #5a4d32;
-	border-radius: 4px;
+	border: 0.03125rem solid #5a4d32;
+	border-radius: 0.125rem;
 	background: #3a3221;
 	color: #eee;
 	cursor: pointer;
-	font-size: 16px;
+	font-size: 0.5rem;
 	line-height: 1;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-remove:hover {
 	background: #4b4029;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-add {
-	margin-top: 8px;
-	height: 28px;
-	padding: 0 12px;
-	border: 1px solid #6b5628;
-	border-radius: 4px;
+	margin-top: 0.25rem;
+	height: 0.875rem;
+	padding: 0 0.375rem;
+	border: 0.03125rem solid #6b5628;
+	border-radius: 0.125rem;
 	background: #3a3221;
 	color: #ffe8ad;
 	cursor: pointer;
-	font: 12px/1 Arial, Helvetica, sans-serif;
+	font: 0.375rem/1 Arial, Helvetica, sans-serif;
 	font-weight: bold;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-add:hover:not(:disabled) {
@@ -119,8 +119,8 @@
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-footer {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin-top: 10px;
+	gap: 0.25rem;
+	margin-top: 0.3125rem;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-mode {
 	flex: 1 1 auto;
@@ -128,14 +128,14 @@
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-send {
 	flex: 0 0 auto;
-	height: 30px;
-	padding: 0 14px;
-	border: 1px solid #c9a84a;
-	border-radius: 4px;
+	height: 0.9375rem;
+	padding: 0 0.4375rem;
+	border: 0.03125rem solid #c9a84a;
+	border-radius: 0.125rem;
 	background: #8a6d2f;
 	color: #fff;
 	cursor: pointer;
-	font: 12px/1 Arial, Helvetica, sans-serif;
+	font: 0.375rem/1 Arial, Helvetica, sans-serif;
 	font-weight: bold;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-send:hover:not(:disabled) {
@@ -146,8 +146,8 @@
 	cursor: not-allowed;
 }
 #fairy-post-scratchcard-panel .fairy-post-scratchcard-status {
-	margin-top: 8px;
-	font-size: 11px;
+	margin-top: 0.25rem;
+	font-size: 0.34375rem;
 	line-height: 1.3;
 	color: #ffb3b3;
 	white-space: pre-wrap;
@@ -159,22 +159,22 @@
 .fairy-post-scratchcard-card-row {
 	display: flex;
 	align-items: center;
-	gap: 9px;
+	gap: 0.28125rem;
 	max-width: 100%;
 }
 .fairy-post-scratchcard-icon {
 	flex: 0 0 auto;
-	width: 34px;
-	height: 34px;
-	border-radius: 5px;
+	width: 1.0625rem;
+	height: 1.0625rem;
+	border-radius: 0.15625rem;
 	background: linear-gradient(145deg, #8a6d2f, #4d3a16);
 	color: #ffe08a;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	font-size: 17px;
+	font-size: 0.53125rem;
 	font-weight: bold;
-	box-shadow: inset 0 0 0 1px rgba(255, 224, 138, 0.35);
+	box-shadow: inset 0 0 0 0.03125rem rgba(255, 224, 138, 0.35);
 }
 .fairy-post-scratchcard-info {
 	flex: 1 1 auto;
@@ -186,20 +186,20 @@
 	color: #ffe08a;
 }
 .fairy-post-scratchcard-meta {
-	margin-top: 2px;
+	margin-top: 0.0625rem;
 	font-size: 0.82em;
 	color: #aaa;
 }
 .fairy-post-scratchcard-button {
 	flex: 0 0 auto;
-	height: 28px;
-	padding: 0 11px;
-	border: 1px solid #c9a84a;
-	border-radius: 4px;
+	height: 0.875rem;
+	padding: 0 0.34375rem;
+	border: 0.03125rem solid #c9a84a;
+	border-radius: 0.125rem;
 	background: #8a6d2f;
 	color: #fff;
 	cursor: pointer;
-	font: 12px/1 Arial, Helvetica, sans-serif;
+	font: 0.375rem/1 Arial, Helvetica, sans-serif;
 	font-weight: bold;
 }
 .fairy-post-scratchcard-button:hover:not(:disabled) {
@@ -210,7 +210,7 @@
 	cursor: default;
 }
 .fairy-post-scratchcard-note {
-	margin-top: 4px;
+	margin-top: 0.125rem;
 	font-size: 0.82em;
 	color: #ffe0a0;
 }

@@ -3,6 +3,7 @@ import {
 } from "../constants.js";
 import {
 	clamp,
+	uiRem,
 } from "../core/utils.js";
 import {
 	BOARD_SIZE,
@@ -40,16 +41,16 @@ export function hideBubbleTextPlacementUi() {
 
 export function updateBubbleTextGeometry(editor) {
 	if (!editor) return;
-	editor.overlay.style.left = `${editor.x}px`;
-	editor.overlay.style.top = `${editor.y}px`;
-	editor.overlay.style.width = `${editor.boxW}px`;
-	editor.overlay.style.height = `${editor.boxH}px`;
+	editor.overlay.style.left = uiRem(editor.x);
+	editor.overlay.style.top = uiRem(editor.y);
+	editor.overlay.style.width = uiRem(editor.boxW);
+	editor.overlay.style.height = uiRem(editor.boxH);
 	editor.overlay.style.transform = `rotate(${editor.rotation}deg)`;
 	editor.content.style.fontFamily = editor.fontFamily;
-	editor.content.style.fontSize = `${editor.fontSize}px`;
+	editor.content.style.fontSize = uiRem(editor.fontSize);
 	editor.content.style.color = editor.color;
-	editor.content.style.lineHeight = `${editor.lineHeight}px`;
-	editor.content.style.padding = `${TEXT_PAD}px`;
+	editor.content.style.lineHeight = uiRem(editor.lineHeight);
+	editor.content.style.padding = uiRem(TEXT_PAD);
 }
 
 export function measureBubbleTextEditor(editor) {
@@ -189,11 +190,14 @@ export function startBubbleText(point) {
 		if (event.pointerType === "mouse" && event.button !== 0) return;
 		event.preventDefault();
 		event.stopPropagation();
+		const board = bubble.panel?.querySelector(".fairy-post-bubble-board");
+		const rect = board?.getBoundingClientRect();
 		editor.drag = {
 			startClientX: event.clientX,
 			startClientY: event.clientY,
 			startX: editor.x,
 			startY: editor.y,
+			scale: rect && rect.width ? BOARD_SIZE / rect.width : 1,
 		};
 		try {
 			dragHandle.setPointerCapture(event.pointerId);
@@ -206,12 +210,12 @@ export function startBubbleText(point) {
 		event.preventDefault();
 		event.stopPropagation();
 		editor.x = clamp(
-			editor.drag.startX + (event.clientX - editor.drag.startClientX),
+			editor.drag.startX + (event.clientX - editor.drag.startClientX) * editor.drag.scale,
 			0,
 			Math.max(0, BOARD_SIZE - editor.boxW)
 		);
 		editor.y = clamp(
-			editor.drag.startY + (event.clientY - editor.drag.startClientY),
+			editor.drag.startY + (event.clientY - editor.drag.startClientY) * editor.drag.scale,
 			0,
 			Math.max(0, BOARD_SIZE - editor.boxH)
 		);

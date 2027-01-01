@@ -6,7 +6,7 @@
 
 ## 1. 项目概览
 
-FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.11`。项目分为两个用户脚本产物：
+FairyPost 是运行在 Bondage Club 聊天室的用户脚本，当前版本 `1.6.13`。项目分为两个用户脚本产物：
 
 1. `FairyPost-Loader.user.js`：安装入口，负责从多个 CDN 依次加载最新构建；
 2. `dist/FairyPost.user.js`：由 `src/` 打包得到的完整插件。
@@ -45,7 +45,7 @@ FairyPost-Loader.user.js
 ## 2. 目录结构
 
 ```text
-FairyPost/v1.6.11/
+FairyPost/v1.6.13/
 ├─ build.mjs
 ├─ package.json
 ├─ pnpm-lock.yaml
@@ -197,7 +197,7 @@ FairyPost/v1.6.11/
 | `src/core/history.js` | 撤销按钮文字格式化和历史步数裁剪 |
 | `src/core/function-icons.js` | 聊天快捷栏功能图标的键、显示名称和默认显隐状态 |
 | `src/core/transfer-store.js` | 传输表、传输统计和旧传输清理 |
-| `src/core/utils.js` | 通用工具函数 |
+| `src/core/utils.js` | 通用工具函数、DOM UI 缩放换算与聊天卡片滚动辅助 |
 | `src/core/image.js` | 图片解码、Canvas 图片导出和画板复制到剪贴板 |
 | `src/peer/presence.js` | 房间内 FairyPost 版本识别、头顶图标和 Tooltip |
 | `src/peer/icon.js` | 生成文件夹图标及不兼容图标 |
@@ -220,7 +220,7 @@ FairyPost/v1.6.11/
 ### 4.1 `package.json`
 
 - `name`: `fairy-post`
-- `version`: `1.6.11`
+- `version`: `1.6.13`
 - `type`: `module`
 - `scripts.build`: `node build.mjs`
 - `scripts.watch`: `node build.mjs --watch`
@@ -320,7 +320,7 @@ startApp();
 |---|---|
 | `MOD_NAME` | `FairyPost` |
 | `MOD_FULL_NAME` | `Fairy Post` |
-| `MOD_VERSION` | `1.6.11` |
+| `MOD_VERSION` | `1.6.13` |
 | `PROTO` | `1` |
 | `CONTENT` | `FairyPost`，分块传输主内容 |
 | `REQUEST_CONTENT` | `FairyPostRequest`，补发分块请求 |
@@ -468,9 +468,15 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 |---|---|
 | `sleep(ms)` | 延时 Promise |
 | `clamp(value,min,max)` | 数值夹取 |
+| `getUiScale()` | 根据游戏根字体计算当前 UI 缩放比例 |
+| `uiRem(value)` | 将旧设计 px 换算为缩放后的 rem 字符串 |
+| `uiPx(value)` | 将旧设计 px 换算为当前视觉像素数值 |
 | `getNickname(C)` | 读取角色昵称 |
 | `getChatTime()` | 当前聊天时间字符串 |
-| `appendChatCard(card)` | 向聊天区追加卡片 |
+| `isChatLogScrolledToEnd(log?)` | 判断指定聊天框（默认 `TextAreaChatLog`）是否位于底部 |
+| `scrollChatLogToEnd(log?)` | 将指定聊天框（默认 `TextAreaChatLog`）滚动到新的底部 |
+| `appendChatCard(card)` | 向聊天区追加卡片；追加前记录是否位于底部，原先在底部时追加后滚动到底部 |
+| `runWithChatScrollAtEnd(callback)` | 执行聊天区 DOM 变更，并在变更前位于底部时把滚动位置保持到新的底部 |
 | `formatFileSize(bytes)` | 格式化文件大小 |
 | `getFileExtension(name)` | 获取小写扩展名 |
 | `sanitizeDownloadName(name)` | 清理下载文件名 |
@@ -528,7 +534,7 @@ SHARE_USERSCRIPTS_TEXT   = https://raw.githubusercontent.com/Feylua/FairyPost/ma
 ```text
 Tag   = "FairyPost"
 V     = 1
-MV    = "1.6.11"
+MV    = "1.6.13"
 ID    = 传输 ID
 I     = 当前块索引
 N     = 总块数
@@ -556,7 +562,7 @@ Kind  = doodle | file | voice | emoji
 ```text
 Tag     = "FairyPostRequest"
 V       = 1
-MV      = "1.6.11"
+MV      = "1.6.13"
 ID      = 传输 ID
 Total   = 总长度
 N       = 总块数
@@ -627,8 +633,8 @@ Type     = Hidden
 Content  = FairyPostPresence
 Tag      = FairyPostPresence
 K        = hello
-V        = 1.6.11
-MV       = 1.6.11
+V        = 1.6.13
+MV       = 1.6.13
 To       = 可选，定向时存在
 ```
 
@@ -710,7 +716,7 @@ To       = 可选，定向时存在
 ```text
 Tag  = FairyPostBubble
 V    = 1
-MV   = 1.6.11
+MV   = 1.6.13
 Has  = 是否显示气泡（有保存内容且未隐藏）
 D    = 裁剪后的 PNG Base64
 PX   = posX
@@ -765,7 +771,7 @@ Type     = Hidden
 Content  = FairyPostGift
 Tag      = FairyPostGift
 V        = 1
-MV       = 1.6.11
+MV       = 1.6.13
 ID       = 礼物 ID
 Kind     = outfit | craft
 Name     = 名称
@@ -779,7 +785,7 @@ Target   = 接收者 MemberNumber
 Content  = FairyPostGiftAck
 Tag      = FairyPostGiftAck
 V        = 1
-MV       = 1.6.11
+MV       = 1.6.13
 ID       = 礼物 ID
 To       = 发送者
 K        = delivered
@@ -932,6 +938,7 @@ K        = delivered
 - 所有插件 Hidden 消息由 `Priority: -5` 的处理器注册，早于 BC 原生 Hidden 处理器；
 - 右键菜单通过 `ContextualMenu.registerPlugin("fairy-post", "FairyPost")` 注册 `chatMessage` 菜单项；
 - 涂鸦和气泡画板的右键菜单使用独立的 `ContextualMenu` 插件注册自定义上下文，菜单项、剪贴板和快捷键实现见 5.3；
+- 所有 FairyPost 聊天卡片统一经 `appendChatCard()` 追加：追加前检查 `TextAreaChatLog` 是否位于底部，原先位于底部时在追加后把滚动位置设为新的 `scrollHeight`；`ChatRoomAppendChat` 不可用或抛错时会回退到直接追加并同样处理滚动。图片卡片在追加后记录是否位于底部及当前 `scrollTop`，图片加载后若原先位于底部且用户未滚动，会再次滚动到新的底部。点赞/质疑/划掉的信息框通过 `runWithChatScrollAtEnd()` 按同一规则处理。
 - 消息反应状态以目标 ID 为键，点赞/质疑是 `Map<member, nickname>`，划掉是 `Set<id>`；
 - 目标 ID：
   - 聊天消息：`msgid`；
@@ -989,7 +996,7 @@ FairyPost 的跨玩家数据均使用：
 ```text
 Tag   = Content
 V     = 1
-MV    = "1.6.11"
+MV    = "1.6.13"
 ```
 
 ### 19.2 消息反应
@@ -1051,8 +1058,8 @@ ID      = 聊天消息 msgid
 ```text
 Content = FairyPostPresence
 K       = hello
-V       = 1.6.11
-MV      = 1.6.11
+V       = 1.6.13
+MV      = 1.6.13
 To      = 可选
 ```
 
@@ -1170,6 +1177,7 @@ pnpm run build
 - 笔尖与字号模式由 `Player.ExtensionSettings.FairyPost.sizeControlMode` 控制；高级模式使用 `src/ui/size-controls.js` 的平方分布映射，拖动条内部使用 0–4（笔尖）或 0–9（字号）的层级，输入框数值单位为 px，两者双向同步。设置变更后当前工具无需重新选择即可刷新菜单。
 - 调色板模式由 `Player.ExtensionSettings.FairyPost.paletteMode` 控制（`simple` / `advanced`，默认 `simple`）；简易模式使用 12 种预制颜色，高级模式在打开颜色菜单时由 `src/ui/color-palette.js` 构建色相板、亮度条、十六进制输入框与白色按钮，并同时用于涂鸦和气泡。颜色按钮的悬停提示始终为“调色板”。
 - 涂鸦与气泡画板的右键菜单分别注册为独立的 `ContextualMenu` 插件，并在各自清理流程中卸载；`Ctrl+C` / `Ctrl+V` / `Ctrl+Z` 仅在对应画板打开且焦点不处于输入框或可编辑文字中时生效。
+- 插件 DOM UI 使用 `rem` 跟随 2000×1000 主画布的视觉比例缩放：游戏根字体为 `min(4vh, 2vw)`（等于 `40 ×` 主画布比例），而旧设计 `1px` 统一换算为 `1/32rem`，因此相对旧版基础尺寸为 `125%` 再乘以主画布比例。CSS 尺寸已统一换算；JS 中的设计尺寸通过 `uiRem()` / `uiPx()` 处理，面板定位仍使用视觉像素，画板、气泡文字、聊天图片、悬浮工具栏间距等同步缩放。
 - 撤销历史步数由 `Player.ExtensionSettings.FairyPost.historyLimitMode` 控制（`unlimited`、`10`、`3`，默认 `3`）；历史裁剪和撤销按钮显示由 `src/core/history.js` 和 `src/core/settings.js` 的 `getHistoryStepLimit()` 配合完成，无限制模式超过 99 步显示“99+”。
 - “重置所有设置”通过 `resetFairyPostSettings()` 清空 `Player.ExtensionSettings.FairyPost`（写为空对象 `{}` 后同步）；随后所有设置读取都会回退到默认值，当前设置标签会重新加载并显示默认选项。
 - 默认 UI 样式由 `Player.ExtensionSettings.FairyPost.defaultUiMode` 控制（`embedded` / `floating`，默认 `embedded`）；UI 外壳在登录进入聊天室后的首次 `ensureLauncher()` 读取一次，插件先于登录初始化时不会提前锁定默认样式。面板中的修改需要刷新页面后生效，运行期切换只作用于当前页面。

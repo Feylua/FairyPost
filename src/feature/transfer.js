@@ -18,7 +18,7 @@ import {
 	TRANSFER_RETENTION_MS,
 } from "../constants.js";
 import { state } from "../core/state.js";
-import { appendChatCard, base64ToBytes, getChatTime, getPngSize, sleep } from "../core/utils.js";
+import { appendChatCard, base64ToBytes, getChatTime, getPngSize, sleep, uiRem } from "../core/utils.js";
 import {
 	buildChunkPayload,
 	isLegacySingleEntry,
@@ -305,7 +305,7 @@ function renderTransferFailure(transfer) {
 	card.dataset.sender = String(transfer.senderMemberNumber);
 	card.dataset.fairyPost = "failure";
 	card.style.maxWidth = "100%";
-	card.style.padding = "4px 0";
+		card.style.padding = `${uiRem(4)} 0`;
 	card.style.setProperty("--label-color", transfer.sender?.LabelColor || "#888888");
 
 	const row = document.createElement("div");
@@ -345,10 +345,7 @@ function renderTransferFailure(transfer) {
 	card.append(row);
 	transfer.failureCard = card;
 
-	try {
-		appendChatCard(card);
-	} catch (error) {
-		console.warn("[FairyPost] append failure card failed", error);
+	if (!appendChatCard(card)) {
 		transfer.failureCard = null;
 		return;
 	}

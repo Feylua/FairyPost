@@ -17,6 +17,7 @@ import {
 	closeOtherPanelsForGift,
 	giftState,
 } from "./base.js";
+import { uiPx } from "../core/utils.js";
 import {
 	onConfirmClick,
 	onGiftPanelClick,
@@ -208,24 +209,25 @@ export function positionGiftPanel(panel, kind) {
 	if (!panel || panel.hidden) return;
 	const button = getGiftAnchor(kind);
 	if (!button) {
-		panel.style.left = "8px";
+		panel.style.left = `${uiPx(8)}px`;
 		panel.style.top = "auto";
-		panel.style.bottom = "150px";
+		panel.style.bottom = `${uiPx(150)}px`;
 		panel.style.transform = "none";
 		return;
 	}
 	const rect = button.getBoundingClientRect();
-	const panelWidth = panel.offsetWidth || 560;
+	const panelWidth = panel.offsetWidth || uiPx(560);
 	const left = rect.left + panelWidth > window.innerWidth
-		? window.innerWidth - panelWidth - 20
+		? window.innerWidth - panelWidth - uiPx(20)
 		: rect.left;
-	const bottom = Math.max(8, window.innerHeight - rect.top + 8);
+	const edge = uiPx(8);
+	const bottom = Math.max(edge, window.innerHeight - rect.top + edge);
 	panel.style.left = `${left}px`;
 	panel.style.top = "auto";
 	panel.style.bottom = `${bottom}px`;
 	panel.style.transform = "none";
-	const maxHeight = Math.max(180, rect.top - 16);
-	panel.style.maxHeight = `${kind === "received" ? Math.min(420, maxHeight) : maxHeight}px`;
+	const maxHeight = Math.max(uiPx(180), rect.top - uiPx(16));
+	panel.style.maxHeight = `${kind === "received" ? Math.min(uiPx(420), maxHeight) : maxHeight}px`;
 }
 
 export function positionGiftPicker() {
@@ -233,30 +235,31 @@ export function positionGiftPicker() {
 	if (!picker || picker.hidden) return;
 	const button = getGiftAnchor(giftState.giftPickerAnchor || "send");
 	if (!button) {
-		picker.style.left = "8px";
+		picker.style.left = `${uiPx(8)}px`;
 		picker.style.top = "auto";
-		picker.style.bottom = "150px";
+		picker.style.bottom = `${uiPx(150)}px`;
 		return;
 	}
 	const rect = button.getBoundingClientRect();
-	const pickerWidth = picker.offsetWidth || 620;
-	const left = Math.max(8, Math.min(rect.left - pickerWidth / 3, window.innerWidth - pickerWidth - 8));
+	const pickerWidth = picker.offsetWidth || uiPx(620);
+	const edge = uiPx(8);
+	const left = Math.max(edge, Math.min(rect.left - pickerWidth / 3, window.innerWidth - pickerWidth - edge));
 	const toolbar = document.getElementById("fairy-post-v2-toolbar");
 	const toolbarTop = toolbar
 		? toolbar.getBoundingClientRect().top
 		: rect.top;
 	const bottom = Math.max(0, window.innerHeight - toolbarTop);
-	const available = Math.max(180, toolbarTop - 8);
+	const available = Math.max(uiPx(180), toolbarTop - edge);
 	picker.style.left = `${left}px`;
 	picker.style.top = "auto";
 	picker.style.bottom = `${bottom}px`;
 	if (giftState.giftPickerLayout === "grid") {
-		const height = Math.min(420, available);
+		const height = Math.min(uiPx(420), available);
 		picker.style.height = `${height}px`;
 		picker.style.maxHeight = `${height}px`;
 	} else {
 		picker.style.height = "auto";
-		const cap = giftState.giftPickerLayout === "character" ? 320 : 360;
+		const cap = uiPx(giftState.giftPickerLayout === "character" ? 320 : 360);
 		picker.style.maxHeight = `${Math.min(cap, available)}px`;
 	}
 }

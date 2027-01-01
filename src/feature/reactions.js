@@ -7,7 +7,7 @@ import {
 	MOD_VERSION,
 	PROTO,
 } from "../constants.js";
-import { getNickname } from "../core/utils.js";
+import { getNickname, runWithChatScrollAtEnd } from "../core/utils.js";
 import { FOLDER_ICON, FOLDER_MENU_ICON } from "../peer/icon.js";
 import { isTransferId } from "../protocol.js";
 
@@ -206,49 +206,53 @@ export function createReactionsFeature({ continueDrawingFromCard }) {
 	}
 
 	function renderMessageLikes(messageId, messageElement) {
-		if (!messageElement) return;
-		const names = [...messageLikeMembers(messageId).values()];
-		let box = findMessageLikeBox(messageElement, messageId);
-		if (!names.length) {
-			box?.remove();
-			const wrapper = findMessageReactionsBox(messageElement, messageId);
-			if (wrapper && !wrapper.children.length) wrapper.remove();
-			return;
-		}
-		if (!box) {
-			const wrapper = ensureMessageReactionsBox(messageElement, messageId);
-			box = document.createElement("div");
-			box.className = "fairy-post-message-likes";
-			box.dataset.fairyPostLikeFor = messageId;
-			const questionBox = findMessageQuestionBox(messageElement, messageId);
-			if (questionBox) wrapper.insertBefore(box, questionBox);
-			else wrapper.appendChild(box);
-		}
-		box.textContent = names.length > 5
-			? `${names.slice(0, 5).join("，")}等${names.length}人点赞`
-			: `${names.join("，")}点赞`;
+		runWithChatScrollAtEnd(() => {
+			if (!messageElement) return;
+			const names = [...messageLikeMembers(messageId).values()];
+			let box = findMessageLikeBox(messageElement, messageId);
+			if (!names.length) {
+				box?.remove();
+				const wrapper = findMessageReactionsBox(messageElement, messageId);
+				if (wrapper && !wrapper.children.length) wrapper.remove();
+				return;
+			}
+			if (!box) {
+				const wrapper = ensureMessageReactionsBox(messageElement, messageId);
+				box = document.createElement("div");
+				box.className = "fairy-post-message-likes";
+				box.dataset.fairyPostLikeFor = messageId;
+				const questionBox = findMessageQuestionBox(messageElement, messageId);
+				if (questionBox) wrapper.insertBefore(box, questionBox);
+				else wrapper.appendChild(box);
+			}
+			box.textContent = names.length > 5
+				? `${names.slice(0, 5).join("，")}等${names.length}人点赞`
+				: `${names.join("，")}点赞`;
+		});
 	}
 
 	function renderMessageQuestions(messageId, messageElement) {
-		if (!messageElement) return;
-		const names = [...messageQuestionMembers(messageId).values()];
-		let box = findMessageQuestionBox(messageElement, messageId);
-		if (!names.length) {
-			box?.remove();
-			const wrapper = findMessageReactionsBox(messageElement, messageId);
-			if (wrapper && !wrapper.children.length) wrapper.remove();
-			return;
-		}
-		if (!box) {
-			const wrapper = ensureMessageReactionsBox(messageElement, messageId);
-			box = document.createElement("div");
-			box.className = "fairy-post-message-question";
-			box.dataset.fairyPostQuestionFor = messageId;
-			wrapper.appendChild(box);
-		}
-		box.textContent = names.length > 5
-			? `${names.slice(0, 5).join("，")}等${names.length}人表示质疑`
-			: `${names.join("，")}表示质疑`;
+		runWithChatScrollAtEnd(() => {
+			if (!messageElement) return;
+			const names = [...messageQuestionMembers(messageId).values()];
+			let box = findMessageQuestionBox(messageElement, messageId);
+			if (!names.length) {
+				box?.remove();
+				const wrapper = findMessageReactionsBox(messageElement, messageId);
+				if (wrapper && !wrapper.children.length) wrapper.remove();
+				return;
+			}
+			if (!box) {
+				const wrapper = ensureMessageReactionsBox(messageElement, messageId);
+				box = document.createElement("div");
+				box.className = "fairy-post-message-question";
+				box.dataset.fairyPostQuestionFor = messageId;
+				wrapper.appendChild(box);
+			}
+			box.textContent = names.length > 5
+				? `${names.slice(0, 5).join("，")}等${names.length}人表示质疑`
+				: `${names.join("，")}表示质疑`;
+		});
 	}
 
 	function sendMessageReactionPacket(content, messageId, kind = "message") {
@@ -326,18 +330,20 @@ export function createReactionsFeature({ continueDrawingFromCard }) {
 	}
 
 	function applyMessageStrike(messageElement, messageId, nickname) {
-		if (!messageElement || !messageId || isMessageStruck(messageId, messageElement)) return;
-		messageElement.classList.add("fairy-post-message-struck");
-		for (const content of messageElement.querySelectorAll(".chat-room-message-content, .chat-room-message-original")) {
-			content.classList.add("fairy-post-message-struck-text");
-		}
-		const box = document.createElement("div");
-		box.className = "fairy-post-message-strike";
-		box.dataset.fairyPostStrikeFor = messageId;
-		box.textContent = `${nickname}划掉了这条消息`;
-		const wrapper = ensureMessageReactionsBox(messageElement, messageId);
-		wrapper.insertBefore(box, wrapper.firstChild);
-		struckMessages.add(messageId);
+		runWithChatScrollAtEnd(() => {
+			if (!messageElement || !messageId || isMessageStruck(messageId, messageElement)) return;
+			messageElement.classList.add("fairy-post-message-struck");
+			for (const content of messageElement.querySelectorAll(".chat-room-message-content, .chat-room-message-original")) {
+				content.classList.add("fairy-post-message-struck-text");
+			}
+			const box = document.createElement("div");
+			box.className = "fairy-post-message-strike";
+			box.dataset.fairyPostStrikeFor = messageId;
+			box.textContent = `${nickname}划掉了这条消息`;
+			const wrapper = ensureMessageReactionsBox(messageElement, messageId);
+			wrapper.insertBefore(box, wrapper.firstChild);
+			struckMessages.add(messageId);
+		});
 	}
 
 	function sendMessageStrikePacket(messageId) {

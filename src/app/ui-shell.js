@@ -25,6 +25,7 @@ import {
 	getFairyPostSettings,
 	subscribeFairyPostSettings,
 } from "../core/settings.js";
+import { uiPx } from "../core/utils.js";
 import css from "../ui/styles/index.js";
 
 const shellState = {
@@ -159,20 +160,21 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		const anchor = getMoreButton();
 		if (!menu || menu.hidden || !anchor) return;
 		const rect = anchor.getBoundingClientRect();
-		const width = menu.offsetWidth || 160;
-		const height = menu.offsetHeight || 40;
-		const gap = 8;
+		const width = menu.offsetWidth || uiPx(160);
+		const height = menu.offsetHeight || uiPx(40);
+		const edge = uiPx(8);
+		const gap = uiPx(8);
 		const left = Math.max(
-			8,
+			edge,
 			Math.min(
-				window.innerWidth - width - 8,
+				window.innerWidth - width - edge,
 				rect.left + rect.width / 2 - width / 2,
 			),
 		);
 		let top = rect.top - height - gap;
-		if (top < 8) top = Math.min(window.innerHeight - height - 8, rect.bottom + gap);
+		if (top < edge) top = Math.min(window.innerHeight - height - edge, rect.bottom + gap);
 		menu.style.left = `${Math.round(left)}px`;
-		menu.style.top = `${Math.max(8, Math.round(top))}px`;
+		menu.style.top = `${Math.max(edge, Math.round(top))}px`;
 	}
 
 	function openMoreMenu() {
@@ -399,8 +401,8 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		}
 		shellState.uiSwitchLauncher = uiSwitchLauncher;
 
-		const left = inputRect.left + 4;
-		const top = inputRect.top - 34 - 6;
+		const left = inputRect.left + uiPx(4);
+		const top = inputRect.top - uiPx(34) - uiPx(6);
 		shellState.floatingBase = { left, top };
 		positionFloatingLaunchers();
 
@@ -442,7 +444,7 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		const hiddenCount = FUNCTION_ICONS.filter((item) => visibility[item.key] === false).length;
 		if (hiddenCount > 0 && shellState.moreLauncher) count += 1;
 		count += 2;
-		return count > 0 ? 38 * count - 4 : 0;
+		return count > 0 ? uiPx(38 * count - 4) : 0;
 	}
 
 	function applyLauncherVisibility() {
@@ -585,21 +587,22 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 		const oy = shellState.floatingOffset.y;
 		const visibility = shellState.functionVisibility || getFairyPostSettings().functionIcons;
 		const hiddenCount = FUNCTION_ICONS.filter((item) => visibility[item.key] === false).length;
-		const items = [[shellState.toggleLauncher, -38]];
+		const spacing = uiPx(38);
+		const items = [[shellState.toggleLauncher, -spacing]];
 		let offset = 0;
 		for (const [key, button] of getFloatingFunctionButtons()) {
 			if (!button || visibility[key] === false) continue;
 			items.push([button, offset]);
-			offset += 38;
+			offset += spacing;
 		}
 		if (hiddenCount > 0 && shellState.moreLauncher) {
 			items.push([shellState.moreLauncher, offset]);
-			offset += 38;
+			offset += spacing;
 		}
 		for (const button of [shellState.cacheLauncher, shellState.uiSwitchLauncher]) {
 			if (!button) continue;
 			items.push([button, offset]);
-			offset += 38;
+			offset += spacing;
 		}
 		for (const [button, offset] of items) {
 			if (!button) continue;
@@ -645,10 +648,11 @@ export function createUiShell({ panels, features, isActive, resetTick }) {
 
 			const base = shellState.floatingBase;
 			if (!base) return;
-			const minX = 4 - (base.left - 38);
-			const maxX = window.innerWidth - 4 - (base.left + getFloatingLauncherWidth());
-			const minY = 4 - base.top;
-			const maxY = window.innerHeight - 4 - (base.top + 34);
+			const edge = uiPx(4);
+			const minX = edge - (base.left - uiPx(38));
+			const maxX = window.innerWidth - edge - (base.left + getFloatingLauncherWidth());
+			const minY = edge - base.top;
+			const maxY = window.innerHeight - edge - (base.top + uiPx(34));
 			shellState.floatingOffset.x = Math.max(minX, Math.min(maxX, drag.originX + dx));
 			shellState.floatingOffset.y = Math.max(minY, Math.min(maxY, drag.originY + dy));
 			positionFloatingLaunchers();

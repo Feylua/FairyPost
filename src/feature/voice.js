@@ -10,7 +10,7 @@ import {
 	VOICE_STATUS_ID,
 	VOICE_TIME_ID,
 } from "../constants.js";
-import { arrayBufferToBase64, getNickname } from "../core/utils.js";
+import { arrayBufferToBase64, getNickname, uiPx } from "../core/utils.js";
 import { makeTransferId, sendChunkedTransfer, splitBase64 } from "../protocol.js";
 import { rememberOutgoing } from "./transfer.js";
 
@@ -129,16 +129,17 @@ export function createVoiceFeature(ctx) {
 		if (!panelRoot || panelRoot.hidden || !anchor) return;
 
 		const rect = anchor.getBoundingClientRect();
-		const width = panelRoot.offsetWidth || 420;
-		const height = panelRoot.offsetHeight || 190;
+		const width = panelRoot.offsetWidth || uiPx(420);
+		const height = panelRoot.offsetHeight || uiPx(190);
+		const edge = uiPx(8);
 
 		let left = rect.left;
-		left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+		left = Math.max(edge, Math.min(left, window.innerWidth - width - edge));
 
-		let bottom = window.innerHeight - rect.top + 8;
-		const maxBottom = window.innerHeight - height - 8;
+		let bottom = window.innerHeight - rect.top + edge;
+		const maxBottom = window.innerHeight - height - edge;
 		if (Number.isFinite(maxBottom)) bottom = Math.min(bottom, maxBottom);
-		bottom = Math.max(8, bottom);
+		bottom = Math.max(edge, bottom);
 
 		panelRoot.style.left = `${Math.round(left)}px`;
 		panelRoot.style.top = "auto";

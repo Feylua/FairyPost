@@ -1,5 +1,5 @@
 import { registerMediaEntry, clearMediaEntry } from "./media.js";
-import { appendChatCard, base64ToBytes, getChatTime } from "../core/utils.js";
+import { appendChatCard, base64ToBytes, getChatTime, uiPx, uiRem } from "../core/utils.js";
 
 export function formatVoiceDuration(seconds) {
 	const value = Number(seconds);
@@ -31,7 +31,7 @@ export function renderVoiceCard(base64, transfer) {
 	card.dataset.sender = String(transfer.senderMemberNumber);
 	card.dataset.fairyPost = "voice";
 	card.style.maxWidth = "100%";
-	card.style.padding = "4px 0";
+		card.style.padding = `${uiRem(4)} 0`;
 	card.style.setProperty("--label-color", transfer.sender?.LabelColor || "#888888");
 
 	const row = document.createElement("div");
@@ -61,12 +61,7 @@ export function renderVoiceCard(base64, transfer) {
 	row.append(icon, info, clearButton);
 	card.append(row, audio);
 
-	try {
-		appendChatCard(card);
-	} catch (error) {
-		console.warn("[FairyPost] append voice card failed", error);
-		log.appendChild(card);
-	}
+	appendChatCard(card);
 
 	const entry = registerMediaEntry({
 		type: "voice",

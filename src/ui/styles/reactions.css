@@ -2,20 +2,20 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: flex-start;
-	margin: 2px 20px 4px;
+	margin: 0.0625rem 0.625rem 0.125rem;
 }
 .fairy-post-message-likes,
 .fairy-post-message-strike,
 .fairy-post-message-question {
 	display: block;
 	width: fit-content;
-	max-width: calc(100% - 4px);
-	margin: 2px;
-	padding: 3px 8px;
-	border: 1px solid #000;
-	border-radius: 6px;
+	max-width: calc(100% - 0.125rem);
+	margin: 0.0625rem;
+	padding: 0.09375rem 0.25rem;
+	border: 0.03125rem solid #000;
+	border-radius: 0.1875rem;
 	color: #e6e6e6;
-	font: 10px/1.35 Arial, Helvetica, sans-serif;
+	font: 0.3125rem/1.35 Arial, Helvetica, sans-serif;
 	white-space: normal;
 	word-break: break-word;
 	box-sizing: border-box;
